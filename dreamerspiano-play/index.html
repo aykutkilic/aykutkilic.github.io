@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dreamer's Piano</title>
+    <meta name="description" content="A 3D dream piano: drop a MIDI file and two hands play it." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23e8501f'/%3E%3Cstop offset='.5' stop-color='%23f7d257'/%3E%3Cstop offset='1' stop-color='%232747b8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M10 54V22a14 14 0 0 1 14-14h16a14 14 0 0 1 14 14v32z' fill='url(%23g)' stroke='%23d4a23a' stroke-width='4'/%3E%3C/svg%3E" />
+    <script type="module" crossorigin src="/dreamerspiano-play/assets/index-CWEFVRYU.js"></script>
+    <link rel="stylesheet" crossorigin href="/dreamerspiano-play/assets/index-Cz6LNhiJ.css">
+  </head>
+  <body>
+    <div id="stage"></div>
+
+    <header class="brand">
+      <h1>Dreamer’s Piano</h1>
+      <p>drop a MIDI file anywhere · two hands will play it</p>
+    </header>
+
+    <div id="hint">Press <b>Play</b> for the demo, or drop a <b>.mid</b> file</div>
+    <div id="load"></div>
+    <div id="toast"></div>
+    <div id="dropzone"><div>Drop your MIDI file</div></div>
+
+    <nav class="views">
+      <button data-view="hero" title="Hero view (1)">Hero</button>
+      <button data-view="front" title="Front (2)">Front</button>
+      <button data-view="hands" title="Hands close-up (3)">Hands</button>
+      <button data-view="side" title="Side (4)">Side</button>
+      <button id="auto" title="Cinematic camera">Cinematic</button>
+    </nav>
+
+    <footer class="deck">
+      <button id="play" class="play" aria-label="Play"></button>
+      <div class="meta">
+        <div id="title">—</div>
+        <div class="sub"><span id="notes"></span></div>
+      </div>
+      <div class="timeline">
+        <span id="cur">0:00</span>
+        <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek" />
+        <span id="dur">0:00</span>
+      </div>
+      <label class="vol" title="Volume">
+        <svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="vol" type="range" min="0" max="1.5" step="0.01" value="0.9" aria-label="Volume" />
+      </label>
+      <button class="ghost" id="demo" title="Play the demo piece">Demo</button>
+      <label class="upload">
+        <input id="file" type="file" accept=".mid,.midi,.kar,audio/midi,audio/x-midi" />
+        <span>Load MIDI</span>
+      </label>
+    </footer>
+  </body>
+</html>
