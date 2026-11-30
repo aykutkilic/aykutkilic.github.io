@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dioramist · Boğaziçi</title>
+<meta name="description" content="The Bosphorus as a tabletop miniature – three.js WebGPU, octahedral impostors, VR.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 22 16 28 30 22 16 16z' fill='%23c4c3bf'/%3E%3Cpath d='M2 20 16 26 30 20 16 14z' fill='%232456a8'/%3E%3Ccircle cx='12' cy='17' r='3' fill='%235f7d34'/%3E%3Crect x='17' y='14' width='4' height='4' fill='%23f1e6cf'/%3E%3Cpath d='M16.5 14 19 12 21.5 14z' fill='%23b4583a'/%3E%3C/svg%3E">
+  <script type="module" crossorigin src="./assets/index-DmuRGHo4.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DbHxEPst.css">
+</head>
+<body>
+<div id="gl"></div>
+<div id="loading"><div class="card"><h1>Dioramist</h1><p class="sub">Boğaziçi · a tabletop model</p><p id="loading-text">Starting…</p></div></div>
+<aside id="panel">
+  <h1>Dioramist <span>Boğaziçi</span></h1>
+  <div id="views"></div>
+  <div class="row">
+    <label>Picture <select id="quality"><option value="high">High · SSGI</option><option value="medium">Medium · GTAO</option><option value="low">Low · plain</option></select></label>
+    <button id="pause">⏸ Hold</button>
+  </div>
+  <div class="row"><button id="vr" hidden>🥽 VR</button></div>
+  <p class="fine" id="counts"></p>
+  <p class="fine">Drag to turn · right-drag to slide · wheel to zoom · 1–9 views · H hides this</p>
+</aside>
+<div id="hud"><span id="fps"></span> · <span id="backend"></span><br><span id="stats"></span></div>
+<div id="credit">Map data © OpenStreetMap contributors (ODbL) · landmark models: the ist project · after nanoprix</div>
+<div id="toast"></div>
+</body>
+</html>
