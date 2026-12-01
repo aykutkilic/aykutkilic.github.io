@@ -6,8 +6,8 @@
 <title>Dioramist · Boğaziçi</title>
 <meta name="description" content="The Bosphorus as a tabletop miniature – three.js WebGPU, octahedral impostors, VR.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 22 16 28 30 22 16 16z' fill='%23c4c3bf'/%3E%3Cpath d='M2 20 16 26 30 20 16 14z' fill='%232456a8'/%3E%3Ccircle cx='12' cy='17' r='3' fill='%235f7d34'/%3E%3Crect x='17' y='14' width='4' height='4' fill='%23f1e6cf'/%3E%3Cpath d='M16.5 14 19 12 21.5 14z' fill='%23b4583a'/%3E%3C/svg%3E">
-  <script type="module" crossorigin src="./assets/index-DQ2Ae4w6.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CObSatqc.css">
+  <script type="module" crossorigin src="./assets/index-B4LcmUSK.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-dC4Lemzw.css">
 </head>
 <body>
 <div id="gl"></div>
@@ -20,6 +20,7 @@
     <label>Picture <select id="quality"><option value="auto">Auto</option><option value="high">High · SSGI</option><option value="medium">Medium · GTAO</option><option value="low">Low · plain</option></select></label>
     <button id="pause">⏸ Hold</button>
   </div>
+  <div class="row"><label>Time <input type="range" id="tod" min="0" max="24" step="0.05" aria-label="Time of day"></label><span id="tod-text" class="tod-text"></span><button id="tod-play" title="Let the day pass (a day in four minutes)">▶</button></div>
   <div class="row"><button id="vr" hidden>🥽 VR</button></div>
   <p class="fine" id="counts"></p>
   <p class="fine">Drag to turn · right-drag to slide · wheel to zoom · W A S D to walk, R F up and down, Shift ×10 · 1–9 views · H hides this</p>
