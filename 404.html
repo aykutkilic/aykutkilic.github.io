@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page not found · Aykut Kilic</title>
+  <meta name="robots" content="noindex">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    // The games used to be served from separate "<name>-play" repositories. They now live at
+    // /<name>/, so an old link (with its room code, query and hash) is sent on to the new address.
+    (function () {
+      var moved = ['astroseeker', 'billiards', 'board', 'caput', 'citymaker', 'cookwithus', 'digitaltycoon',
+        'hurrem', 'lounge', 'musicanalysis', 'nanoprix', 'parcel', 'pinballcities', 'rts-medieval', 'rts-space',
+        'slopops', 'swplant', 'theworld'];
+      var m = /^\/([a-z0-9-]+)-play(\/.*)?$/.exec(location.pathname);
+      if (m && moved.indexOf(m[1]) >= 0) location.replace('/' + m[1] + (m[2] || '/') + location.search + location.hash);
+    })();
+  </script>
+  <style>
+    :root { --bg: #fbfbfa; --fg: #18181b; --muted: #71717a; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0e0e11; --fg: #ececee; --muted: #8b8b94; } }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg);
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { padding: 24px; text-align: center; }
+    h1 { font-size: 22px; margin: 0 0 8px; }
+    p { margin: 0; color: var(--muted); }
+    a { color: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Page not found</h1>
+    <p>This address has nothing on it. <a href="/">See all the apps</a>.</p>
+  </main>
+</body>
+</html>
