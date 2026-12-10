@@ -10,9 +10,10 @@
     // The games used to be served from separate "<name>-play" repositories. They now live at
     // /<name>/, so an old link (with its room code, query and hash) is sent on to the new address.
     (function () {
-      var moved = ['astroseeker', 'billiards', 'board', 'caput', 'citymaker', 'cookwithus', 'digitaltycoon',
-        'hurrem', 'lounge', 'musicanalysis', 'nanoprix', 'parcel', 'pinballcities', 'rts-medieval', 'rts-space',
-        'slopops', 'swplant', 'theworld'];
+      var moved = ['astroseeker', 'automobiles', 'billiards', 'board', 'caput', 'citymaker', 'concert', 'cookwithus',
+        'cosm', 'cwords-beta', 'digitaltycoon', 'dioramist', 'dreamerspiano', 'hurrem', 'lounge', 'musicanalysis',
+        'nanoprix', 'parcel', 'pinballcities', 'quantum', 'rts-medieval', 'rts-space', 'slopops', 'structures',
+        'swplant', 'thecomputer', 'theearth', 'theuniverse', 'theworld', 'yesilcam'];
       var m = /^\/([a-z0-9-]+)-play(\/.*)?$/.exec(location.pathname);
       if (m && moved.indexOf(m[1]) >= 0) location.replace('/' + m[1] + (m[2] || '/') + location.search + location.hash);
     })();
