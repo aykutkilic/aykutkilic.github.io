@@ -1,0 +1,51 @@
+{
+  "app": "Dioramist",
+  "upTo": "f9172421648a2aea0161f468c133f33e01925bd8",
+  "entries": [
+    {
+      "date": "2026-12-11",
+      "at": "2026-12-11T08:32:42.055Z",
+      "commit": "f9172421648a2aea0161f468c133f33e01925bd8",
+      "features": [
+        "An About screen shows the current version and what is new.",
+        "The app tells you when a newer version is available and updates with one tap."
+      ],
+      "changes": [],
+      "improvements": [],
+      "fixes": []
+    },
+    {
+      "date": "2026-12-01",
+      "at": "2026-12-01T10:44:59.000Z",
+      "commit": "94bb8445bcb9cb7a793bc79e6111add01d9f0d93",
+      "features": [
+        "The Bosphorus is now a living tabletop model you can explore in the browser, including in VR.",
+        "Time of day with a moving sun, dusk, and a moonlit night with stars.",
+        "The city lights up at night with windows, street lamps, floodlit landmarks, bridge lights and lit boats, plus a night glow.",
+        "The historic peninsula and its land walls are now part of the model.",
+        "Walk around the model with W A S D, and move up and down with R and F, holding Shift to go ten times faster.",
+        "A new loading screen shows the board in miniature, built from what has arrived so far."
+      ],
+      "changes": [
+        "The sky now shows the sun and clouds, and the table fades into the haze.",
+        "Roofs and painted walls now lean toward the model's terracotta look.",
+        "The control panel can be folded to its title, and it remembers that choice.",
+        "Depth of field is now only used on the High quality level.",
+        "VR has a darker room and a pedestal table."
+      ],
+      "improvements": [
+        "The coastline is smoother.",
+        "Quality now adjusts automatically as you move, without stalls.",
+        "Performance is better thanks to lighter lighting effects, distance-based detail for landmarks, ground and trees, and faster loading.",
+        "Depth of field is gentler.",
+        "There is a new three-quarter overview of the board.",
+        "The sun fades out smoothly before the moon takes over."
+      ],
+      "fixes": [
+        "Boats outside the board are no longer visible.",
+        "VR now displays correctly after switching renderers and when leaving VR.",
+        "Landmarks without faces are no longer shown."
+      ]
+    }
+  ]
+}
