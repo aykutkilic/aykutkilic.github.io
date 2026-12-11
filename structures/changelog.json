@@ -1,0 +1,45 @@
+{
+  "app": "How Was It Built?",
+  "upTo": "556670883de4f4e8c8c52bdc24bff52650313cfb",
+  "entries": [
+    {
+      "date": "2026-12-11",
+      "at": "2026-12-11T08:32:31.693Z",
+      "commit": "556670883de4f4e8c8c52bdc24bff52650313cfb",
+      "features": [
+        "An About screen now shows the app version and what is new.",
+        "The app tells you when a newer version is available and updates with one tap."
+      ],
+      "changes": [],
+      "improvements": [],
+      "fixes": []
+    },
+    {
+      "date": "2026-12-01",
+      "at": "2026-12-01T08:59:30.000Z",
+      "commit": "77c6d0ab0e3540cb786aeb2f538ef53f32b795d7",
+      "features": [
+        "Play through a new building adventure, How Was It Built?, with levels on Göbekli Tepe, the Eiffel Tower, the Great Wall, Hoover Dam, the pyramids, Rome, Florence, Hagia Sophia and Brooklyn Bridge.",
+        "Take on a finale, The Tallest Tower, featuring Fazlur Khan's tubes and the Burj Khalifa.",
+        "Click the framed Eiffel Tower drawing in the flat to open a detailed, scaled blueprint with notes, dimensions and figures.",
+        "Meet Pasha, a ginger Istanbul street cat who now accompanies you with new lines in every level."
+      ],
+      "changes": [
+        "Pasha the cat replaces the gargoyle as your companion and sleeps on the bookshelf until the prologue.",
+        "Aunt Mira now sleeps lying down on a pillow, with the cushion moved to the other end of the sofa.",
+        "You can now see Levent's towers through the window of the flat.",
+        "Builders no longer talk about events in their own future; the narrator and companions now cover them."
+      ],
+      "improvements": [
+        "Pasha's tail now moves smoothly and naturally, swaying, trailing behind him as he walks and flicking at the tip.",
+        "The finale's challenge tower hints now name its one test button."
+      ],
+      "fixes": [
+        "A resumed game can now finish Levels 1, 3, 4 and the pyramid level.",
+        "The line diagrams in Level 1 now appear correctly after each room loads.",
+        "The dam profile status now says the dam holds when it does not slide.",
+        "Corrected several facts and wordings, including Hemiunu being Khufu's nephew, Sinan's solid buttresses, Emily in 1877, the pyramid block count and Herodotus' twenty years."
+      ]
+    }
+  ]
+}
