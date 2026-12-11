@@ -1,0 +1,53 @@
+{
+  "app": "How Old Is the Earth?",
+  "upTo": "29e973b0bc0a168e83fc152db486ca41554c68a0",
+  "entries": [
+    {
+      "date": "2026-12-11",
+      "at": "2026-12-11T08:32:34.536Z",
+      "commit": "29e973b0bc0a168e83fc152db486ca41554c68a0",
+      "features": [
+        "An About screen now shows the app version and what is new.",
+        "The app tells you when a newer version is available and updates with one tap."
+      ],
+      "changes": [],
+      "improvements": [],
+      "fixes": []
+    },
+    {
+      "date": "2026-12-01",
+      "at": "2026-12-01T00:42:17.000Z",
+      "commit": "83b4fec096810dd551699594c55e038fef5c9b42",
+      "features": [
+        "Added How Was It Built?, the seventh game in the series, for ages 14 and up."
+      ],
+      "changes": [
+        "The series screen now reads 'Seven adventures' in all twelve languages."
+      ],
+      "improvements": [],
+      "fixes": []
+    },
+    {
+      "date": "2026-11-28",
+      "at": "2026-11-28T22:40:41.000Z",
+      "commit": "ec9060dc92be1d4c2bc94cd2394f86f2204d7108",
+      "features": [
+        "Launched How Old Is the Earth?, with a fossil hall, Trilo, a prologue and nine levels covering Steno, Hutton, William Smith, Mary Anning, the age of the Earth, Wegener and Tharp, earthquakes, volcanoes and the Alvarez asteroid.",
+        "The chart button now opens an explorable chart of the game's subject that you can zoom and pan, with a card for each band or point showing what it is, when, how we know and which level it appears in."
+      ],
+      "changes": [
+        "The series screen now shows ten levels each for the Earth, Universe, Computer and Automobiles games."
+      ],
+      "improvements": [
+        "Voices now read all-capital lines as normal sentences and spell out only real acronyms."
+      ],
+      "fixes": [
+        "Fixed progress and 'Finished' being off by one on the series screen.",
+        "Fixed Kai floating above the floor in the prologue.",
+        "Gave Steno a moustache so he no longer looks like a woman.",
+        "Fixed a level hanging after finishing, and made a resumed level's first room fade in.",
+        "Fixed errors in the chart's facts and labels, and made it fit properly on phone browsers."
+      ]
+    }
+  ]
+}
