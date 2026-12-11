@@ -1,0 +1,80 @@
+{
+  "app": "How Small Is Small?",
+  "upTo": "c2bdd4247259e0d48193908d1f7700a117d914b8",
+  "entries": [
+    {
+      "date": "2026-12-11",
+      "at": "2026-12-11T08:32:31.465Z",
+      "commit": "c2bdd4247259e0d48193908d1f7700a117d914b8",
+      "features": [
+        "An About screen now shows the app version and what is new.",
+        "The app tells you when a newer version is available and updates with one tap."
+      ],
+      "changes": [],
+      "improvements": [],
+      "fixes": []
+    },
+    {
+      "date": "2026-12-01",
+      "at": "2026-12-01T00:42:14.000Z",
+      "commit": "475de793195f0303e5323a4f4e5d7466ae829e82",
+      "features": [
+        "The series screen now includes How Was It Built?, a seventh game for ages 14+."
+      ],
+      "changes": [
+        "The series is now described as 'Seven adventures' in all twelve languages."
+      ],
+      "improvements": [],
+      "fixes": []
+    },
+    {
+      "date": "2026-11-28",
+      "at": "2026-11-28T22:40:36.000Z",
+      "commit": "7510f97a654e8a7fc696a5f6fbc46aec2a927f35",
+      "features": [
+        "A series screen shows all six How Do We Know? games with their ages and links, from the title screen, pause menu and end of the game.",
+        "The chart button now opens an explorable chart of this game's subject that you can zoom and pan, with a card for each entry."
+      ],
+      "changes": [],
+      "improvements": [
+        "The chart fits phone browsers better."
+      ],
+      "fixes": [
+        "Fixed progress and 'Finished' being off by one for the Earth, Universe, Computer and Automobiles games on the series screen.",
+        "Corrected some facts and labels in the chart."
+      ]
+    },
+    {
+      "date": "2026-11-05",
+      "at": "2026-11-05T08:19:54.000Z",
+      "commit": "7bd52b3ea58d5d57eb43e5964106ae2078713a58",
+      "features": [
+        "Every line is now read aloud by a voice in your browser, with a different voice for each speaker.",
+        "Levels 1 to 10 are playable, including the DNA and proteins levels.",
+        "Meet Leo and Moss in the night lab, with a prologue to start the adventure.",
+        "SCOPE has a glowing monitor with a face that wakes up, introduces itself and starts the shrink.",
+        "Settings let you turn spoken voices on or off and show the download status."
+      ],
+      "changes": [
+        "Ask Moss answers are now spoken aloud.",
+        "Ask Moss is hidden until Moss is on stage and dimmed while a scene plays.",
+        "Blackboards now look like handwritten chalk on slate.",
+        "The lab bench has five drawers that you can open, each holding something to find.",
+        "A scale ruler on the screen shows how big things are in each room.",
+        "Pond organisms look more realistic."
+      ],
+      "improvements": [
+        "Characters have more expressive faces with moving mouths, and music quiets while someone speaks.",
+        "Speech bubbles appear with smoother motion."
+      ],
+      "fixes": [
+        "Fixed several situations where the game could freeze, such as clicking during a scene change.",
+        "Moss's help now works at every step of the Mendeleev, Stern-Gerlach and STM puzzles.",
+        "Fixed the atom to nucleus size ratio.",
+        "Fixed a lowercase µ in the card scale line.",
+        "The Ask Moss face now updates after you change language.",
+        "Replaced a repeated tardigrade joke."
+      ]
+    }
+  ]
+}
