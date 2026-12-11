@@ -1,0 +1,52 @@
+{
+  "app": "What Makes It Go?",
+  "upTo": "35e49a9658e6bb03f9ede63fe0a842c11aa54fac",
+  "entries": [
+    {
+      "date": "2026-12-11",
+      "at": "2026-12-11T08:32:31.925Z",
+      "commit": "35e49a9658e6bb03f9ede63fe0a842c11aa54fac",
+      "features": [
+        "An About screen now shows the app's build version and what is new.",
+        "The app tells you when a newer version is available and updates with one tap."
+      ],
+      "changes": [],
+      "improvements": [],
+      "fixes": []
+    },
+    {
+      "date": "2026-12-01",
+      "at": "2026-12-01T00:42:26.000Z",
+      "commit": "0898d800c89b8c189a255672ed9ee0f71736f857",
+      "features": [
+        "The series screen now lists How Was It Built?, a seventh game for ages 14 and up."
+      ],
+      "changes": [
+        "The series screen now says \"Seven adventures\" in all twelve languages."
+      ],
+      "improvements": [],
+      "fixes": []
+    },
+    {
+      "date": "2026-11-28",
+      "at": "2026-11-28T22:40:58.000Z",
+      "commit": "6f4910425c1f4ce995a3dad4f69c3627abd8f1e9",
+      "features": [
+        "Play the new automobile adventure with a garage, Oats, a prologue and nine levels covering horsepower, four strokes, diesel, batteries, hybrids and electric cars.",
+        "Open an explorable chart of the game's subject from the chart button, with cards telling what each item is, when, how we know, and which level it appears in."
+      ],
+      "changes": [
+        "Cugnot now has a swept-back white wig instead of long white hair."
+      ],
+      "improvements": [
+        "Voices now read all-capital lines as sentences and spell out only real acronyms.",
+        "The chart fits phone browsers better."
+      ],
+      "fixes": [
+        "Fixed the series screen showing wrong progress and 'Finished' status, now ten levels for each game.",
+        "Fixed a level hanging when finishing, and a resumed level now fades in properly.",
+        "Fixed facts and labels in the chart."
+      ]
+    }
+  ]
+}
