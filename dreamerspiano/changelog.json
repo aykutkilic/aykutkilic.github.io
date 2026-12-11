@@ -1,0 +1,45 @@
+{
+  "app": "Dreamer's Piano",
+  "upTo": "38a3e3401135b4b0e103661e23901ae18eaab557",
+  "entries": [
+    {
+      "date": "2026-12-11",
+      "at": "2026-12-11T08:32:42.444Z",
+      "commit": "38a3e3401135b4b0e103661e23901ae18eaab557",
+      "features": [
+        "An About screen shows the app version and what is new in each release."
+      ],
+      "changes": [],
+      "improvements": [
+        "The app tells you when a newer version is available and updates with one tap."
+      ],
+      "fixes": []
+    },
+    {
+      "date": "2026-12-01",
+      "at": "2026-12-01T21:25:00.000Z",
+      "commit": "098b0a088a99e553f564ed0c6e1b993870c8818f",
+      "features": [
+        "Dreamer's Piano plays MIDI files in 3D with two hands, on a white-and-gold piano with a painted back panel and a sampled grand piano sound.",
+        "The demo song starts playing by itself on load, silently with a hint if the browser blocks sound, and sound joins in on the first click or key press.",
+        "The piano now has the six-octave keyboard of the design, with notes outside the range folded in by octave."
+      ],
+      "changes": [
+        "The piano case was redesigned to follow the original design, with side slabs, a thin leaning painted arch and gold edges.",
+        "The floor is now matte and warm, and the opening camera view matches the design.",
+        "Pedals are now short, dark and set deep in the cavity.",
+        "The painting has thinner, paler golden drips and a cobalt edge along the bottom."
+      ],
+      "improvements": [
+        "Bloom is softer and the lacquer and gold are satin instead of mirror-like, removing harsh glare and sparkles.",
+        "The gold ribbon along the case edge is now clean instead of frayed.",
+        "Corners of the case are smoother.",
+        "At the design's viewpoint the scene now looks exactly like the design."
+      ],
+      "fixes": [
+        "Fingering for chords wider than a hand now keeps the outer notes and what is within reach.",
+        "Fingertips on the black keys now follow the keys' depth correctly."
+      ]
+    }
+  ]
+}
