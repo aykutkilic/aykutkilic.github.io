@@ -1,0 +1,52 @@
+{
+  "app": "How Do Machines Think?",
+  "upTo": "ed89212b3ee1370d567424758bdf0e7c1bc498ec",
+  "entries": [
+    {
+      "date": "2026-12-11",
+      "at": "2026-12-11T08:32:31.740Z",
+      "commit": "ed89212b3ee1370d567424758bdf0e7c1bc498ec",
+      "features": [
+        "An About screen now shows the app version and what is new.",
+        "The app tells you when a newer version is available and lets you update with one tap."
+      ],
+      "changes": [],
+      "improvements": [],
+      "fixes": []
+    },
+    {
+      "date": "2026-12-01",
+      "at": "2026-12-01T00:42:23.000Z",
+      "commit": "733348bf9eba045d4fcfdce59ace92d3d0bc26f6",
+      "features": [
+        "The series screen now includes How Was It Built?, the seventh game, for ages 14 and up."
+      ],
+      "changes": [],
+      "improvements": [
+        "The series screen now says 'Seven adventures' in all twelve languages."
+      ],
+      "fixes": []
+    },
+    {
+      "date": "2026-11-28",
+      "at": "2026-11-28T22:40:53.000Z",
+      "commit": "d1f8944d0b2abdc6ab19d237123bb710d3a8ab82",
+      "features": [
+        "Play the new adventure How Do Machines Think?, with an attic, a helper called Bug, a prologue and nine levels from Babbage and Lovelace to machines that learn.",
+        "The chart button now opens an explorable chart of the game's subject that you can zoom and pan, with a card for each item showing what it is, when, how we know, and the level it appears in."
+      ],
+      "changes": [],
+      "improvements": [
+        "Voices now read lines written in capitals as normal sentences and only spell out real acronyms.",
+        "The chart now fits better on phone browsers."
+      ],
+      "fixes": [
+        "The series screen now shows the right number of levels for the Earth, Universe, Computer and Automobiles games, with correct progress and 'Finished' status.",
+        "Fixed a case where a level could hang when finishing.",
+        "The first room of a resumed level now fades in properly.",
+        "Fixed some factual errors and labels in the chart.",
+        "The finale now lines up with the home room."
+      ]
+    }
+  ]
+}
