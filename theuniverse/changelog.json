@@ -1,0 +1,53 @@
+{
+  "app": "How Did It All Begin?",
+  "upTo": "03e9a0288022ae931bf035ba92a0ecb324df5a77",
+  "entries": [
+    {
+      "date": "2026-12-11",
+      "at": "2026-12-11T08:32:35.323Z",
+      "commit": "03e9a0288022ae931bf035ba92a0ecb324df5a77",
+      "features": [
+        "An About screen now shows the app's build version and what is new.",
+        "The app tells you when a newer version is available and updates with one tap."
+      ],
+      "changes": [],
+      "improvements": [],
+      "fixes": []
+    },
+    {
+      "date": "2026-12-01",
+      "at": "2026-12-01T00:42:20.000Z",
+      "commit": "5ca52f41597e3dfaa24054103c039bc297c8ea69",
+      "features": [
+        "Adds How Was It Built?, the seventh game in the series, for ages 14 and up."
+      ],
+      "changes": [
+        "The series screen now says \"Seven adventures\" in all twelve languages."
+      ],
+      "improvements": [],
+      "fixes": []
+    },
+    {
+      "date": "2026-11-28",
+      "at": "2026-11-28T22:40:47.000Z",
+      "commit": "1f32ac3e609a618a312b54b1ea827e2209c3cea1",
+      "features": [
+        "Adds the observatory, Pip, a prologue and nine levels, from the runaway galaxies to JWST and the beginning of the universe.",
+        "The chart button opens an explorable chart of the game's subject that zooms and pans, with a card for each band or point."
+      ],
+      "changes": [
+        "Lemaître now appears as a priest in a cassock with a Roman collar and short dark hair.",
+        "The series screen shows ten levels each for the Earth, Universe, Computer and Automobiles games."
+      ],
+      "improvements": [
+        "Voices now read all-capitals lines as normal sentences and spell out only real acronyms.",
+        "The chart fits better on phone browsers."
+      ],
+      "fixes": [
+        "Progress and 'Finished' counts on the series screen were off by one and are now correct.",
+        "A resumed level's first room now fades in properly.",
+        "Fixed some factual errors and labels on the chart and in the finale."
+      ]
+    }
+  ]
+}
