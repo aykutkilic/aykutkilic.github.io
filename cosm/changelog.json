@@ -1,0 +1,142 @@
+{
+  "app": "How Far Is Home?",
+  "upTo": "d4decbae22410a09e2de408a46da599839a50f2b",
+  "entries": [
+    {
+      "date": "2026-12-11",
+      "at": "2026-12-11T08:32:35.329Z",
+      "commit": "d4decbae22410a09e2de408a46da599839a50f2b",
+      "features": [
+        "An About screen now shows the app version and what is new.",
+        "The app tells you when a newer version is available and updates with one tap."
+      ],
+      "changes": [],
+      "improvements": [],
+      "fixes": []
+    },
+    {
+      "date": "2026-12-01",
+      "at": "2026-12-01T00:42:06.000Z",
+      "commit": "6f6523447a1b8f9bcb0fda9ec19cbe755af3636a",
+      "features": [],
+      "changes": [
+        "The series screen now lists a seventh game, How Was It Built?, for ages 14 and up."
+      ],
+      "improvements": [],
+      "fixes": []
+    },
+    {
+      "date": "2026-11-28",
+      "at": "2026-11-28T14:35:51.000Z",
+      "commit": "378e3e846279d6821ed1fc4800462d498b80535c",
+      "features": [
+        "A series screen lists all six How Do We Know? games with their ages and links, from the title screen, the pause menu and the end of the game."
+      ],
+      "changes": [],
+      "improvements": [
+        "The game runs much faster at night levels, with smoother drawing and lower memory use.",
+        "A line can be skipped while its voice loads, and failed voice clips are retried.",
+        "Dialogs, translations and subtitles were reviewed across languages."
+      ],
+      "fixes": [
+        "A single error no longer stops the game, puzzles or diagrams.",
+        "Kepler lap counts now use correct singular and plural forms in all languages.",
+        "A sliding finger on touch screens is no longer counted as a look.",
+        "Quick language switches can no longer mix languages.",
+        "Fixed typos and wrong years in some Rung 0, 2 and 7 lines.",
+        "Fixed gender errors in some Spanish, Italian and Arabic translations.",
+        "The series screen showed wrong level counts and progress for some games."
+      ]
+    },
+    {
+      "date": "2026-11-22",
+      "at": "2026-11-22T22:33:15.000Z",
+      "commit": "f72992791ecea864ef3661da1365023972654f61",
+      "features": [],
+      "changes": [
+        "Rhodes has a new look: a lamp, a table with scrolls and a celestial globe, the fallen Colossus, and an acropolis with temple, stadium and theatre.",
+        "The red-Moon diagram now draws each ray with a single bend straight to the Moon."
+      ],
+      "improvements": [
+        "Characters no longer stand in front of each other or of the thing being explained, and step aside to make room.",
+        "Words painted on diagrams are now translated in all 12 languages, including units and number words like million and billion.",
+        "Menus with a way out now close when you click outside them.",
+        "Diagram labels fit better and no longer overlap.",
+        "Diagrams for the Rung 1 obelisk and the Sun's ray are clearer."
+      ],
+      "fixes": [
+        "The bronze stopper on the goat's horn is now drawn behind the characters.",
+        "Several diagram words, such as 'tonight', 'brightness' and 'us', were left untranslated."
+      ]
+    },
+    {
+      "date": "2026-11-14",
+      "at": "2026-11-14T13:23:56.000Z",
+      "commit": "99b538dea13288eb05b63689f8d1feda1413a712",
+      "features": [
+        "The character designer now shows live portraits of your own character wearing each hair, hat, jacket and trousers option, with previews on hover."
+      ],
+      "changes": [
+        "The alien is now named Zip in Turkish.",
+        "The girl character has a softer face and a slighter body.",
+        "Hotspot labels no longer repeat information.",
+        "Turkish title screen and some Turkish buttons are reworded.",
+        "Prologue subtitles and some Rung 0 wording were updated."
+      ],
+      "improvements": [
+        "Diagrams now appear beside the lines they explain in every rung, including the prologue, and many are drawn from your own answers.",
+        "New diagrams were added for the Moon fraction, the Mars average, the zone of avoidance and more.",
+        "The character designer keeps its scroll position when you pick an option."
+      ],
+      "fixes": [
+        "The open door leaf now disappears when the door shuts.",
+        "The ladder diagram now really appears beside Mom's and NAVI's lines in the prologue.",
+        "Hotspot label and rung chooser texts were missing translations."
+      ]
+    },
+    {
+      "date": "2026-11-08",
+      "at": "2026-11-08T11:43:03.000Z",
+      "commit": "f7d82ac252d1d63240a5f87351462627da8b037d",
+      "features": [
+        "Ten-rung adventure up the cosmic distance ladder, from measuring the Earth to the expansion of the universe, in 12 languages with a soundtrack.",
+        "The adventure is now Juno's dream, with a bedtime prologue with Mom and a waking-up ending.",
+        "Design your own character: boy or girl, name, hair, hats and clothes.",
+        "The bridge's big screen is a star map of the Milky Way with tappable stars, constellations and landmarks, and it opens full screen with drag, pinch and scroll zoom.",
+        "An online counter shows how many people are playing and where they stopped on the ladder.",
+        "A notebook for notes, sketches and sums, plus a calculator with a keypad and explainer diagrams.",
+        "Pause button anywhere, also on Esc or P.",
+        "Narration is complete in all 12 languages, with boy and girl voices."
+      ],
+      "changes": [
+        "The title screen is playable: walk Juno, click Zib, and watch satellites, comets and saucers pass the window.",
+        "The saucer bridge has a glass dome overhead.",
+        "Characters have new faces with necks, eyes with lids and brows, and smiles at rest.",
+        "Rhodes now plays its own Greek version of the soundtrack, and Alexandria plays an Egyptian one.",
+        "Zib moves beside Juno so it never hides a character.",
+        "Falling asleep and waking up now melt the scene into a sparkling haze.",
+        "The Polaris card in the star map shows a moving sketch of why it stays north.",
+        "The Eratosthenes diagram is redrawn, with a well and obelisk."
+      ],
+      "improvements": [
+        "Phone screens: puzzles fill the available space and speech bubbles keep clear of diagrams.",
+        "The phone screen stays awake while lines and scenes play.",
+        "Language can be switched live without reloading.",
+        "Subtitles show numbers as digits and a few emoji.",
+        "Long question lists scroll and item hints are easier to read.",
+        "In the bedtime scene Mom now walks in from the hallway instead of popping in.",
+        "Mouths now start moving together with the voice.",
+        "Zib offers help after three missed answers."
+      ],
+      "fixes": [
+        "Characters' back arms were hidden or showed only one arm.",
+        "After a notebook sum, later lines could lose their moving mouths.",
+        "The ball's shadow was judged not round in the shadow test.",
+        "Season labels in the shadow test were not translated.",
+        "Juno's head now stays on the pillow in the bedtime scene.",
+        "The decimal point on the calculator keypad is now left of 0.",
+        "Ladder diagram rung names were not translated."
+      ]
+    }
+  ]
+}
