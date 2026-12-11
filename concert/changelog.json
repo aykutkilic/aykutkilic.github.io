@@ -1,0 +1,54 @@
+{
+  "app": "Felt Concert Hall",
+  "upTo": "0ed8e99677b536ac082d88dd6fb164900140fbaf",
+  "entries": [
+    {
+      "date": "2026-12-11",
+      "at": "2026-12-11T08:32:42.396Z",
+      "commit": "0ed8e99677b536ac082d88dd6fb164900140fbaf",
+      "features": [
+        "An About screen shows the app build and what is new in each version."
+      ],
+      "changes": [],
+      "improvements": [
+        "An open page now tells you when a newer version is available and updates with one tap."
+      ],
+      "fixes": []
+    },
+    {
+      "date": "2026-10-29",
+      "at": "2026-10-29T13:22:06.000Z",
+      "commit": "90e2a532f4077c81135bf65720e880b2a3b77bb0",
+      "features": [
+        "Stage any MIDI file or audio recording as a televised felt-puppet concert in several venues, with puppets that play the notes.",
+        "New venues: the Blue Mitten jazz club and the Teatro alla Lana opera house, with their own hosts, commentary and decor.",
+        "The classical venue is now the Royal Felt Hall in London, with a night at the Felt Proms.",
+        "Record the broadcast as a video and share it right from the browser.",
+        "Focus mode: pick one performer and the camera films only them while everyone else turns see-through.",
+        "An orchestration panel in the booth lets you choose who plays each part, how many players, and how it sounds.",
+        "Recordings are listened to for instruments and genre, and MIDI notes are aligned to the audio note by note.",
+        "Solo instruments get a recital with the stage to themselves under a spotlight."
+      ],
+      "changes": [
+        "Puppets sing MIDI lyrics with mouth shapes and a karaoke line in the TV graphics.",
+        "Orchestra seating is rearranged so players no longer collide, with a balanced string section.",
+        "The conductor now has a rail and a score stand with page turns.",
+        "Commentary and on-screen text for the classical concert are now British instead of German."
+      ],
+      "improvements": [
+        "Pianists, guitarists, string and wind players now use realistic hands, fingering and playing posture.",
+        "The grand piano, harp, French horn, tuba, timpani and violin look and are held more like the real instruments.",
+        "Furry monsters have much richer fleece fur.",
+        "Keyboard and instrument close-ups now show the hands and keys clearly.",
+        "Spotlit piano keys no longer burn out, and the lighting is softer on soloists.",
+        "Quality adapts automatically to keep the show running smoothly."
+      ],
+      "fixes": [
+        "Music no longer goes silent when the browser window is hidden or not being drawn.",
+        "Synth and organ keys are no longer hidden under the keyboard case.",
+        "A pink sliver of the voting panel no longer shows at the screen edge.",
+        "Timpani no longer overlap or stand inside the player."
+      ]
+    }
+  ]
+}
