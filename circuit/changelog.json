@@ -1,7 +1,25 @@
 {
   "app": "Circuit Maker",
-  "upTo": "d4a72aa291003fe7efa016e8679556d35a16dcf5",
+  "upTo": "3e037836af8d5b7ce3e9e7b2710d6dd1c95dff28",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "at": "2026-12-13T23:57:39.919Z",
+      "commit": "3e037836af8d5b7ce3e9e7b2710d6dd1c95dff28",
+      "features": [],
+      "changes": [
+        "The ground you see and the ground you race on are now one and the same.",
+        "Raised stretches of road now sit on earth banks, which stay clear of the space under bridges.",
+        "Where roads cross, the upper road is now lifted high enough to clear the one below for as long as they overlap.",
+        "Areas of water that touch now form a single flat lake.",
+        "Beside a lake, a raised road's bank now slopes down into the water.",
+        "Hills piled on the same spot now build one higher, wider hill with a round top."
+      ],
+      "improvements": [],
+      "fixes": [
+        "A road can no longer be buried under the earth bank of another road."
+      ]
+    },
     {
       "date": "2026-12-13",
       "at": "2026-12-13T22:16:57.982Z",

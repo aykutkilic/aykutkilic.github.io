@@ -4,12 +4,13 @@
 // The editor changes the circuit object and asks the world to rebuild only
 // what changed; every finished change goes on the undo list and is reported
 // through onChange (autosave, the room's guests).
-import { THREE, basic, mat } from './gfx.js?v=c9ce789.12132217';
-import { strokeToControls, fitToPlot, nearest, build, HALF, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, partCorners, extendTrack, spliceTrack, piecePart, inRoom } from './track.js?v=c9ce789.12132217';
-import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack } from './circuit.js?v=c9ce789.12132217';
-import { propModel } from './props.js?v=c9ce789.12132217';
-import { TEMPLATES } from './templates.js?v=c9ce789.12132217';
-import { CITY, BIOMES } from './cities.js?v=c9ce789.12132217';
+import { THREE, basic, mat } from './gfx.js?v=e363533.12132357';
+import { strokeToControls, fitToPlot, nearest, build, HALF, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=e363533.12132357';
+import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack } from './circuit.js?v=e363533.12132357';
+import { propModel } from './props.js?v=e363533.12132357';
+import { TEMPLATES } from './templates.js?v=e363533.12132357';
+import { CITY, BIOMES } from './cities.js?v=e363533.12132357';
+import { speedMarks } from './line.js?v=e363533.12132357';
 
 const ROAD_TOOLS = new Set(['pitbox', 'kerb', 'bridge', 'start', 'hill', 'zone']);
 const FACE_ROAD = new Set(['grandstand', 'marshal', 'tyres', 'waterfront', 'hotel']);
@@ -30,7 +31,8 @@ export class Editor {
     this.el = el;
     this.circuit = null;
     this.tool = 'draw';
-    this.straight = localStorage.getItem('cm-straight') === '1'; // draw road: straight sections
+    // how smooth a newly drawn road is made (0 as drawn .. 3 straight lines; track.js: smoothed)
+    this.smooth = clamp(+(localStorage.getItem('cm-smooth') ?? (localStorage.getItem('cm-straight') === '1' ? 3 : 1)) | 0, 0, 3);
     this.history = []; this.future = [];
     this.cam = { x: 0, z: 0, dist: 900, yaw: 0, pitch: 1.2 };
     this.camGoal = null;
@@ -51,6 +53,10 @@ export class Editor {
     this.overlay.add(this.openRoad);
     this.endMarks = new THREE.Group();
     this.overlay.add(this.endMarks);
+    // where the lap is fastest and where it is slowest: labels on the road (line.js: speedMarks)
+    this.speeds = new THREE.Group();
+    this.overlay.add(this.speeds);
+    this.showSpeeds = localStorage.getItem('cm-speeds') !== '0';
     {
       const c = document.createElement('canvas'); c.width = c.height = 96;
       const x = c.getContext('2d');
@@ -117,9 +123,41 @@ export class Editor {
   }
 
   // a whole new track (a loop drawn in one go, a template): what stood along the old one goes
-  setTrack(pts) {
+  setTrack(pts, smooth = 0) {
     if (!pts) return;
-    this.change(['track'], (c) => { c.track.pts = pts; delete c.track.open; this.resetAlong(c); });
+    this.change(['track'], (c) => { c.track.pts = pts; delete c.track.open; delete c.track.smooth; if (smooth) c.track.smooth = smooth; this.resetAlong(c); });
+  }
+  // How smooth the road is (0 as drawn, 1 smooth, 2 smoother, 3 straight lines). The drawing is kept:
+  // the level only says how the road is made from it, so it can be changed, and changed back, at any
+  // time, and the whole road follows at once. With no road yet it is what the next drawing starts with.
+  // The road as it is shown becomes the drawing: its points are put on the smoothed road and the level
+  // goes back to "as drawn". For changing the road by hand (points, pieces), which works on the points.
+  settledPts() {
+    const t = this.circuit.track;
+    if (!t.smooth || t.pts.length < 2) return t.pts;
+    const T = !t.open && this.world.T;
+    return (T ? controlsOf(Array.from(T.x, (x, i) => [x, T.y[i]]), true) : !t.open ? null : controlsOf(openLine(t.pts, t.smooth), false)) || t.pts;
+  }
+  settleSmooth() {
+    const t = this.circuit.track;
+    if (this.readOnly || !t.smooth || t.pts.length < 2) return;
+    const pts = this.settledPts(), was = this.world.T;
+    this.change(['track'], (c) => { c.track.pts = pts; delete c.track.smooth; if (was && !c.track.open) retrack(c, was); });
+  }
+  smoothLevel() { const t = this.circuit && this.circuit.track; return t && t.pts.length >= 2 ? t.smooth | 0 : this.smooth; }
+  setSmooth(level) {
+    level = clamp(level | 0, 0, 3);
+    this.smooth = level;
+    localStorage.setItem('cm-smooth', String(level));
+    const t = this.circuit.track;
+    if (this.readOnly || t.pts.length < 2 || (t.smooth | 0) === level) return;
+    const was = this.world.T;
+    this.change(['track'], (c) => {
+      if (level) c.track.smooth = level; else delete c.track.smooth;
+      // (the road moves by a few metres: what stands along it moves with it)
+      if (was && !c.track.open) retrack(c, was, 30);
+    });
+    if (!t.open) this.clearRoadProps();
   }
   resetAlong(c) { c.pitU = null; c.startU = null; c.zones = []; c.kerbs = []; c.track.hills = []; c.gantries = c.gantries.slice(0, 2); }
 
@@ -127,7 +165,7 @@ export class Editor {
     const tpl = TEMPLATES[id];
     if (!tpl) return;
     this.change(['track', 'props'], (c) => {
-      c.track.pts = fitToPlot(tpl.pts); delete c.track.open;
+      c.track.pts = fitToPlot(tpl.pts); delete c.track.open; delete c.track.smooth;
       c.pitU = null; c.startU = null; c.zones = []; c.kerbs = []; c.track.hills = [];
       c.gantries = (tpl.extras || []).filter((e) => e.t === 'gantry').map((e) => ({ u: e.u }));
       for (const p of tpl.props || []) {
@@ -154,9 +192,10 @@ export class Editor {
     return clamp((34 * 20) / px, 12, 70);
   }
   // the road's new shape: built if it is a loop; what stood along a loop that was redrawn in part stays put
-  applyRoad(pts, open, wasT = null) {
+  applyRoad(pts, open, wasT = null, smooth = null) {
     this.change(['track'], (c) => {
       c.track.pts = pts;
+      if (smooth !== null) { delete c.track.smooth; if (smooth) c.track.smooth = smooth; }
       if (open) { c.track.open = true; this.resetAlong(c); } else {
         const fresh = !!c.track.open || !wasT;
         delete c.track.open;
@@ -181,18 +220,20 @@ export class Editor {
       let acc = 0, back = false;
       for (let i = 1; i < stroke.length && !back; i++) { acc += d(stroke[i], stroke[i - 1]); back = acc > L * 0.6 && d(stroke[i], s0) < Math.max(14, R * 0.7); }
       if (back && L > 120) {
-        const ctrl = strokeToControls(stroke, this.straight);
-        if (ctrl) { this.setTrack(ctrl); this.clearRoadProps(); return true; }
+        const ctrl = strokeToControls(stroke, false);
+        if (ctrl) { this.setTrack(ctrl, this.smooth); this.clearRoadProps(); return true; }
       }
-      const part = strokeToPart(stroke, this.straight);
+      const part = strokeToPart(stroke);
       if (!part) { hint('hint_draw'); return false; }
-      this.applyRoad(part, true);
+      this.applyRoad(part, true, null, this.smooth);
       hint('trackOpen');
       return true;
     }
     const open = this.isOpen();
-    const line = centreline(pts, open), reach = Math.max((c.track.width || DEFAULT_WIDTH) / 2 + 3, R * 0.8);
-    const onRoad = (q) => nearestOnLine(line, q[0], q[1]).d < reach;
+    // (on the road as it is shown: smoothed, it lies a little off the line through the drawing's points)
+    const reach = Math.max((c.track.width || DEFAULT_WIDTH) / 2 + 3, R * 0.8), T = !open && this.world.T;
+    const shown = T ? null : { xy: openLine(pts, c.track.smooth) };
+    const onRoad = (q) => (T ? nearest(T, q[0], q[1]).d : nearestOnLine(shown, q[0], q[1]).d) < reach;
     if (open) {
       const F = pts[0], Z = pts[pts.length - 1];
       const endAt = (q) => (d(q, Z) < R ? 'last' : d(q, F) < R ? 'first' : null);
@@ -201,7 +242,7 @@ export class Editor {
       // (between a ➕ and the middle of the road: the last stretch drawn again, not road doubling back)
       if (end && !(e0 && e1) && onRoad(e0 ? s1 : s0)) end = null;
       if (end) {
-        const part = strokeToPart(st, this.straight);
+        const part = strokeToPart(st);
         if (!part) { hint('trackOpen'); return false; }
         // (its far end on the road's other end: the loop is closed, if that makes a track)
         const other = end === 'last' ? F : Z;
@@ -216,7 +257,7 @@ export class Editor {
     }
     // from the road to the road: that part again
     if (onRoad(s0) && onRoad(s1)) {
-      const part = strokeToPart(stroke, this.straight), r = part && spliceTrack(pts, open, part);
+      const part = strokeToPart(stroke), r = part && spliceTrack(pts, open, part);
       if (r && (open || this.loops(r.pts))) { this.applyRoad(r.pts, open, this.world.T); hint('partChanged'); return true; }
     }
     hint(open ? 'drawFromEnd' : 'drawOnRoad');
@@ -225,18 +266,20 @@ export class Editor {
 
   // a piece of the toy set, laid at the road's open end (the first one where the camera looks)
   addPiece(id) {
-    const c = this.circuit, pts = c.track.pts, hint = (k) => this.onHint && this.onHint(k);
-    if (pts.length >= 2 && !c.track.open) { hint('trackClosedPieces'); return false; }
+    const c = this.circuit, hint = (k) => this.onHint && this.onHint(k);
+    if (c.track.pts.length >= 2 && !c.track.open) { hint('trackClosedPieces'); return false; }
+    // (a piece is laid as it is, bend for bend: the smoothing of a drawn road is not for it)
+    const pts = this.settledPts();
     const from = pts.length >= 2 ? endPose(pts) : { x: clamp(this.cam.x - 60, -HALF + 120, HALF - 200), y: clamp(this.cam.z, -HALF + 120, HALF - 120), dir: 0 };
     const part = piecePart(id, from.x, from.y, from.dir);
     if (!part || !part.every(inRoom)) { hint('noRoom'); return false; }
-    if (pts.length < 2) { this.applyRoad(part, true); return true; }
+    if (pts.length < 2) { this.applyRoad(part, true, null, 0); return true; }
     // (its end on the start: the loop is closed)
     let r = Math.hypot(part[part.length - 1][0] - pts[0][0], part[part.length - 1][1] - pts[0][1]) < 30 ? extendTrack(pts, part, 'last', true) : null;
     if (r && (r.open || !this.loops(r.pts))) r = null;
     if (!r) r = extendTrack(pts, part, 'last', false);
     if (!r) { hint('noRoom'); return false; }
-    this.applyRoad(r.pts, r.open);
+    this.applyRoad(r.pts, r.open, null, 0);
     if (!r.open) hint('loopClosed');
     return true;
   }
@@ -251,13 +294,76 @@ export class Editor {
     return true;
   }
 
-  clearTrack() { this.change(['track'], (c) => { c.track.pts = []; delete c.track.open; c.zones = []; c.kerbs = []; c.gantries = []; c.track.hills = []; c.pitU = null; c.startU = null; }); }
+  clearTrack() { this.change(['track'], (c) => { c.track.pts = []; delete c.track.open; delete c.track.smooth; c.zones = []; c.kerbs = []; c.gantries = []; c.track.hills = []; c.pitU = null; c.startU = null; }); }
+
+  // ---- the lap's speeds ------------------------------------------------------------------------
+  // The five fastest stretches (green, with the top speed reached on each) and the five slowest
+  // corners (orange, with the speed at the apex), for a fresh car on a dry day, numbered from the
+  // most extreme. Worked out a moment after the road last changed, not on every move of a drag.
+  speedsSoon() {
+    clearTimeout(this.speedsT);
+    this.speedsT = setTimeout(() => this.refreshSpeeds(), 260);
+  }
+  setShowSpeeds(on) { this.showSpeeds = on; localStorage.setItem('cm-speeds', on ? '1' : '0'); this.refreshSpeeds(); }
+  refreshSpeeds() {
+    clearTimeout(this.speedsT);
+    const g = this.speeds;
+    while (g.children.length) { const m = g.children[0]; g.remove(m); if (m.geometry) m.geometry.dispose(); if (m.material.map) m.material.map.dispose(); m.material.dispose(); }
+    const T = this.world.T;
+    this.speedInfo = null; g.visible = true;
+    if (!T || !this.showSpeeds || !this.circuit) return;
+    const marks = this.speedInfo = speedMarks(T);
+    const label = (rank, v, fast) => {
+      const c = document.createElement('canvas'); c.width = 320; c.height = 128;
+      const x = c.getContext('2d'), col = fast ? '#15803d' : '#c2410c';
+      x.fillStyle = col; x.strokeStyle = '#fff'; x.lineWidth = 8;
+      x.beginPath(); x.roundRect(6, 6, 308, 116, 58); x.fill(); x.stroke();
+      x.fillStyle = '#fff'; x.beginPath(); x.arc(64, 64, 40, 0, Math.PI * 2); x.fill();
+      x.fillStyle = col; x.font = '900 60px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillText(String(rank), 64, 68);
+      x.fillStyle = '#fff'; x.font = '900 68px system-ui, sans-serif';
+      x.fillText(String(Math.round(v * 3.6)), 204, 68);
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, toneMapped: false }));
+      sp.renderOrder = 13; sp.raycast = () => {};
+      return sp;
+    };
+    // the stretch of road each one names, as a band down its middle
+    const band = (from, to, color) => {
+      const pos = [], idx = [];
+      for (let i = from, k = 0; k <= T.n; i = (i + 1) % T.n, k++) {
+        // (lying on the road, so a bridge hides the band of the road under it)
+        for (const s of [-1.6, 1.6]) pos.push(T.x[i] + T.nx[i] * s, surfaceH(T, i, s) + 0.35, T.y[i] + T.ny[i] * s);
+        if (k) { const a = (k - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+        if (i === to) break;
+      }
+      if (!idx.length) return;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx);
+      const m = new THREE.Mesh(geo, basic(color, { side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
+      m.renderOrder = 9; m.frustumCulled = false; m.raycast = () => {};
+      g.add(m);
+    };
+    for (const [list, fast] of [[marks.fast, true], [marks.slow, false]]) {
+      list.forEach((mk, r) => {
+        band(mk.from, mk.to, fast ? '#22c55e' : '#fb923c');
+        const sp = label(r + 1, mk.v, fast), side = fast ? 1 : -1;
+        // A corner's label stands at its apex. A stretch's stands at the middle of its band: the top
+        // speed itself is reached where the braking begins, right before the next corner's label.
+        // (And beside the road, fast on one side and slow on the other, so two never sit on each other.)
+        const at = fast ? (mk.from + Math.round((((mk.to - mk.from) % T.n) + T.n) % T.n / 2)) % T.n : mk.i;
+        sp.position.set(T.x[at] + T.nx[at] * side * (T.width / 2 + 6), T.h[at] + 4, T.y[at] + T.ny[at] * side * (T.width / 2 + 6));
+        g.add(sp);
+      });
+    }
+    this.updateCamera(0);
+  }
 
   // the road while its ends are open: a plain ribbon where the track will be, a ➕ at each end
   refreshOpenRoad() {
     for (const g of [this.openRoad, this.endMarks]) while (g.children.length) { const m = g.children[0]; g.remove(m); if (m.geometry) m.geometry.dispose(); }
     if (!this.isOpen()) return;
-    const t = this.circuit.track, line = openLine(t.pts), n = line.length, half = (t.width || DEFAULT_WIDTH) / 2;
+    const t = this.circuit.track, line = openLine(t.pts, t.smooth), n = line.length, half = (t.width || DEFAULT_WIDTH) / 2;
     const strip = (from, to, y, color) => {
       const pos = new Float32Array(n * 6), idx = [];
       for (let i = 0; i < n; i++) {
@@ -282,6 +388,9 @@ export class Editor {
   }
 
   setTool(t) {
+    // (the dots of a smoothed road would stand beside it, and a small move of one would do nothing:
+    // moving points by hand begins from the road as it is)
+    if (t === 'points' && this.circuit) this.settleSmooth();
     this.tool = t;
     this.selected = null; this.hovered = null;
     this.ring.visible = false;
@@ -343,6 +452,7 @@ export class Editor {
     const s = c.dist / 90;
     for (const h2 of this.handles.children) h2.scale.setScalar(s);
     for (const m of this.endMarks.children) m.scale.setScalar(s * 5.5);
+    for (const m of this.speeds.children) if (m.isSprite) m.scale.set(s * 10.5, s * 4.2, 1);
     GLOW.sel.opacity = 0.42 + 0.14 * Math.sin(performance.now() / 260);
   }
 
@@ -350,6 +460,7 @@ export class Editor {
 
   refreshHandles() {
     this.refreshOpenRoad();
+    this.speedsSoon();
     const g = this.handles;
     while (g.children.length) g.remove(g.children[0]);
     if (!this.circuit || this.tool !== 'points') return;
@@ -528,8 +639,7 @@ export class Editor {
           const l = stroke[stroke.length - 1];
           if (Math.hypot(q.x - l[0], q.y - l[1]) <= 2) return;
           stroke.push([q.x, q.y]);
-          // straight mode shows the straight sections it will make, as they form
-          this.showStroke(this.straight && stroke.length > 8 ? partCorners(stroke) : stroke);
+          this.showStroke(stroke);
         },
         end: () => {
           this.showStroke([]);
@@ -551,7 +661,7 @@ export class Editor {
         const pts = c.track.pts;
         if (pts.length < 2 || pts.length >= 400) return false;
         const line = centreline(pts, this.isOpen()), q = nearestOnLine(line, p.x, p.y);
-        if (q.d > (c.track.width || DEFAULT_WIDTH)) return false;
+        if (q.d > (c.track.width || DEFAULT_WIDTH) + (c.track.smooth ? 20 : 0)) return false;
         const at = Math.min(pts.length, Math.floor(q.k / line.perSeg) + 1);
         this.change(['track'], () => { pts.splice(at, 0, [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10]); });
         return true;
@@ -574,6 +684,7 @@ export class Editor {
             moved = true;
             c.track.pts[best] = [Math.round(q.x * 10) / 10, Math.round(q.y * 10) / 10];
             this.handles.children[best]?.position.set(q.x, 2, q.y);
+            this.speeds.visible = false;                               // (they belong to the road as it was)
             if (!this.dragT || now - this.dragT > 0) { this.world.buildTrack(); this.refreshOpenRoad(); }
           },
           end: () => {

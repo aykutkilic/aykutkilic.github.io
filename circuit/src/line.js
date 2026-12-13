@@ -14,8 +14,8 @@
 // what a perfect lap does under it with the engine the car has.
 // The computer drivers aim for lim, the brake assist brakes for it, and the
 // line painted on the road is coloured by it: one model, three users.
-import { wrap, curvature3, BANK_TILT } from './track.js?v=c9ce789.12132217';
-import { CAR, G, gripAccel, driveForceAt, dragForce, downForce } from './vehicle.js?v=c9ce789.12132217';
+import { wrap, curvature3, BANK_TILT } from './track.js?v=e363533.12132357';
+import { CAR, G, gripAccel, driveForceAt, dragForce, downForce } from './vehicle.js?v=e363533.12132357';
 
 const MARGIN = 1.35; // m kept between the line and the road's edge (half a car and a bit)
 
@@ -126,4 +126,50 @@ export function speedProfile(T, mu = 1, downK = 1, dragK = 1, powerK = 1) {
   const out = { lim, ideal, time };
   L.profiles.set(key, out);
   return out;
+}
+
+// The lap's fastest stretches and its slowest corners, for a fresh car on a dry day: up to `count` of
+// each, best first. A stretch is everything between two corners, named by the top speed reached on
+// it; a corner by the lowest speed in it.
+//   → { fast: [{ i, v, from, to }], slow: [{ i, v, from, to }], time }
+//     i: the sample where that speed is reached; v: m/s; from..to (samples, going round the lap): the
+//     part of the road that belongs to it (within a little of that speed)
+export function speedMarks(T, count = 5) {
+  const P = speedProfile(T), v = P.ideal, n = T.n;
+  const at = (i) => v[((i % n) + n) % n];
+  // every peak and every valley of the speed round the lap, in order (flat tops count once)
+  const turns = [];
+  let dir = 0, start = 0;
+  // (begin at the lap's lowest speed: a valley for certain, so peaks and valleys then alternate)
+  for (let i = 1; i < n; i++) if (v[i] < v[start]) start = i;
+  let last = start;
+  turns.push({ i: start, v: v[start], peak: false });
+  for (let k = 1; k <= n; k++) {
+    const i = (start + k) % n, d = at(start + k) - at(start + k - 1);
+    if (Math.abs(d) < 1e-4) continue;
+    const nd = d > 0 ? 1 : -1;
+    if (dir && nd !== dir) {
+      const j = (start + k - 1 + n) % n;
+      // (a dip or a bump of under 2 m/s on the way is not a corner or a straight of its own)
+      if (Math.abs(v[j] - v[last]) > 2) { turns.push({ i: j, v: v[j], peak: dir > 0 }); last = j; }
+      else if (turns.length > 1) { last = turns[turns.length - 2].i; turns.pop(); }
+    }
+    dir = nd;
+    void i;
+  }
+  // keep them alternating (a dropped bump can leave two of a kind next to each other: keep the stronger)
+  const alt = [];
+  for (const t of turns) {
+    const p = alt[alt.length - 1];
+    if (p && p.peak === t.peak) { if (t.peak ? t.v > p.v : t.v < p.v) alt[alt.length - 1] = t; } else alt.push(t);
+  }
+  const span = (t, within) => {
+    let a = t.i, b = t.i;
+    for (let k = 0; k < n && Math.abs(at(a - 1) - t.v) <= within && (t.peak ? at(a - 1) <= t.v + 1e-3 : at(a - 1) >= t.v - 1e-3); k++) a = (a - 1 + n) % n;
+    for (let k = 0; k < n && Math.abs(at(b + 1) - t.v) <= within && (t.peak ? at(b + 1) <= t.v + 1e-3 : at(b + 1) >= t.v - 1e-3); k++) b = (b + 1) % n;
+    return { i: t.i, v: t.v, from: a, to: b };
+  };
+  const fast = alt.filter((t) => t.peak).sort((a, b) => b.v - a.v).slice(0, count).map((t) => span(t, 7));
+  const slow = alt.filter((t) => !t.peak).sort((a, b) => a.v - b.v).slice(0, count).map((t) => span(t, 3));
+  return { fast, slow, time: P.time };
 }

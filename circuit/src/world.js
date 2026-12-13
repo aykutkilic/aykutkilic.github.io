@@ -3,14 +3,15 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines } from './gfx.js?v=c9ce789.12132217';
-import { Sky } from '../vendor/addons/Sky.js?v=c9ce789.12132217';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, cloud, puff, streak } from './textures.js?v=c9ce789.12132217';
-import { build, pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, surfaceH, surfaceReach, isSpan, PLOT, HALF, STEP, SHOULDER } from './track.js?v=c9ce789.12132217';
-import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=c9ce789.12132217';
-import { CITY, BIOMES } from './cities.js?v=c9ce789.12132217';
-import { propModel } from './props.js?v=c9ce789.12132217';
-import { zonesOf, barrierRuns } from './sim.js?v=c9ce789.12132217';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines } from './gfx.js?v=e363533.12132357';
+import { Sky } from '../vendor/addons/Sky.js?v=e363533.12132357';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, cloud, puff, streak } from './textures.js?v=e363533.12132357';
+import { pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER } from './track.js?v=e363533.12132357';
+import { landOf, groundH, waterAt, overLake, CELL as LAND, WATER_DROP } from './terrain.js?v=e363533.12132357';
+import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=e363533.12132357';
+import { CITY, BIOMES } from './cities.js?v=e363533.12132357';
+import { propModel } from './props.js?v=e363533.12132357';
+import { zonesOf, barrierRuns } from './sim.js?v=e363533.12132357';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
@@ -80,6 +81,7 @@ export class World {
     this.city = CITY[c.city];
     this.biome = BIOMES[this.city?.biome] || BIOMES.temperate;
     this.buildSky();
+    this.terrain = null; this.propH = null;
     this.buildGround();
     this.buildTrack();
     this.buildProps();
@@ -186,7 +188,9 @@ export class World {
     ctx.filter = 'blur(7px)';
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
       const v = g[j * GRID + i];
-      if (!v) continue;
+      // (water is not painted on the ground: where it stands, the ground under it is coloured as
+      // its bed, point by point (shapeGround); a painted cell that is dry land, a bank, stays grass)
+      if (!v || v === GROUND.water) continue;
       ctx.fillStyle = v === GROUND.grass ? natural('#5f8f45', 0, 0) : GROUND_COL[v];
       ctx.fillRect(i * cell - 2, j * cell - 2, cell + 4, cell + 4);
     }
@@ -204,13 +208,6 @@ export class World {
         for (let k = 0; k < 90; k++) { ctx.fillStyle = rnd() < 0.5 ? 'rgba(0,0,0,0.13)' : 'rgba(255,255,255,0.12)'; ctx.fillRect(x + rnd() * cell, y + rnd() * cell, 1.5, 1.5); }
       }
     }
-    // the water mask (the ground's shader turns it into water)
-    if (!this.wcan) { this.wcan = document.createElement('canvas'); this.wcan.width = this.wcan.height = 256; }
-    const w = this.wcan.getContext('2d'), wc = 256 / GRID;
-    w.filter = 'none'; w.fillStyle = '#000'; w.fillRect(0, 0, 256, 256);
-    w.filter = 'blur(2px)'; w.fillStyle = '#fff';
-    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) if (g[j * GRID + i] === GROUND.water) w.fillRect(i * wc, j * wc, wc + 0.5, wc + 0.5);
-    w.filter = 'none';
     return this.gcan;
   }
 
@@ -220,39 +217,49 @@ export class World {
     this.groundTex = new THREE.CanvasTexture(can);
     this.groundTex.colorSpace = THREE.SRGBColorSpace;
     this.groundTex.anisotropy = 8;
-    this.waterMask = new THREE.CanvasTexture(this.wcan);
     const gm = this.groundMat = new THREE.MeshStandardMaterial({ map: this.groundTex, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
-    const U = this.groundU;
     gm.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { time: U.time, detailMap: { value: groundDetail() }, waterMask: { value: this.waterMask }, waterNormal: { value: waterNormal() } });
-      sh.fragmentShader = 'uniform float time; uniform sampler2D detailMap; uniform sampler2D waterMask; uniform sampler2D waterNormal;\n' + sh.fragmentShader
+      Object.assign(sh.uniforms, { detailMap: { value: groundDetail() }, bedCol: { value: new THREE.Color(GROUND_COL[GROUND.water]) } });
+      // (bed: how far under water each point of the ground is, 0 on land)
+      sh.vertexShader = 'attribute float bed;\nvarying float vBed;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBed = bed;');
+      sh.fragmentShader = 'uniform sampler2D detailMap;\nuniform vec3 bedCol;\nvarying float vBed;\n' + sh.fragmentShader
         .replace('#include <map_fragment>', `#include <map_fragment>
-          float wm = smoothstep(0.35, 0.65, texture2D(waterMask, vMapUv).r);
           vec3 det = texture2D(detailMap, vMapUv * 300.0).rgb * texture2D(detailMap, vMapUv * 37.0).rgb * 4.0;
-          diffuseColor.rgb *= mix(det, vec3(1.0), wm);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.045, 0.06), wm);`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.03, wm);')
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          vec2 wuv = vMapUv * 110.0;
-          vec3 n1 = texture2D(waterNormal, wuv + vec2(time * 0.021, time * 0.013)).xyz * 2.0 - 1.0;
-          vec3 n2 = texture2D(waterNormal, wuv * 1.9 - vec2(time * 0.016, -time * 0.024)).xyz * 2.0 - 1.0;
-          vec3 wn = normalize(vec3((n1.x + n2.x) * 0.22, 1.0, (n1.y + n2.y) * 0.22));
-          normal = normalize(mix(normal, normalize((viewMatrix * vec4(wn, 0.0)).xyz), wm));`);
+          diffuseColor.rgb = mix(diffuseColor.rgb, bedCol, clamp(vBed, 0.0, 1.0)) * det;`);
     };
-    const plot = new THREE.Mesh(new THREE.PlaneGeometry(PLOT, PLOT).rotateX(-Math.PI / 2), gm);
-    plot.userData.own = true; plot.userData.ownMat = true;
-    plot.receiveShadow = true;
-    this.layers.ground.add(plot);
+    // the plot: a sheet of height points (terrain.js), flat until the track and the water shape it
+    {
+      const N = Math.round(PLOT / LAND) + 1, pos = new Float32Array(N * N * 3), uv = new Float32Array(N * N * 2), ind = new Uint32Array((N - 1) * (N - 1) * 6);
+      for (let j = 0, v = 0; j < N; j++) for (let i = 0; i < N; i++, v++) {
+        const x = i * LAND - HALF, z = j * LAND - HALF;
+        pos[v * 3] = x; pos[v * 3 + 2] = z;
+        uv[v * 2] = (x + HALF) / PLOT; uv[v * 2 + 1] = (HALF - z) / PLOT;
+      }
+      for (let j = 0, k = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
+        const a = j * N + i, b = a + 1, c = a + N, d = c + 1;
+        ind[k++] = a; ind[k++] = c; ind[k++] = b; ind[k++] = b; ind[k++] = c; ind[k++] = d;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setIndex(new THREE.BufferAttribute(ind, 1));
+      const plot = this.plot = new THREE.Mesh(geo, gm);
+      plot.userData.own = true; plot.userData.ownMat = true;
+      plot.receiveShadow = true;
+      this.layers.ground.add(plot);
+      this.waterMesh = null;
+    }
     // the land beyond the plot, and the sea where the city has one
     const beyond = new THREE.Mesh(new THREE.RingGeometry(PLOT * 0.7, 2600, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: natural(this.biome.ground, -0.22, -0.14), roughness: 1 }));
-    beyond.position.y = -0.2;
+    beyond.position.y = -WATER_DROP - 0.2;
     beyond.userData.own = true;
     this.layers.ground.add(beyond);
     const w = this.city?.water;
     const wn = waterNormal().clone(); wn.repeat.set(60, 60); wn.needsUpdate = true;
     this.seaNormal = wn;
-    const sea = new THREE.MeshStandardMaterial({ color: '#0b2a35', roughness: 0.04, metalness: 0, normalMap: wn, normalScale: new THREE.Vector2(0.35, 0.35) });
-    const seaRect = (x, z, sx, sz) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz).rotateX(-Math.PI / 2), sea); m.position.set(x, -0.1, z); m.userData.own = true; this.layers.ground.add(m); };
+    const sea = this.seaMat = new THREE.MeshStandardMaterial({ color: '#0b2a35', roughness: 0.04, metalness: 0, normalMap: wn, normalScale: new THREE.Vector2(0.35, 0.35) });
+    // (the sea lies a finger under a lake's level, so where the two overlap at the shore only one shows)
+    const seaRect = (x, z, sx, sz) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz).rotateX(-Math.PI / 2), sea); m.position.set(x, -WATER_DROP - 0.06, z); m.userData.own = true; this.layers.ground.add(m); };
     const far = 2600, band = 7 * (PLOT / GRID);
     if (w === 'N') seaRect(0, -HALF - far / 2 + band, far * 2, far);
     if (w === 'S') seaRect(0, HALF + far / 2 - band, far * 2, far);
@@ -263,14 +270,71 @@ export class World {
       seaRect(-HALF - far / 2, z, far, 75); seaRect(HALF + far / 2, z, far, 75);
     }
     if (w === 'bay') seaRect(HALF + far / 2 - 150, HALF + far / 2 - 150, far, far);
+    this.shapeGround();
   }
+
+  // Give the plot its heights (this.terrain: the track's banks and cuttings, the lakes' beds) and lay
+  // the water: each body of painted water a flat sheet at its own level.
+  shapeGround() {
+    const plot = this.plot, Tr = this.terrain;
+    if (!plot) return;
+    const pos = plot.geometry.attributes.position, N = Math.round(PLOT / LAND) + 1;
+    // (the normals straight from the heights: this runs on every move of a dragged point)
+    let nor = plot.geometry.attributes.normal;
+    if (!nor) { nor = new THREE.BufferAttribute(new Float32Array(N * N * 3), 3); plot.geometry.setAttribute('normal', nor); }
+    let bed = plot.geometry.attributes.bed;
+    if (!bed) { bed = new THREE.BufferAttribute(new Float32Array(N * N), 1); plot.geometry.setAttribute('bed', bed); }
+    const H = Tr ? Tr.h : null, P = pos.array, Q = nor.array, B = bed.array;
+    for (let j = 0, v = 0; j < N; j++) for (let i = 0; i < N; i++, v++) {
+      if (!H) { P[v * 3 + 1] = 0; Q[v * 3] = 0; Q[v * 3 + 1] = 1; Q[v * 3 + 2] = 0; B[v] = 0; continue; }
+      P[v * 3 + 1] = H[v];
+      // (the bed's colour from just above the waterline, full a little way down)
+      B[v] = Tr.wl[v] > -1e8 ? Math.min(1, Math.max(0, (Tr.wl[v] - H[v] + 0.35) / 1.1)) : 0;
+      const dx = (H[i < N - 1 ? v + 1 : v] - H[i > 0 ? v - 1 : v]) / ((i > 0 && i < N - 1 ? 2 : 1) * LAND);
+      const dz = (H[j < N - 1 ? v + N : v] - H[j > 0 ? v - N : v]) / ((j > 0 && j < N - 1 ? 2 : 1) * LAND);
+      const l = 1 / Math.sqrt(dx * dx + dz * dz + 1);
+      Q[v * 3] = -dx * l; Q[v * 3 + 1] = l; Q[v * 3 + 2] = -dz * l;
+    }
+    pos.needsUpdate = true; nor.needsUpdate = true; bed.needsUpdate = true;
+    plot.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), PLOT);
+    if (this.waterMesh) { this.layers.ground.remove(this.waterMesh); this.waterMesh.geometry.dispose(); this.waterMesh = null; }
+    if (!Tr || !Tr.lakes.length) return;
+    const wpos = [], wuv = [], wind = [], at = new Map();
+    const vert = (i, j, y) => {
+      const key = j * N + i;
+      let k = at.get(key);
+      if (k === undefined) { k = wpos.length / 3; at.set(key, k); const x = i * LAND - HALF, z = j * LAND - HALF; wpos.push(x, y, z); wuv.push(x / 2600, z / 2600); }
+      return k;
+    };
+    for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
+      const a = j * N + i, y = Math.max(Tr.wl[a], Tr.wl[a + 1], Tr.wl[a + N], Tr.wl[a + N + 1]);
+      if (y < -1e8) continue;
+      // (dry at all four corners: the shore's ground covers it anyway)
+      if (Tr.h[a] > y && Tr.h[a + 1] > y && Tr.h[a + N] > y && Tr.h[a + N + 1] > y) continue;
+      const p = vert(i, j, y), q = vert(i + 1, j, y), r = vert(i, j + 1, y), t = vert(i + 1, j + 1, y);
+      wind.push(p, r, q, q, r, t);
+    }
+    if (!wind.length) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(wpos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(wuv, 2));
+    geo.setIndex(wind);
+    geo.computeVertexNormals();
+    if (!this.lakeMat) this.lakeMat = new THREE.MeshStandardMaterial({ color: '#0b2a35', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.9 });
+    this.lakeMat.normalMap = this.seaNormal; this.lakeMat.normalScale = new THREE.Vector2(0.35, 0.35);
+    const m = this.waterMesh = new THREE.Mesh(geo, this.lakeMat);
+    m.receiveShadow = true; m.userData.own = true;
+    this.layers.ground.add(m);
+  }
+
+  // the ground's height at a plot point (what stands on the plot stands on this)
+  heightAt(x, y) { return groundH(this.terrain, x, y); }
 
   // repaint after the brush (cheap: the canvas only)
   repaintGround() {
     if (!this.groundTex) return this.buildGround();
     this.groundCanvas();
     this.groundTex.needsUpdate = true;
-    if (this.waterMask) this.waterMask.needsUpdate = true;
   }
 
   // ---- the road --------------------------------------------------------------------------
@@ -280,8 +344,12 @@ export class World {
     this.flagMeshes = this.flagMeshes.filter((f) => f.userData.prop);
     this.startLights = null;
     const c = this.circuit;
-    this.T = build(c.track, { pitU: c.pitU, startU: c.startU });
-    const T = this.T;
+    // the track and the ground it shapes, made together (the race makes them the same way)
+    const land = landOf(c);
+    const T = this.T = land.T;
+    this.terrain = land.terrain;
+    this.shapeGround();
+    this.settleProps();
     if (!T) return;
     const L = this.layers.road;
     const ground = decodeGround(c.ground);
@@ -336,17 +404,22 @@ export class World {
     // bridges: pillars under raised road and road over water; rails along both
     const pillar = new THREE.CylinderGeometry(1.2, 1.4, 1, 8).translate(0, 0.5, 0);
     for (let i = 0; i < T.n; i += 5) {
-      const water = groundAt(ground, T.x[i], T.y[i]) === GROUND.water;
+      const water = overLake(this.terrain, T.x[i], T.y[i]);
       if ((T.h[i] < 1.5 || !isSpan(T, i)) && !water) continue; // (a raised road elsewhere stands on its earth bank)
       for (const s of [-1, 1]) {
+        const px = T.x[i] + T.nx[i] * s * (half - 1.5), pz = T.y[i] + T.ny[i] * s * (half - 1.5);
+        // (no pillar on the road that goes underneath)
+        let onRoad = false;
+        for (let j = 0; j < T.n && !onRoad; j++) onRoad = T.h[j] < T.h[i] - 3 && (T.x[j] - px) ** 2 + (T.y[j] - pz) ** 2 < (half + 2) ** 2;
+        if (onRoad) continue;
         const p = new THREE.Mesh(pillar, mat('#c9c9c9'));
-        const hh = T.h[i] + ROAD_Y + (water ? 2 : 0);
-        p.scale.y = hh + 1; p.position.set(T.x[i] + T.nx[i] * s * (half - 1.5), -1, T.y[i] + T.ny[i] * s * (half - 1.5));
+        const hh = T.h[i] + ROAD_Y + (water ? 2 : 0), foot = this.heightAt(px, pz) - 1;
+        p.scale.y = hh - foot; p.position.set(px, foot, pz);
         L.add(p);
       }
     }
     const railIdx = [];
-    for (let i = 0; i < T.n; i++) if ((T.h[i] > 1.2 && isSpan(T, i)) || groundAt(ground, T.x[i], T.y[i]) === GROUND.water) railIdx.push(i);
+    for (let i = 0; i < T.n; i++) if ((T.h[i] > 1.2 && isSpan(T, i)) || overLake(this.terrain, T.x[i], T.y[i])) railIdx.push(i);
     if (railIdx.length) {
       // the deck's underside and side walls
       L.add(ribbon(T, -half - 0.6, -half, ROAD_Y + 1.0, mat('#e0e0e0', { side: THREE.DoubleSide }), 1, railIdx, true));
@@ -394,6 +467,7 @@ export class World {
       const x = T.x[i] + T.nx[i] * out * (half + 9), y = T.y[i] + T.ny[i] * out * (half + 9);
       if (groundAt(ground, x, y) === GROUND.water) continue;
       const m = propModel({ t: 'marshal', x, y, r: -Math.atan2(T.ty[i], T.tx[i]) + (out > 0 ? Math.PI : 0), s: 1 }, this.city?.biome);
+      m.position.y += this.heightAt(x, y);
       m.userData.trackI = i;
       L.add(m);
       m.traverse((o) => { if (o.userData.flag) { o.userData.trackI = i; this.flagMeshes.push(o); } });
@@ -486,27 +560,26 @@ export class World {
     L.add(pi);
   }
 
-  // the ground beside the road wherever it stands above the plain ground: the
-  // shoulder, then the earth bank down (under a corner's raised outside edge,
-  // a hill, a bridge's ramp), in the ground's own material so it reads as one surface
+  // The verge: from each edge of the road, the shoulder at the road's own height and then down (or
+  // up) to meet the ground, in the ground's own material so the two read as one surface. The ground
+  // itself lies a little under the road (terrain.js), so this is what closes the gap at its edge;
+  // where the ground falls away below a raised road (a cutting beside a lower road) it is the slope
+  // that holds the road up. A bridge has none, nor a road over water.
   buildSlopes(L, T) {
     if (!this.groundMat) return;
-    const half = T.width / 2, pr = T.pit ? pitRange(T) : null;
-    const inPit = (i, side) => pr && side === T.pit.side && T.h[i] < 0.4 && (pr.entry <= pr.exit ? i >= pr.entry - 8 && i <= pr.exit + 8 : i >= pr.entry - 8 || i <= pr.exit + 8);
-    const pos = [], uv = [], ind = [];
-    const COLS = 9; // the shoulder's start and end, then down the bank to its toe
+    const half = T.width / 2, pos = [], uv = [], ind = [], COLS = 3;
     for (const side of [-1, 1]) {
       let prev = false;
       for (let k = 0; k <= T.n; k++) {
         const i = k % T.n, edge = surfaceH(T, i, side * half);
-        const ok = edge > 0.015 && !isSpan(T, i) && !inPit(i, side);
-        if (!ok) { prev = false; continue; }
-        const reach = surfaceReach(T, i);
-        // (just under the road's edge, the shoulder, then the bank's rounded fall to just under the plain ground)
-        const cols = [[half, edge + ROAD_Y - 0.02], [half + SHOULDER, edge + ROAD_Y - 0.03]];
-        for (let k = 1; k < COLS - 1; k++) { const lat = half + SHOULDER + (reach - half - SHOULDER) * (k / (COLS - 2)); cols.push([lat, surfaceH(T, i, side * lat) + (k === COLS - 2 ? -0.06 : ROAD_Y * 0.5)]); }
-        for (const [lat, y] of cols) {
-          const x = T.x[i] + T.nx[i] * side * lat, z = T.y[i] + T.ny[i] * side * lat;
+        const at = (lat) => [T.x[i] + T.nx[i] * side * lat, T.y[i] + T.ny[i] * side * lat];
+        const [wx, wz] = at(half + 1.5);
+        if (isSpan(T, i) || waterAt(this.terrain, wx, wz) !== null) { prev = false; continue; }
+        const [ox, oz] = at(half + SHOULDER + 2.5), [sx, sz] = at(half + SHOULDER);
+        // (the shoulder no higher than the ground there, if that has been cut away below the road)
+        const sh = Math.min(edge + 0.04, Math.max(this.heightAt(sx, sz) + 0.04, edge - 0.6));
+        for (const [lat, y] of [[half, edge + ROAD_Y - 0.02], [half + SHOULDER, sh], [half + SHOULDER + 2.5, this.heightAt(ox, oz) - 0.12]]) {
+          const [x, z] = at(lat);
           pos.push(x, y, z);
           uv.push((x + HALF) / PLOT, (HALF - z) / PLOT);
         }
@@ -589,6 +662,7 @@ export class World {
     for (const p of this.circuit.props) {
       if (p === skip) continue;
       const m = propModel(p, biome);
+      m.position.y += this.propGround(p);
       if (MERGE.has(p.t)) { merged.add(m); continue; }
       // a hotel on the road: lift it so the road goes underneath
       this.layers.live.add(m);
@@ -598,10 +672,23 @@ export class World {
         if (o.userData.crowd) this.animated.push(o);
       });
     }
+    this.propH = Float32Array.from(this.circuit.props, (p) => this.propGround(p));
     const mm = mergeByMaterial(merged);
     mm.traverse((o) => { if (o.geometry) o.userData.own = true; });
     this.layers.props.add(mm);
     this.markShadows('props'); this.markShadows('live');
+  }
+
+  // the ground under a prop (a wall: under its middle); nothing sinks into a lake
+  propGround(p) {
+    const x = (p.x + (p.x2 ?? p.x)) / 2, y = (p.y + (p.y2 ?? p.y)) / 2;
+    return Math.max(this.heightAt(x, y), waterAt(this.terrain, x, y) ?? -Infinity);
+  }
+  // the ground moved (the track changed): what stands on it is set down on it again, if any of it moved
+  settleProps() {
+    const props = this.circuit.props;
+    if (!this.propH || this.propH.length !== props.length) return;
+    for (let k = 0; k < props.length; k++) if (Math.abs(this.propGround(props[k]) - this.propH[k]) > 0.05) return this.buildProps();
   }
 
   // ---- weather ---------------------------------------------------------------------------

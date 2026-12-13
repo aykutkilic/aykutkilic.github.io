@@ -1,24 +1,24 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=c9ce789.12132217';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=c9ce789.12132217';
-import { Globe } from './globe.js?v=c9ce789.12132217';
-import { World } from './world.js?v=c9ce789.12132217';
-import { Editor } from './editor.js?v=c9ce789.12132217';
-import { Racer } from './racer.js?v=c9ce789.12132217';
-import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=c9ce789.12132217';
-import { XR } from './xr.js?v=c9ce789.12132217';
-import { CITIES, CITY, flagOf } from './cities.js?v=c9ce789.12132217';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=c9ce789.12132217';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=c9ce789.12132217';
-import { PIECES, build } from './track.js?v=c9ce789.12132217';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS } from './rules.js?v=c9ce789.12132217';
-import { PROP_ICONS } from './props.js?v=c9ce789.12132217';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=c9ce789.12132217';
-import { startLights, COLORS, AI_NAMES } from './sim.js?v=c9ce789.12132217';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=c9ce789.12132217';
-import { initAppInfo } from './appinfo.js?v=c9ce789.12132217';
-import { LogoPad } from './logo.js?v=c9ce789.12132217';
+import { THREE, drawLogo } from './gfx.js?v=e363533.12132357';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=e363533.12132357';
+import { Globe } from './globe.js?v=e363533.12132357';
+import { World } from './world.js?v=e363533.12132357';
+import { Editor } from './editor.js?v=e363533.12132357';
+import { Racer } from './racer.js?v=e363533.12132357';
+import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=e363533.12132357';
+import { XR } from './xr.js?v=e363533.12132357';
+import { CITIES, CITY, flagOf } from './cities.js?v=e363533.12132357';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=e363533.12132357';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=e363533.12132357';
+import { PIECES, build } from './track.js?v=e363533.12132357';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS } from './rules.js?v=e363533.12132357';
+import { PROP_ICONS } from './props.js?v=e363533.12132357';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=e363533.12132357';
+import { startLights, COLORS, AI_NAMES } from './sim.js?v=e363533.12132357';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=e363533.12132357';
+import { initAppInfo } from './appinfo.js?v=e363533.12132357';
+import { LogoPad } from './logo.js?v=e363533.12132357';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -330,6 +330,9 @@ $('#ed-undo').addEventListener('click', () => editor.undo());
 $('#ed-redo').addEventListener('click', () => editor.redo());
 let topView = true;
 $('#ed-view').addEventListener('click', () => { topView = !topView; editor.setView(topView); });
+// the lap's fastest stretches and slowest corners, shown on the road
+$('#ed-speeds').classList.toggle('on', editor.showSpeeds);
+$('#ed-speeds').addEventListener('click', () => { sfx.click(); editor.setShowSpeeds(!editor.showSpeeds); $('#ed-speeds').classList.toggle('on', editor.showSpeeds); if (editor.showSpeeds) toast(t('speedsTip'), 3200); });
 $('#ed-open-left').addEventListener('click', () => { $('#ed-left').classList.toggle('open'); $('#ed-right').classList.remove('open'); });
 $('#ed-open-right').addEventListener('click', () => { $('#ed-right').classList.toggle('open'); $('#ed-left').classList.remove('open'); });
 $('#ed-back').addEventListener('click', () => { saveCurrent(true); leaveRoom(); show('home'); });
@@ -348,12 +351,17 @@ $('#ed-friends').addEventListener('click', () => (room ? showLobby() : hostRoom(
 $('#ed-room').addEventListener('click', showLobby);
 $('#ed-pitreq').addEventListener('click', () => editor.change([], (c) => { c.rules.pitRequired = !c.rules.pitRequired; }));
 $('#ed-autokerb').addEventListener('click', () => editor.change(['track'], (c) => { c.autoKerbs = !c.autoKerbs; }));
-// straight mode for drawing the road (it picks the pencil too)
-$('#ed-straight').addEventListener('click', () => {
-  editor.straight = !editor.straight;
-  localStorage.setItem('cm-straight', editor.straight ? '1' : '0');
-  $('#ed-straight').classList.toggle('on', editor.straight);
-  if (editor.straight) { setTool('draw'); toast(t('straightInfo')); }
+// how smooth the road is: each tap goes on to the next level, and the road follows at once
+const SMOOTH_ICON = ['✍️', '〰️', '🌊', '📏'];
+function smoothButton() {
+  const l = editor.smoothLevel();
+  $('#ed-smooth').innerHTML = `${SMOOTH_ICON[l]}<small>${t('smooth_' + l)}</small>`;
+}
+$('#ed-smooth').addEventListener('click', () => {
+  sfx.click();
+  editor.setSmooth((editor.smoothLevel() + 1) % SMOOTH_ICON.length);
+  smoothButton();
+  toast(`${SMOOTH_ICON[editor.smoothLevel()]} ${t('smooth_' + editor.smoothLevel())}: ${t('smoothInfo_' + editor.smoothLevel())}`, 2600);
 });
 // Edit mode on: building. Off: the circuit turns slowly to be looked at, a big button brings the tools back.
 function setViewing(on) {
@@ -409,7 +417,7 @@ function fillEditorUi(light = false) {
   $('#ed-rules').innerHTML = `${t('preset_' + c.rules.preset)}<small>${t('laps')}: ${c.rules.laps} · 🏎️ ${c.rules.ai}</small>`;
   $('#ed-pitreq').classList.toggle('on', c.rules.pitRequired);
   $('#ed-autokerb').classList.toggle('on', c.autoKerbs);
-  $('#ed-straight').classList.toggle('on', editor.straight);
+  smoothButton();
   const tyres = ['soft', 'medium', 'hard', 'inter', 'wet'];
   // the first letter on each tyre, or two where two tyres would share one
   const first = tyres.map((k) => [...t('tyre_' + k)][0]);

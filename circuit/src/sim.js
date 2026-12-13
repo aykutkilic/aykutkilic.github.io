@@ -12,11 +12,12 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, surfaceReach, isSpan, RAIL, build, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=c9ce789.12132217';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS } from './rules.js?v=c9ce789.12132217';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=c9ce789.12132217';
-import { racingLine, lineLat, speedProfile } from './line.js?v=c9ce789.12132217';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=c9ce789.12132217';
+import { bankLift, surfaceH, isSpan, RAIL, SHOULDER, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=e363533.12132357';
+import { landOf, standH, waterAt } from './terrain.js?v=e363533.12132357';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS } from './rules.js?v=e363533.12132357';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=e363533.12132357';
+import { racingLine, lineLat, speedProfile } from './line.js?v=e363533.12132357';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=e363533.12132357';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
@@ -139,7 +140,8 @@ export function zonesOf(circuit, T) {
 // players: [{ id, name, color, human: true, local: bool, number }] – the computer
 // cars are added by the rules' `ai` count
 export function makeRace(circuit, players = [], opts = {}) {
-  const T = build(circuit.track, { pitU: circuit.pitU, startU: circuit.startU });
+  // (the track and the ground under it, made as the world makes them: one function for both)
+  const { T, ground, terrain } = landOf(circuit);
   if (!T) return null;
   const rules = circuit.rules;
   const R = rng(opts.seed ?? circuit.seed ?? 1);
@@ -148,7 +150,7 @@ export function makeRace(circuit, players = [], opts = {}) {
   const race = {
     t: 0, phase: 'grid', lightsT: 0, goAt: LIGHTS + 0.4 + R() * 0.8, doneT: 0,
     T, rules, circuit,
-    ground: decodeGround(circuit.ground),
+    ground, terrain,
     col: buildColliders(circuit, T),
     zones: zonesOf(circuit, T),
     cars: [], events: [], yellows: [], finishOrder: [], leaderDone: false,
@@ -328,7 +330,8 @@ function surfaceAt(race, car, q, x, y, lat) {
   const pr = pitRange(T);
   if (Math.sign(lat) === T.pit.side && a < T.pit.offset + 4 && ahead(T, pr.entry, q.i) <= ahead(T, pr.entry, pr.exit)) return 'road';
   const g = groundAt(race.ground, x, y);
-  if (g === GROUND.water) return 'water';
+  // (water where it stands: a bank or a pier in a painted lake is dry land)
+  if (g === GROUND.water) return waterAt(race.terrain, x, y) === null ? 'grass' : 'water';
   if (g === GROUND.sand) return 'sand';
   if (g === GROUND.gravel) return 'sand';
   if (g === GROUND.plaza) return 'plaza';
@@ -505,14 +508,14 @@ function moveCar(race, car, inp, dt, aids) {
 
 // the height of what is under a point: the road and its earth banks, a bridge
 // (or, for a car beneath it, the ground under it), else the plain ground
-// The height of the ground at (x, y): the highest of every piece of road – its deck, shoulder and earth
-// bank – that reaches there, as the world draws them (where two banks overlap, the higher one is the one
-// you see and the one the wheels stand on); a bridge's deck only for a car up on it. 0 off them all.
+// The height of the ground at (x, y): the land there (terrain.js: flat, earth banks beside raised road,
+// cuttings, lake beds; in water a car's wheels go only so deep), or a piece of road that passes there:
+// its deck and shoulder, as the world draws them. A bridge's deck only for a car up on it.
 export function groundUnder(race, x, y, hint, carH) {
   const { T } = race, G = groundGrid(T);
+  let best = standH(race.terrain, x, y);
   const list = G.cells.get(cellKey(Math.floor(x / G.C), Math.floor(y / G.C)));
-  if (!list) return 0;
-  let best = 0;
+  if (!list) return best;
   for (const i of list) {
     const dx = x - T.x[i], dy = y - T.y[i];
     const lat = dx * T.nx[i] + dy * T.ny[i];
@@ -529,13 +532,13 @@ export function groundUnder(race, x, y, hint, carH) {
   return best;
 }
 const cellKey = (cx, cy) => (cx + 4096) * 8192 + (cy + 4096);
-// which samples' ground reaches each 8 m cell (made once per track)
+// which samples' road reaches each 8 m cell (made once per track)
 function groundGrid(T) {
   if (T._ground) return T._ground;
   const C = 8, cells = new Map(), reach = new Float32Array(T.n), ds = new Float32Array(T.n);
   for (let i = 0; i < T.n; i++) {
     const j = wrap(T, i + 1);
-    reach[i] = surfaceReach(T, i);
+    reach[i] = T.width / 2 + (isSpan(T, i) ? RAIL : SHOULDER);
     ds[i] = Math.hypot(T.x[j] - T.x[i], T.y[j] - T.y[i]) || STEP;
     const r = reach[i] + ds[i] + 1, mx = (T.x[i] + T.x[j]) / 2, my = (T.y[i] + T.y[j]) / 2;
     for (let cx = Math.floor((mx - r) / C); cx <= Math.floor((mx + r) / C); cx++) {

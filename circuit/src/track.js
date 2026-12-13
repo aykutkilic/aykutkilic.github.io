@@ -17,7 +17,10 @@ export const STEP = 4;            // m between samples
 export const MIN_RADIUS = 16;     // m, the tightest hairpin
 export const BRIDGE_H = 8;        // m, how high a crossing goes over
 export const BRIDGE_RAMP = 128;   // m of ramp each side of a crossing
-export const BRIDGE_SPAN = 8;     // samples each side of a crossing that are a real bridge (on pillars, clear beneath)
+export const BRIDGE_SPAN = 8;     // samples each side of a crossing that are a real bridge (on pillars, clear beneath), at least
+export const HILL_MAX = 24;       // m: as high as hills piled on one another go
+export const HILL_GRADE = 0.12;   // and as steep as the road over them gets
+export const ROAD_GRADE = 0.17;   // the steepest the road gets anywhere (a bridge's ramp at its middle)
 export const DEFAULT_WIDTH = 14;  // m
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -284,9 +287,9 @@ export function catmullOpen(ctrl, perSeg = 12) {
 
 // An unfinished road as it will look once it is a track: the spline, evenly stepped and eased the
 // way build() eases a loop (the bends of straight mode are corners until then). The ends stay put.
-export function openLine(pts, step = 4) {
+export function openLine(pts, level = 0, step = 4) {
   if (pts.length < 2) return pts.map((p) => [p[0], p[1]]);
-  let s = resample(catmullOpen(pts, 10), step, false);
+  let s = smoothed(resample(catmullOpen(pts, 10), step, false), level, false);
   const last = pts[pts.length - 1];
   if (gap(s[s.length - 1], last) > 0.3) s.push([last[0], last[1]]);
   for (let k = 0; k < 8; k++) s = s.map((p, i) => (i === 0 || i === s.length - 1 ? p : [(s[i - 1][0] + 2 * p[0] + s[i + 1][0]) / 4, (s[i - 1][1] + 2 * p[1] + s[i + 1][1]) / 4]));
@@ -322,6 +325,21 @@ function densify(c, every) {
     for (let j = 1; j <= k; j++) out.push([lerp(a[0], b[0], j / (k + 1)), lerp(a[1], b[1], j / (k + 1))]);
   }
   return out;
+}
+// Control points for a road that is already smooth (line: its centre at even steps): few enough to
+// move by hand, and the road through them is the same road, to within a metre or so.
+export function controlsOf(line, closed) {
+  const r1 = (v) => Math.round(v * 10) / 10 + 0;
+  for (const tol of [1.2, 2, 3.5, 6]) {
+    let c;
+    if (closed) {
+      const m = line.length >> 1;
+      c = densify([...simplify(line.slice(0, m + 1), tol).slice(0, -1), ...simplify([...line.slice(m), line[0]], tol)], 110);
+      c.pop();
+    } else c = densify(simplify(line, tol), 110);
+    if (c.length <= MAX_PTS) return c.map((p) => [r1(p[0]), r1(p[1])]);
+  }
+  return null;
 }
 // straight mode for a part: its corners, the ends kept (what the pencil shows while it draws)
 export function partCorners(pts) {
@@ -471,6 +489,44 @@ export function piecesToControls(list) {
 
 // ---- the built track -------------------------------------------------------
 
+// ---- how smooth the road is ---------------------------------------------------------------------
+// A hand does not draw a clean line. The track keeps what was drawn (its control points) and a
+// level, track.smooth, that says how much of the hand's wobble the road keeps:
+//   0 (or absent)  as drawn
+//   1              smooth: the tremble goes (bumps up to a car's width)
+//   2              smoother: wiggles go too; bends flow into one another
+//   3              straight lines between the corners, joined by short bends
+// It is applied here, on the way from the control points to the road, so it can be changed at any
+// time and changed back; the drawing itself is never altered.
+export const SMOOTH_LEVELS = 4;
+const BUMP = [0, 10, 18];          // m: at levels 1 and 2, what sticks out of the line by less than this goes
+// pts: the centre line at even steps. closed: a loop (else an open run, whose ends stay where they are)
+export function smoothed(pts, level, closed) {
+  level = level | 0;
+  const n = pts.length;
+  if (level <= 0 || n < 8) return pts;
+  if (level >= 3) {
+    if (closed) {
+      const c = straightCorners([...pts, pts[0]]);
+      const cc = c && c.length >= 3 ? chamfer(c) : null;
+      return cc && cc.length >= 3 ? resample(catmull(cc, 10), STEP) : pts;
+    }
+    const part = straightPart(pts);
+    return part.length >= 2 ? resample(catmullOpen(part, 10), STEP, false) : pts;
+  }
+  // The line through fewer points: only those that stand out of it by more than a bump (the corners,
+  // the tops of real bends) are kept, and a smooth curve is drawn through them. A corner stays where
+  // it is; the wobble between corners goes.
+  if (closed) {
+    // (a loop has no ends for the line to run between: it is taken as two halves)
+    const m = n >> 1, c = densify([...simplify(pts.slice(0, m + 1), BUMP[level]).slice(0, -1), ...simplify([...pts.slice(m), pts[0]], BUMP[level])], 110);
+    c.pop();
+    return c.length >= 4 ? resample(catmull(c, 10), STEP) : pts;
+  }
+  const c = densify(simplify(pts, BUMP[level]), 110);
+  return c.length >= 2 ? resample(catmullOpen(c, 10), STEP, false) : pts;
+}
+
 // Smooth the loop until no corner is tighter than MIN_RADIUS (a few hundred
 // cheap passes at most; points with gentle curvature are left alone).
 function relax(pts, minR) {
@@ -528,6 +584,7 @@ export function build(track, opts = {}) {
   const width = clamp(track.width || DEFAULT_WIDTH, 10, 22);
   let pts = catmull(ctrl, 10);
   pts = resample(pts, STEP);
+  pts = smoothed(pts, track.smooth, true);
   pts = relax(pts, MIN_RADIUS + width * 0.25);
   pts = resampleLoop(pts, STEP);
   // run clockwise on screen (y south: positive signed area in x/y means clockwise when drawn with y down)
@@ -557,7 +614,6 @@ export function build(track, opts = {}) {
   const ks = smoothArr(k, 6);
 
   // ---- crossings → bridges
-  const h = new Float32Array(n);
   const crossings = [];
   for (let i = 0; i < n; i++) {
     for (let j = i + 6; j < n; j++) {
@@ -570,36 +626,114 @@ export function build(track, opts = {}) {
       }
     }
   }
-  const ramp = Math.round(BRIDGE_RAMP / STEP);
-  for (const c of crossings) {
-    for (let o = -ramp; o <= ramp; o++) {
-      const i = (c.over + o + n) % n;
-      const a = Math.abs(o);
-      // Flat over the span, then down in two arcs of one radius, a crest and then a dip (as roads
-      // are built: it is the gentlest crest a ramp this long can have). At ~250 m radius the wings
-      // press the car down harder than the crest lifts it, so it stays on the road at any speed.
-      const u = (a - BRIDGE_SPAN) / (ramp - BRIDGE_SPAN);
-      const lift = a <= BRIDGE_SPAN ? BRIDGE_H : BRIDGE_H * (u < 0.5 ? 1 - 2 * u * u : 2 * (1 - u) * (1 - u));
-      h[i] = Math.max(h[i], lift);
-    }
-  }
-  // a road can't be both under and over the same height: the under piece stays at 0;
-  // where it would have been lifted (two crossings close together) keep it low there
-  for (const c of crossings) {
-    for (let o = -4; o <= 4; o++) h[(c.under + o + n) % n] = Math.min(h[(c.under + o + n) % n], 0);
-  }
-  const hs = smoothArr(h, 3);
-  for (const c of crossings) for (let o = -2; o <= 2; o++) hs[(c.under + o + n) % n] = 0;
-
-  // gentle hills from track.hills ([u, height] pairs along the lap), added on top
+  // ---- the road's height: hills first, then every crossing lifted clear of what it goes over
+  // hills from track.hills ([u, height] pairs along the lap). They add up where they overlap: a pile
+  // of hills is a higher hill. The sum is held to what a road can be: no higher than about HILL_MAX
+  // (it levels off towards that, so the top stays round), and no steeper than HILL_GRADE. A pile
+  // that would be steeper is made wider, not lower and not pointed: its flanks are filled out until
+  // a road at that grade reaches the top, and their feet are rounded. (A dip is widened the same way.)
+  const g = new Float32Array(n);
   if (Array.isArray(track.hills)) {
     for (const [u, hh] of track.hills) {
       const ci = Math.round(clamp(u, 0, 1) * n) % n, span = Math.round(120 / STEP);
       for (let o = -span; o <= span; o++) {
         const i = (ci + o + n) % n;
-        hs[i] += clamp(hh, -6, 12) * 0.5 * (1 + Math.cos((o / span) * Math.PI));
+        g[i] += clamp(hh, -6, 12) * 0.5 * (1 + Math.cos((o / span) * Math.PI));
       }
     }
+    const KNEE = HILL_MAX - 10, DEEP = HILL_MAX / 2 - 5, rise = HILL_GRADE * STEP;
+    const up = new Float32Array(n), down = new Float32Array(n);
+    let wide = false;
+    for (let i = 0; i < n; i++) {
+      const v = g[i];
+      up[i] = v > KNEE ? KNEE + 10 * Math.tanh((v - KNEE) / 10) : Math.max(0, v);
+      down[i] = v < -DEEP ? -DEEP - 5 * Math.tanh((-v - DEEP) / 5) : Math.min(0, v);
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (let k = 1; k <= 2 * n; k++) {
+        const i = k % n, j = (k - 1) % n;
+        if (up[i] < up[j] - rise) { up[i] = up[j] - rise; wide = true; }
+        if (down[i] > down[j] + rise) { down[i] = down[j] + rise; wide = true; }
+      }
+      for (let k = 2 * n - 1; k >= 0; k--) {
+        const i = k % n, j = (k + 1) % n;
+        if (up[i] < up[j] - rise) { up[i] = up[j] - rise; wide = true; }
+        if (down[i] > down[j] + rise) { down[i] = down[j] + rise; wide = true; }
+      }
+    }
+    for (let i = 0; i < n; i++) g[i] = up[i] + down[i];
+    // (only a pile that was widened is rounded: one hill on its own is exactly the hill it always was)
+    if (wide) { const r = smoothArr(g, 6); for (let i = 0; i < n; i++) g[i] = r[i]; }
+  }
+  // how long each crossing's bridge is: as long as the road above is over the road below. (A
+  // square crossing is over in a few metres; a shallow one runs above the other road for a long way,
+  // and an earth bank there would bury it.)
+  // (over, or so near that the bank down from the upper road would not fit beside the lower one)
+  const near = width + 5 + BRIDGE_H / 0.8;
+  for (const c of crossings) {
+    let span = BRIDGE_SPAN;
+    for (const dir of [-1, 1]) {
+      for (let o = BRIDGE_SPAN + 1; o <= 45; o++) {
+        const i = (c.over + dir * o + n * 2) % n;
+        let close = false;
+        for (let q = -50; q <= 50 && !close; q++) {
+          const j = (c.under + q + n * 2) % n, apart = Math.min((i - j + n) % n, (j - i + n) % n);
+          close = apart > 8 && Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) < near;
+        }
+        if (!close) break;
+        span = Math.max(span, o);
+      }
+    }
+    c.span = span; c.lift = 0;
+  }
+  // Each crossing lifts its upper road by what it needs to clear the lower one by BRIDGE_H (nothing,
+  // if a hill already has it there; more than BRIDGE_H if the lower road is itself up on a hill or a
+  // ramp). Flat over the bridge, then down in two arcs of one radius, a crest and then a dip (as
+  // roads are built: the gentlest crest a ramp can have). The ramp grows with the square root of the
+  // lift, which keeps that radius (~290 m): the wings press a car down harder than the crest lifts it.
+  const ramp0 = Math.round(BRIDGE_RAMP / STEP) - BRIDGE_SPAN;
+  const shape = (c, a) => {
+    if (a <= c.span) return 1;
+    const u = (a - c.span) / Math.max(6, Math.round(ramp0 * Math.sqrt(Math.max(c.lift, 2) / BRIDGE_H)));
+    return u >= 1 ? 0 : u < 0.5 ? 1 - 2 * u * u : 2 * (1 - u) * (1 - u);
+  };
+  // Hills and ramps together stay drivable: where one runs into the other the lower road is brought
+  // up (never the higher one down: a bridge keeps its height), so the whole climbs at ROAD_GRADE at most.
+  const hs = new Float32Array(n);
+  let lift = new Float32Array(n);
+  const settle = () => {
+    const sm = crossings.length ? smoothArr(lift, 3) : lift, fall = ROAD_GRADE * STEP;
+    for (let i = 0; i < n; i++) hs[i] = g[i] + sm[i];
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 1; i <= 2 * n; i++) hs[i % n] = Math.max(hs[i % n], hs[(i - 1) % n] - fall);
+      for (let i = 2 * n - 1; i >= 0; i--) hs[i % n] = Math.max(hs[i % n], hs[(i + 1) % n] - fall);
+    }
+  };
+  settle();
+  for (let round = 0; round < 6 && crossings.length; round++) {
+    let changed = false;
+    for (const c of crossings) {
+      let below = -Infinity, above = Infinity;
+      for (let o = -3; o <= 3; o++) {
+        const iu = (c.under + o + n) % n, io = (c.over + o + n) % n;
+        below = Math.max(below, hs[iu]); above = Math.min(above, hs[io]);
+      }
+      // (what it still lacks, on top of what it has)
+      const need = clamp(c.lift + below + BRIDGE_H - above, 0, BRIDGE_H * 3);
+      if (need > c.lift + 0.02) { c.lift = need; changed = true; }
+    }
+    if (!changed) break;
+    lift = new Float32Array(n);
+    for (const c of crossings) {
+      if (c.lift <= 0) continue;
+      for (let o = -(n >> 1); o <= n >> 1; o++) {
+        const sh = shape(c, Math.abs(o));
+        if (sh <= 0) continue;
+        const i = (c.over + o + n * 2) % n;
+        lift[i] = Math.max(lift[i], c.lift * sh);
+      }
+    }
+    settle();
   }
 
   // the road is cambered into its corners, as race tracks are (at most ~3°)
@@ -611,6 +745,8 @@ export function build(track, opts = {}) {
   // ---- the start line: the middle of the longest window of near-straight road
   const straight = new Uint8Array(n);
   for (let i = 0; i < n; i++) straight[i] = Math.abs(ks[i]) < 1 / 160 && hs[i] < 0.5 ? 1 : 0;
+  // (not under a bridge: no grid and no pit wall between its pillars)
+  for (const c of crossings) for (let o = -c.span - 6; o <= c.span + 6; o++) straight[(c.under + o + n * 2) % n] = 0;
   let best = 0, bestAt = 0, run = 0;
   for (let i = 0; i < 2 * n; i++) {
     if (straight[i % n]) { run++; if (run > best && run <= n) { best = run; bestAt = i % n; } } else run = 0;
@@ -656,7 +792,7 @@ export const RAIL = 0.6;          // m from the road's edge to a bridge's rail
 
 function embankOf(n, crossings) {
   const e = new Uint8Array(n).fill(1);
-  for (const c of crossings) for (let o = -BRIDGE_SPAN; o <= BRIDGE_SPAN; o++) e[(c.over + o + n) % n] = 0;
+  for (const c of crossings) for (let o = -c.span; o <= c.span; o++) e[(c.over + o + n * 2) % n] = 0;
   return e;
 }
 // the road's lean: how much higher than its centre's height a point across it is

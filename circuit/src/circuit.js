@@ -5,7 +5,8 @@
 // {
 //   v: 1, name, city,                     the city's id (cities.js)
 //   track: { pts: [[x, y]...], width, reverse, pitSide, hills: [[u, h]],
-//            open? },                     open: the road is still being laid, its ends not joined (no track yet)
+//            open?,                       open: the road is still being laid, its ends not joined (no track yet)
+//            smooth? },                   1..3: how much of the hand's wobble the road loses (track.js: smoothed)
 //   ground: 'rle',                        what the plot is painted with (GRID × GRID cells)
 //   props: [{ t, x, y, r, s, x2?, y2? }], everything standing on the plot – landmarks too,
 //                                         so they can be moved like anything else
@@ -17,10 +18,10 @@
 //   rules,                                rules.js
 //   seed,
 // }
-import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=c9ce789.12132217';
-import { CITY, BIOMES } from './cities.js?v=c9ce789.12132217';
-import { makeRules, sanitizeRules } from './rules.js?v=c9ce789.12132217';
-import { cleanRoomName, cleanPlayerName } from './names.js?v=c9ce789.12132217';
+import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=e363533.12132357';
+import { CITY, BIOMES } from './cities.js?v=e363533.12132357';
+import { makeRules, sanitizeRules } from './rules.js?v=e363533.12132357';
+import { cleanRoomName, cleanPlayerName } from './names.js?v=e363533.12132357';
 
 export const GRID = 60;               // ground cells per side
 export const CELL = PLOT / GRID;      // 15 m
@@ -254,6 +255,7 @@ export function sanitizeCircuit(c) {
       pitSide: t.pitSide === 'out' ? 'out' : 'in',
       hills: (Array.isArray(t.hills) ? t.hills : []).slice(0, 12).filter((h) => Array.isArray(h)).map((h) => [r3(fin(h[0], 0, 1)), r1(fin(h[1], -6, 12))]),
       ...(t.open === true && pts.length >= 2 ? { open: true } : {}),
+      ...([1, 2, 3].includes(t.smooth) ? { smooth: t.smooth } : {}),
     },
     ground: encodeGround(decodeGround(ground)),
     props,
@@ -283,22 +285,22 @@ export function sanitizeCircuit(c) {
 // What stands along the track is kept by how far round the lap it is (u). After a part of a closed
 // track is drawn again (Told: the track as it was), each of those is put back where it stood: the
 // start line, the pits, kerbs, activation points, gantries, hills. One that stood on the part that
-// went is dropped. The track keeps running the way it did. Returns the new track (null: no loop).
-export function retrack(c, Told) {
+// went (further than `reach` from the new road) is dropped. The track keeps running the way it did. Returns the new track (null: no loop).
+export function retrack(c, Told, reach = 6) {
   let T = build(c.track);
   if (!T || !Told) return T;
   // the same way round: at the control points that stayed, the road still heads the way it did
   let same = 0;
   for (const p of c.track.pts) {
     const o = nearest(Told, p[0], p[1]);
-    if (o.d > 3) continue;
+    if (o.d > Math.max(3, reach / 2)) continue;
     const q = nearest(T, p[0], p[1]);
     same += Told.tx[o.i] * T.tx[q.i] + Told.ty[o.i] * T.ty[q.i];
   }
   if (same < 0) { c.track.reverse = !c.track.reverse; T = build(c.track); if (!T) return null; }
   const move = (u) => {
     const p = pointAt(Told, clamp(+u || 0, 0, 1) * Told.n), q = nearest(T, p.x, p.y);
-    return q.d <= 6 ? r3(((q.i + q.t) / T.n) % 1) : null;
+    return q.d <= reach ? r3(((q.i + q.t) / T.n) % 1) : null;
   };
   const list = (a) => (Array.isArray(a) ? a : []).map((z) => ({ ...z, u: move(z.u) })).filter((z) => z.u !== null);
   if (c.startU != null) c.startU = move(c.startU);
