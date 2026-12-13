@@ -1,25 +1,17 @@
-// The cartoon look: toon materials in a few flat steps, chunky shapes, thick
-// outlines on the things that matter (cars, landmarks). Small helpers that
+// The look: chunky shapes in physically based materials; thin outlines on the
+// things that matter (landmarks) while building, none while racing. Small helpers that
 // landmarks.js, props.js, world.js and car.js build everything from.
 import * as THREE from '../vendor/three.module.min.js';
 
 export { THREE };
 
-let gradient = null;
-function gradientMap() {
-  if (gradient) return gradient;
-  const c = new Uint8Array([90, 170, 255]);
-  gradient = new THREE.DataTexture(c, c.length, 1, THREE.RedFormat);
-  gradient.minFilter = gradient.magFilter = THREE.NearestFilter;
-  gradient.needsUpdate = true;
-  return gradient;
-}
-
+// Physically based materials: they take light, shadows and the sky's
+// reflections. Cached by colour and options so a city stays a few materials.
 const mats = new Map();
 export function mat(color, opts = {}) {
   const key = color + JSON.stringify(opts);
   if (mats.has(key)) return mats.get(key);
-  const m = new THREE.MeshToonMaterial({ color, gradientMap: gradientMap(), ...opts });
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.78, metalness: 0, ...opts });
   mats.set(key, m);
   return m;
 }
@@ -32,6 +24,8 @@ export function basic(color, opts = {}) {
 }
 
 const OUTLINE = new THREE.MeshBasicMaterial({ color: '#1b1b2f', side: THREE.BackSide });
+// the cartoon outlines show while building and hide while racing
+export function setOutlines(on) { OUTLINE.visible = on; }
 // an inverted-hull outline as a child of mesh
 export function outline(mesh, w = 0.06) {
   const o = new THREE.Mesh(mesh.geometry, OUTLINE);

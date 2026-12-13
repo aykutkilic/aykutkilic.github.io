@@ -31,6 +31,51 @@ const AI_NAMES = ['Zoom', 'Turbo', 'Flash', 'Rocket', 'Comet', 'Blaze', 'Bolt', 
 
 // circles and wall segments the cars bump into; anything standing on the road
 // is passed under (a hotel over the track, a bridge)
+// Barriers with a catch fence on the outside of the corners, BARRIER_GAP
+// metres of run-off beyond the road's edge – not on bridges, in water, along
+// the pits, where another part of the track or a building is in the way.
+// Shared by the world (to draw them) and the colliders (to hit them).
+export const BARRIER_GAP = 13;
+export function barrierRuns(circuit, T) {
+  if (!T) return [];
+  const ground = decodeGround(circuit.ground);
+  const off = T.width / 2 + BARRIER_GAP;
+  const pr = pitRange(T);
+  const inPit = new Uint8Array(T.n);
+  for (let i = wrap(T, pr.entry - 8), n = 0; n < T.n; i = wrap(T, i + 1), n++) { inPit[i] = 1; if (i === wrap(T, pr.exit + 8)) break; }
+  const want = new Uint8Array(T.n * 2);
+  for (let i = 0; i < T.n; i++) {
+    if (Math.abs(T.k[i]) < 1 / 170) continue;
+    const bit = T.k[i] > 0 ? 0 : 1; // the outside of the corner
+    for (let o = -10; o <= 10; o++) want[wrap(T, i + o) * 2 + bit] = 1;
+  }
+  const solid = circuit.props.filter((p) => !['bush', 'flowers', 'marshal', 'balloon'].includes(p.t));
+  const runs = [];
+  for (const bit of [0, 1]) {
+    const side = bit ? 1 : -1;
+    const ok = new Uint8Array(T.n);
+    for (let i = 0; i < T.n; i++) {
+      if (!want[i * 2 + bit] || T.h[i] > 0.4) continue;
+      if (inPit[i] && side === T.pit.side) continue;
+      const x = T.x[i] + T.nx[i] * side * off, y = T.y[i] + T.ny[i] * side * off;
+      if (Math.abs(x) > HALF - 3 || Math.abs(y) > HALF - 3) continue;
+      if (groundAt(ground, x, y) === GROUND.water) continue;
+      if (nearest(T, x, y).d < off - 1.5) continue;
+      if (solid.some((p) => (p.t === 'wall' ? Math.hypot((p.x + (p.x2 ?? p.x)) / 2 - x, (p.y + (p.y2 ?? p.y)) / 2 - y) : Math.hypot(p.x - x, p.y - y)) < footprint(p) + 3)) continue;
+      ok[i] = 1;
+    }
+    let start = ok.indexOf(0);
+    if (start < 0) { runs.push({ side, off, idx: Array.from({ length: T.n + 1 }, (_, i) => i % T.n) }); continue; }
+    let run = [];
+    for (let n = 1; n <= T.n; n++) {
+      const i = (start + n) % T.n;
+      if (ok[i]) run.push(i);
+      else { if (run.length >= 8) runs.push({ side, off, idx: run }); run = []; }
+    }
+  }
+  return runs;
+}
+
 export function buildColliders(circuit, T) {
   const circles = [], walls = [];
   for (const p of circuit.props) {
@@ -56,6 +101,12 @@ export function buildColliders(circuit, T) {
       grid.get(k).push(item);
     }
   };
+  for (const r of barrierRuns(circuit, T)) {
+    for (let k = 1; k < r.idx.length; k++) {
+      const i = r.idx[k - 1], j = r.idx[k];
+      walls.push([T.x[i] + T.nx[i] * r.side * r.off, T.y[i] + T.ny[i] * r.side * r.off, T.x[j] + T.nx[j] * r.side * r.off, T.y[j] + T.ny[j] * r.side * r.off]);
+    }
+  }
   for (const c of circles) add(c[0] - c[2], c[1] - c[2], c[0] + c[2], c[1] + c[2], { c });
   for (const w of walls) add(w[0] - 2, w[1] - 2, w[2] + 2, w[3] + 2, { w });
   return { circles, walls, near: (x, y) => grid.get(key(clamp(Math.floor((x + HALF) / cell), 0, G - 1), clamp(Math.floor((y + HALF) / cell), 0, G - 1))) || [] };
@@ -158,7 +209,8 @@ export function step(race, inputs, dt = DT) {
     let inp = inputs.get(car.id) || NO_INPUT;
     if (!car.human || car.finished) inp = aiInput(race, car);
     else if (race.rules.assist || race.rules.autoThrottle) inp = assisted(race, car, inp);
-    if (!racing) inp = { ...NO_INPUT, brk: 1 };
+    // on the grid the cars wait: no creeping, no rolling back (the engine can rev)
+    if (!racing) { car.v = 0; car.thr = inp.thr || 0; car.steer = 0; continue; }
     moveCar(race, car, inp, dt);
   }
   bumpCars(race);
@@ -223,6 +275,7 @@ function moveCar(race, car, inp, dt) {
   const surfTop = { road: 1, kerb: 0.97, plaza: 0.9, grass: rules.offTrack === 'gentle' ? 0.62 : 0.45, sand: rules.offTrack === 'gentle' ? 0.42 : 0.3 }[surf];
   const grip = tyreGrip * worn * surfGrip * (1 - car.damage * 0.25);
 
+  car.thr = inp.thr || 0; car.brk = inp.brk || 0;
   // help from the rules
   const boostOn = rules.boost && inp.boost && car.energy > 0.02 && inp.thr > 0.2;
   car.boosting = boostOn;

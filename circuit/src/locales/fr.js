@@ -262,4 +262,5 @@ export default {
   vr: 'VR',
   vrRaceHint: 'Gâchette : gaz · Poignée : frein · Tiens les deux manettes comme un volant pour tourner',
   vrEditHint: 'Pointe et appuie sur la gâchette pour construire · Joystick : bouger',
+  fullscreen: 'Plein écran',
 };

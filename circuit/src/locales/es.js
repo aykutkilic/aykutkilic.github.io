@@ -262,4 +262,5 @@ export default {
   vr: 'VR',
   vrRaceHint: 'Gatillo: gas · Agarre: freno · Sujeta los dos mandos como un volante para girar',
   vrEditHint: 'Apunta y aprieta el gatillo para construir · Palanca: moverte',
+  fullscreen: 'Pantalla completa',
 };

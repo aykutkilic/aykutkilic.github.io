@@ -263,4 +263,5 @@ export default {
   vr: 'VR',
   vrRaceHint: 'Trigger: gas · Grip: brake · Hold both controllers like a wheel to steer',
   vrEditHint: 'Point and pull the trigger to build · Thumbstick: move around',
+  fullscreen: 'Fullscreen',
 };

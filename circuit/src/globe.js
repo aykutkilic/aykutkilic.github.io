@@ -205,8 +205,11 @@ export class Globe {
     // hide labels that would overlap a nearer one
     shown.sort((a, b) => (b.p.c === this.selected) - (a.p.c === this.selected) || b.facing - a.facing);
     const placed = [];
+    // nothing under the title and the buttons
+    const head = document.querySelector('.home-top');
+    const top = head ? head.getBoundingClientRect().bottom - this.labels.getBoundingClientRect().top : 0;
     for (const s of shown) {
-      const clash = placed.some((q) => Math.abs(q.x - s.x) < 70 && Math.abs(q.y - s.y) < 22);
+      const clash = placed.some((q) => Math.abs(q.x - s.x) < 92 && Math.abs(q.y - s.y) < 26) || s.y - 52 < top;
       if (clash && s.p.c !== this.selected) { s.p.el.style.display = 'none'; continue; }
       placed.push(s);
       s.p.el.style.display = '';

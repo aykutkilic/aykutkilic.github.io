@@ -184,7 +184,9 @@ export function propModel(p, biome = 'temperate') {
   const outer = group(g);
   outer.position.set(p.x, 0, p.y);
   outer.rotation.y = p.r || 0;
-  outer.scale.setScalar(p.s || 1);
+  // a hair taller or shorter each, so two overlapping copies never share a roof plane
+  const s = p.s || 1;
+  outer.scale.set(s, s * (0.985 + seed * 0.03), s);
   return outer;
 }
 

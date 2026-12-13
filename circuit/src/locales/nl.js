@@ -262,4 +262,5 @@ export default {
   vr: 'VR',
   vrRaceHint: 'Trekker: gas · Grip: rem · Houd beide controllers als stuur vast om te sturen',
   vrEditHint: 'Wijs en trek aan de trekker om te bouwen · Duimstick: rondlopen',
+  fullscreen: 'Volledig scherm',
 };

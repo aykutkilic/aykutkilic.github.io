@@ -1,0 +1,40 @@
+{
+  "app": "Circuit Maker",
+  "upTo": "973a8f2e02c0c2d0564c9f48918338f1c2428107",
+  "entries": [
+    {
+      "date": "2026-12-13",
+      "at": "2026-12-13T15:28:04.000Z",
+      "commit": "973a8f2e02c0c2d0564c9f48918338f1c2428107",
+      "features": [
+        "Pick one of 68 cities on a globe with cartoon landmarks and build your own racing circuit there.",
+        "Design circuits by drawing, placing pieces or moving points, then add buildings, scenery, kerbs, pits, bridges, walls and a sponsor logo, or start from an example.",
+        "Race against computer cars with tyres, pit stops, overtaking boosts, marshal flags, changing weather and a choice of rule sets.",
+        "Race with friends in online rooms.",
+        "Race in VR, or edit circuits in VR on a tabletop.",
+        "Play in nine languages."
+      ],
+      "changes": [
+        "Racing has a more realistic look, with real-feeling skies and shadows, textured roads, detailed cars, smoke and spray, floodlit nights and wet rain.",
+        "Cars now hit the barriers and catch fences at the trackside.",
+        "Fullscreen is now available.",
+        "The app now shows a notice when an update is available.",
+        "Berlin now has the Brandenburg Gate."
+      ],
+      "improvements": [
+        "Objects glow when you point at them in the editor, and selected ones glow even brighter.",
+        "Phone screens have better layouts, with compact race buttons in landscape, results that fit and better framing in portrait.",
+        "Graphics quality lowers automatically when needed."
+      ],
+      "fixes": [
+        "Edit mode no longer hides the button that brings the tools back.",
+        "Invite links now work when the game is already open.",
+        "Car bumps no longer fling the car in front forward.",
+        "A car that cuts across to another part of the road is now recognised as being there.",
+        "Cars no longer creep backwards during the start lights.",
+        "Grandstand roofs no longer flicker.",
+        "Names, colours and objects shared in rooms or circuits are now checked, so unsuitable or invalid ones don't get through."
+      ]
+    }
+  ]
+}

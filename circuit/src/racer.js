@@ -4,6 +4,7 @@
 import { THREE } from './gfx.js';
 import { makeRace, step, startLights, standings, DT, NO_INPUT } from './sim.js';
 import { carModel, updateCar, setTyreColor } from './car.js';
+import { Particles } from './fx.js';
 import { COMPOUNDS } from './rules.js';
 import { t, applyDom } from './i18n.js';
 import { sfx, engineSound, othersSound, silence, unlock } from './audio.js';
@@ -19,6 +20,8 @@ export class Racer {
     this.root = root;
     this.race = null;
     this.models = new Map();
+    this.fx = new Particles();
+    world.scene.add(this.fx.points);
     this.keys = new Set();
     this.touch = { left: false, right: false, gas: false, brake: false, boost: false, ot: false };
     this.tilt = null; this.useTilt = false;
@@ -41,8 +44,11 @@ export class Racer {
     if (!this.race) return false;
     this.localId = opts.localId || players.find((p) => p.local)?.id;
     this.world.setCircuit(circuit);
+    this.world.setLook('race');
     this.models.clear();
     this.world.clear('cars');
+    this.fx.clear();
+    this.fx.mat.uniforms.light.value = { night: 0.3, rain: 0.75, snow: 0.9 }[circuit.rules.weather] || 1;
     this.race.cars.forEach((car, k) => {
       const m = carModel({ color: car.color, number: car.number, sponsor: circuit.sponsor, helmet: HELMETS[k % HELMETS.length] });
       setTyreColor(m, COMPOUNDS[car.tyre.c].color);
@@ -103,6 +109,7 @@ export class Racer {
           <button class="mini resetb" data-tt="resetCar">↩️</button>
           <button class="mini camb" data-tt="camera">🎥</button>
           <button class="mini tiltb" data-tt="tiltSteer">📱</button>
+          <button class="mini fsb" data-tt="fullscreen">⛶</button>
           <button class="mini pauseb" data-tt="pause">⏸</button>
         </div>
       </div>
@@ -288,8 +295,13 @@ export class Racer {
       updateCar(m, car, dt);
       if (m.tyreC !== car.tyre.c) { m.tyreC = car.tyre.c; setTyreColor(m, COMPOUNDS[car.tyre.c]?.color || '#fff'); }
     }
+    this.world.focus = this.me;
+    const blob = !this.world.sun.castShadow;
+    for (const m of this.models.values()) m.shadow.visible = blob;
     this.world.update(dt, race);
     this.updateCamera(dt);
+    if (!this.paused) this.emit(dt);
+    this.fx.update(dt, this.world.camera, this.world.renderer.domElement.height);
     this.updateHud();
     // sound
     const me = this.me;
@@ -298,6 +310,33 @@ export class Racer {
     for (const c of race.cars) if (c !== me) { const d = Math.hypot(c.x - me.x, c.y - me.y); if (d < near) { near = d; nv = c.v; } }
     othersSound(near, nv);
     if (race.phase === 'done' && !this.finishedShown) { this.finishedShown = true; setTimeout(() => this.showResults(), 1200); }
+  }
+
+  // smoke from locked or sliding tyres, dust off the grass, spray in the rain
+  emit(dt) {
+    const rain = this.race.rules.weather === 'rain';
+    const cam = this.world.camera.position;
+    for (const c of this.race.cars) {
+      const m = this.models.get(c.id);
+      if (!m || !m.group.visible) continue;
+      if ((c.x - cam.x) ** 2 + (c.y - cam.z) ** 2 > 170 * 170) continue;
+      const v = Math.abs(c.v);
+      if (v < 4) continue;
+      const off = c.surface === 'grass' || c.surface === 'sand';
+      const slide = Math.abs(c.vl || 0) > 3.2 || c.spin > 0 || (c.brk > 0.7 && v > 25);
+      const kind = off ? 'dust' : slide ? 'smoke' : rain && v > 14 ? 'spray' : null;
+      if (!kind) continue;
+      c.fxAcc = (c.fxAcc || 0) + dt * (kind === 'spray' ? 55 : kind === 'dust' ? 10 : 34) * Math.min(1, v / 30);
+      const fx = Math.cos(c.yaw), fy = Math.sin(c.yaw), nx = -fy, ny = fx;
+      while (c.fxAcc >= 1) {
+        c.fxAcc--;
+        const side = Math.random() < 0.5 ? -1 : 1, r = () => Math.random() - 0.5;
+        const px = c.x - fx * 1.8 + nx * side * 0.78, py = c.y - fy * 1.8 + ny * side * 0.78;
+        if (kind === 'dust') this.fx.spawn(px, c.h + 0.2, py, -fx * v * 0.1 + r() * 1.5, 0.4 + Math.random() * 0.6, -fy * v * 0.1 + r() * 1.5, 0.7, 1.8, 1.0, c.surface === 'sand' ? '#b9a479' : '#7d7357', 0.16);
+        else if (kind === 'smoke') this.fx.spawn(px, c.h + 0.3, py, -fx * v * 0.08 + r(), 0.4 + Math.random() * 0.5, -fy * v * 0.08 + r(), 0.9, 3.4, 1.7, '#dcdcdc', 0.42);
+        else this.fx.spawn(c.x - fx * 2.6 + r() * 1.2, c.h + 0.5, c.y - fy * 2.6 + r() * 1.2, fx * v * 0.55, 0.5, fy * v * 0.55, 1.5, 4.5, 0.75, '#e8edf3', 0.22);
+      }
+    }
   }
 
   event(e) {
@@ -396,11 +435,12 @@ export class Racer {
 
   camTarget() {
     const c = this.me, fx = Math.cos(c.yaw), fy = Math.sin(c.yaw);
-    const modes = [[-11, 4.2, 9], [-20, 8, 16], [0.4, 1.35, 30]];
-    const [back, up, lookAhead] = modes[this.camMode];
+    // chase, high chase, onboard (the driver's eyes, the halo in view)
+    const modes = [[-7.2, 2.15, 9, 1.0], [-15, 5, 16, 1.2], [-0.32, 1.16, 30, 0.75]];
+    const [back, up, lookAhead, lookUp] = modes[this.camMode];
     return {
       pos: new THREE.Vector3(c.x + fx * back, c.h + up, c.y + fy * back),
-      look: new THREE.Vector3(c.x + fx * lookAhead, c.h + (this.camMode === 2 ? 1.2 : 1.5), c.y + fy * lookAhead),
+      look: new THREE.Vector3(c.x + fx * lookAhead, c.h + lookUp, c.y + fy * lookAhead),
     };
   }
   snapCamera() { const { pos, look } = this.camTarget(); this.camPos.copy(pos); this.camLook.copy(look); }
@@ -410,10 +450,12 @@ export class Racer {
     this.camPos.lerp(pos, k);
     this.camLook.lerp(look, Math.min(1, dt * 10));
     const cam = this.world.camera;
+    const near = this.camMode === 2 ? 0.08 : 0.3;
+    if (cam.near !== near || cam.far !== 5000) { cam.near = near; cam.far = 5000; cam.updateProjectionMatrix(); }
     cam.position.copy(this.camPos);
-    if (cam.position.y < 1) cam.position.y = 1;
+    if (this.camMode !== 2 && cam.position.y < this.me.h + 0.8) cam.position.y = this.me.h + 0.8;
     cam.lookAt(this.camLook);
-    const fov = 62 + clamp((Math.abs(this.me.v) - 40) * 0.25, 0, 12) + (this.me.boosting ? 4 : 0);
+    const fov = (this.camMode === 2 ? 66 : 60) + clamp((Math.abs(this.me.v) - 40) * 0.2, 0, 10) + (this.me.boosting ? 4 : 0);
     if (Math.abs(cam.fov - fov) > 0.2) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 3); cam.updateProjectionMatrix(); }
     const shake = this.me.surface === 'grass' || this.me.surface === 'sand' || this.me.surface === 'kerb' ? Math.min(0.15, Math.abs(this.me.v) / 300) : 0;
     if (shake) cam.position.y += (Math.random() - 0.5) * shake;

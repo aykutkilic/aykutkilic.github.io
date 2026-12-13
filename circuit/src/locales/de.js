@@ -262,4 +262,5 @@ export default {
   vr: 'VR',
   vrRaceHint: 'Abzug: Gas · Griff: Bremse · Halte beide Controller wie ein Lenkrad zum Lenken',
   vrEditHint: 'Zeigen und Abzug drücken zum Bauen · Stick: umherlaufen',
+  fullscreen: 'Vollbild',
 };

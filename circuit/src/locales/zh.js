@@ -262,4 +262,5 @@ export default {
   vr: 'VR',
   vrRaceHint: '扳机：油门 · 握把：刹车 · 双手像握方向盘一样拿着手柄来转向',
   vrEditHint: '指向并按下扳机来建造 · 摇杆：走动',
+  fullscreen: '全屏',
 };

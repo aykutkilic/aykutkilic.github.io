@@ -3,17 +3,30 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial } from './gfx.js';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines } from './gfx.js';
+import { Sky } from '../vendor/addons/Sky.js';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, cloud, puff, streak } from './textures.js';
 import { build, pointAt, wrap, gridSlot, pitRange, ahead, nearest, PLOT, HALF, STEP } from './track.js';
 import { decodeGround, GRID, GROUND, groundAt } from './circuit.js';
 import { CITY, BIOMES } from './cities.js';
 import { propModel } from './props.js';
-import { zonesOf } from './sim.js';
+import { zonesOf, barrierRuns } from './sim.js';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
 
-const GROUND_COL = { 1: '#4fb4ff', 2: '#f2dc9b', 3: '#b9b2a6', 4: '#e4e1da', 5: '#7cc95a' };
+// the painted ground types, in natural colours (1 water, 2 sand, 3 gravel, 4 plaza, 5 grass)
+const GROUND_COL = { 1: '#1d4552', 2: '#cdbb8e', 3: '#8f8a82', 4: '#b8b3aa', 5: '#5f8f45' };
+// a cartoon colour, calmed down to something that could be real
+function natural(hex, ds = -0.2, dl = -0.1) { return '#' + new THREE.Color(hex).offsetHSL(0, ds, dl).getHexString(); }
+
+// weather → light, sky and fog
+const WEATHER = {
+  sun: { sun: 3.0, sunCol: '#fff1dc', hemi: 0.22, elev: 38, env: 0.45, fog: [700, 4200], clouds: 0.7, cloudCol: '#ffffff' },
+  rain: { sun: 0.35, sunCol: '#dfe6ee', hemi: 0.55, elev: 50, env: 0.7, fog: [120, 1100], clouds: 1, cloudCol: '#8d96a2', dome: ['#7d8794', '#a7afba', '#5d646d'] },
+  snow: { sun: 0.6, sunCol: '#f4f7ff', hemi: 0.7, elev: 45, env: 0.8, fog: [160, 1300], clouds: 1, cloudCol: '#c9d0da', dome: ['#b9c3cf', '#e3e8ee', '#8a919a'] },
+  night: { sun: 0.45, sunCol: '#a9bcff', hemi: 0.42, elev: 40, env: 0.35, fog: [300, 2600], clouds: 0.25, cloudCol: '#3a4256', dome: ['#03060f', '#14203b', '#05070c'] },
+};
 
 export class World {
   constructor(renderer) {
@@ -23,10 +36,18 @@ export class World {
     this.camera.position.set(0, 500, 500);
     this.camera.lookAt(0, 0, 0);
     this.scene.add(this.camera);
-    this.hemi = new THREE.HemisphereLight('#ffffff', '#88aa66', 1.6);
-    this.sun = new THREE.DirectionalLight('#ffffff', 2.2);
-    this.sun.position.set(300, 600, 200);
-    this.scene.add(this.hemi, this.sun);
+    this.hemi = new THREE.HemisphereLight('#dbe8ff', '#5f6b4a', 0.35);
+    this.sun = new THREE.DirectionalLight('#fff1dc', 2.7);
+    this.sunDir = new THREE.Vector3(0.5, 0.62, 0.35).normalize();
+    this.sun.position.copy(this.sunDir).multiplyScalar(600);
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.03;
+    this.scene.add(this.hemi, this.sun, this.sun.target);
+    this.look = 'build';
+    this.quality = { shadows: 2048 };
+    this.focus = null;
+    this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.groundU = { time: { value: 0 } };
     this.layers = {};
     for (const k of ['sky', 'ground', 'road', 'props', 'live', 'cars', 'fx', 'editor']) {
       this.layers[k] = new THREE.Group();
@@ -69,39 +90,73 @@ export class World {
 
   buildSky() {
     this.clear('sky');
-    const [top, bottom] = this.biome.sky;
-    const geo = new THREE.SphereGeometry(2400, 24, 12);
-    const cols = [], ct = new THREE.Color(top), cb = new THREE.Color(bottom);
-    const p = geo.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const k = Math.max(0, p.getY(i) / 2400);
-      const c = cb.clone().lerp(ct, Math.pow(k, 0.6));
-      cols.push(c.r, c.g, c.b);
+    // daylight: the physical sky model; overcast and night: a graded dome
+    this.sky = new Sky();
+    this.sky.scale.setScalar(4500);
+    this.sky.material.depthWrite = false;
+    Object.assign(this.sky.material.uniforms, {});
+    const u = this.sky.material.uniforms;
+    u.turbidity.value = 1.6; u.rayleigh.value = 3.2; u.mieCoefficient.value = 0.0025; u.mieDirectionalG.value = 0.88;
+    this.layers.sky.add(this.sky);
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(2400, 32, 16), domeMaterial());
+    this.dome.userData.own = true;
+    this.layers.sky.add(this.dome);
+    // stars and a moon for the night
+    const n = 1500, pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, e = Math.asin(0.08 + Math.random() * 0.92);
+      pos.set([Math.cos(a) * Math.cos(e) * 2200, Math.sin(e) * 2200, Math.sin(a) * Math.cos(e) * 2200], i * 3);
     }
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    this.skyMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
-    this.skyMesh.userData.own = true;
-    this.layers.sky.add(this.skyMesh);
-    this.sunDisc = new THREE.Mesh(new THREE.CircleGeometry(90, 24), new THREE.MeshBasicMaterial({ color: '#fff6b0', fog: false }));
-    this.sunDisc.position.set(900, 1300, -1500);
-    this.sunDisc.lookAt(0, 0, 0);
-    this.layers.sky.add(this.sunDisc);
-    // puffy clouds
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false, fog: false, toneMapped: false, transparent: true, opacity: 0.85 }));
+    this.stars.userData.own = true;
+    this.layers.sky.add(this.stars);
+    this.moon = new THREE.Mesh(new THREE.CircleGeometry(40, 32), new THREE.MeshBasicMaterial({ color: '#f2f4ff', fog: false, toneMapped: false }));
+    this.moon.position.set(-900, 1200, -1500); this.moon.lookAt(0, 0, 0);
+    this.layers.sky.add(this.moon);
+    // clouds: soft billboards high up
     this.clouds = new THREE.Group();
-    const cm = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#bbbbbb' });
-    for (let i = 0; i < 16; i++) {
-      const c = new THREE.Group();
-      for (let k = 0; k < 5; k++) {
-        const s = new THREE.Mesh(new THREE.SphereGeometry(20 + Math.random() * 18, 10, 7), cm);
-        s.position.set(k * 24 - 48, Math.random() * 12, (Math.random() - 0.5) * 30);
-        c.add(s);
-      }
-      const a = Math.random() * Math.PI * 2, r = 600 + Math.random() * 900;
-      c.position.set(Math.cos(a) * r, 220 + Math.random() * 160, Math.sin(a) * r);
-      this.clouds.add(c);
+    for (let i = 0; i < 28; i++) {
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloud(i % 4), transparent: true, depthWrite: false, fog: false, opacity: 0.85 }));
+      const a = Math.random() * Math.PI * 2, r = 700 + Math.random() * 1500;
+      m.position.set(Math.cos(a) * r, 260 + Math.random() * 260, Math.sin(a) * r);
+      const k = 260 + Math.random() * 380;
+      m.scale.set(k, k * 0.45, 1);
+      this.clouds.add(m);
     }
     this.layers.sky.add(this.clouds);
-    this.scene.fog = new THREE.Fog(bottom, 700, 2300);
+    this.scene.fog = new THREE.Fog('#c9dcef', 500, 3200);
+  }
+
+  // sky, sun, fog and the reflections everything takes from them, for a weather
+  applySky(w) {
+    const W = WEATHER[w] || WEATHER.sun;
+    const el = THREE.MathUtils.degToRad(W.elev), az = THREE.MathUtils.degToRad(215);
+    this.sunDir.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
+    this.sky.material.uniforms.sunPosition.value.copy(this.sunDir);
+    const day = !W.dome;
+    this.sky.visible = day;
+    this.dome.visible = !day;
+    if (!day) { const d = this.dome.material.uniforms; d.top.value.set(W.dome[0]); d.horizon.value.set(W.dome[1]); d.bottom.value.set(W.dome[2]); }
+    this.stars.visible = this.moon.visible = w === 'night';
+    this.sun.intensity = W.sun; this.sun.color.set(W.sunCol);
+    this.hemi.intensity = W.hemi;
+    for (const c of this.clouds.children) { c.material.color.set(W.cloudCol); c.material.opacity = W.clouds; }
+    // the fog takes the colour of the sky at the horizon
+    const horizon = day ? new THREE.Color('#b9d0e8') : new THREE.Color(W.dome[1]);
+    this.scene.fog.color.copy(horizon);
+    this.fogRange = W.fog;
+    this.applyFog();
+    // reflections: render the sky (without clouds) into an environment map
+    const env = new THREE.Scene();
+    const s = day ? new Sky() : new THREE.Mesh(new THREE.SphereGeometry(40, 32, 16), this.dome.material);
+    if (day) { s.scale.setScalar(80); s.material.uniforms = THREE.UniformsUtils.clone(this.sky.material.uniforms); }
+    env.add(s);
+    if (this.envRT) this.envRT.dispose();
+    this.envRT = this.pmrem.fromScene(env, 0.03, 0.1, 200);
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = W.env;
+    if (day) s.material.dispose();
   }
 
   // ---- the plot ----------------------------------------------------------------------
@@ -109,42 +164,53 @@ export class World {
   groundCanvas() {
     const g = decodeGround(this.circuit.ground);
     this.ground = g;
-    const S = 1024, cell = S / GRID;
+    const S = 2048, cell = S / GRID;
     if (!this.gcan) { this.gcan = document.createElement('canvas'); this.gcan.width = this.gcan.height = S; }
     const ctx = this.gcan.getContext('2d');
-    const base = this.biome.ground, base2 = this.biome.ground2;
+    const base = natural(this.biome.ground), base2 = natural(this.biome.ground2, -0.22, -0.13);
     ctx.filter = 'none';
     ctx.fillStyle = base; ctx.fillRect(0, 0, S, S);
-    // mown stripes
-    ctx.fillStyle = base2; ctx.globalAlpha = 0.35;
-    for (let i = 0; i < S; i += 64) ctx.fillRect(i, 0, 32, S);
-    ctx.globalAlpha = 1;
-    // cells (soft edges)
-    ctx.filter = 'blur(5px)';
+    // patches of lighter and darker grass, then mown stripes
+    let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let k = 0; k < 260; k++) {
+      const x = rnd() * S, y = rnd() * S, r = 30 + rnd() * 140;
+      const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+      const c = rnd() < 0.5 ? base2 : '#' + new THREE.Color(base).offsetHSL(0.01, 0.03, 0.05).getHexString();
+      gr.addColorStop(0, c + '66'); gr.addColorStop(1, c + '00');
+      ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.045)';
+    for (let i = 0; i < S; i += 92) ctx.fillRect(i, 0, 46, S);
+    // the painted cells, with soft edges
+    ctx.filter = 'blur(7px)';
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
       const v = g[j * GRID + i];
       if (!v) continue;
-      ctx.fillStyle = GROUND_COL[v];
-      ctx.fillRect(i * cell - 1, j * cell - 1, cell + 2, cell + 2);
+      ctx.fillStyle = v === GROUND.grass ? natural('#5f8f45', 0, 0) : GROUND_COL[v];
+      ctx.fillRect(i * cell - 2, j * cell - 2, cell + 4, cell + 4);
     }
     ctx.filter = 'none';
-    // doodles on top: waves, flowers, tiles, pebbles
+    // detail on top: flowers, paving, stones
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
       const v = g[j * GRID + i];
       const x = i * cell, y = j * cell;
-      if (v === GROUND.water) {
-        ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 2;
-        ctx.beginPath(); const yy = y + cell * (0.3 + ((i * 7 + j * 3) % 5) / 10);
-        ctx.moveTo(x + 3, yy); ctx.quadraticCurveTo(x + cell / 2, yy - 4, x + cell - 3, yy); ctx.stroke();
-      } else if (v === GROUND.flowers) {
-        for (let k = 0; k < 4; k++) { ctx.fillStyle = ['#ff6b9d', '#ffd23b', '#ffffff', '#b06bff'][(i + j + k) % 4]; ctx.beginPath(); ctx.arc(x + ((k * 37 + i * 13) % cell), y + ((k * 23 + j * 17) % cell), 2.6, 0, 7); ctx.fill(); }
+      if (v === GROUND.flowers) {
+        for (let k = 0; k < 40; k++) { ctx.fillStyle = ['#d94f7c', '#e8c43a', '#f2f2f2', '#9a5bd6'][(k + i + j) % 4]; ctx.fillRect(x + rnd() * cell, y + rnd() * cell, 2, 2); }
       } else if (v === GROUND.plaza) {
-        ctx.strokeStyle = 'rgba(0,0,0,0.08)'; ctx.lineWidth = 1; ctx.strokeRect(x + 1, y + 1, cell - 2, cell - 2);
+        ctx.strokeStyle = 'rgba(0,0,0,0.12)'; ctx.lineWidth = 1;
+        for (let k = 0; k <= cell; k += cell / 6) { ctx.beginPath(); ctx.moveTo(x + k, y); ctx.lineTo(x + k, y + cell); ctx.moveTo(x, y + k); ctx.lineTo(x + cell, y + k); ctx.stroke(); }
       } else if (v === GROUND.gravel || v === GROUND.sand) {
-        ctx.fillStyle = 'rgba(0,0,0,0.12)';
-        for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.arc(x + ((k * 41 + i * 11) % cell), y + ((k * 29 + j * 7) % cell), 1.2, 0, 7); ctx.fill(); }
+        for (let k = 0; k < 90; k++) { ctx.fillStyle = rnd() < 0.5 ? 'rgba(0,0,0,0.13)' : 'rgba(255,255,255,0.12)'; ctx.fillRect(x + rnd() * cell, y + rnd() * cell, 1.5, 1.5); }
       }
     }
+    // the water mask (the ground's shader turns it into water)
+    if (!this.wcan) { this.wcan = document.createElement('canvas'); this.wcan.width = this.wcan.height = 256; }
+    const w = this.wcan.getContext('2d'), wc = 256 / GRID;
+    w.filter = 'none'; w.fillStyle = '#000'; w.fillRect(0, 0, 256, 256);
+    w.filter = 'blur(2px)'; w.fillStyle = '#fff';
+    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) if (g[j * GRID + i] === GROUND.water) w.fillRect(i * wc, j * wc, wc + 0.5, wc + 0.5);
+    w.filter = 'none';
     return this.gcan;
   }
 
@@ -154,16 +220,38 @@ export class World {
     this.groundTex = new THREE.CanvasTexture(can);
     this.groundTex.colorSpace = THREE.SRGBColorSpace;
     this.groundTex.anisotropy = 8;
-    const plot = new THREE.Mesh(new THREE.PlaneGeometry(PLOT, PLOT).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: this.groundTex }));
-    plot.userData.own = true;
+    this.waterMask = new THREE.CanvasTexture(this.wcan);
+    const gm = new THREE.MeshStandardMaterial({ map: this.groundTex, roughness: 0.95, metalness: 0 });
+    const U = this.groundU;
+    gm.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, { time: U.time, detailMap: { value: groundDetail() }, waterMask: { value: this.waterMask }, waterNormal: { value: waterNormal() } });
+      sh.fragmentShader = 'uniform float time; uniform sampler2D detailMap; uniform sampler2D waterMask; uniform sampler2D waterNormal;\n' + sh.fragmentShader
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          float wm = smoothstep(0.35, 0.65, texture2D(waterMask, vMapUv).r);
+          vec3 det = texture2D(detailMap, vMapUv * 300.0).rgb * texture2D(detailMap, vMapUv * 37.0).rgb * 4.0;
+          diffuseColor.rgb *= mix(det, vec3(1.0), wm);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.045, 0.06), wm);`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.03, wm);')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          vec2 wuv = vMapUv * 110.0;
+          vec3 n1 = texture2D(waterNormal, wuv + vec2(time * 0.021, time * 0.013)).xyz * 2.0 - 1.0;
+          vec3 n2 = texture2D(waterNormal, wuv * 1.9 - vec2(time * 0.016, -time * 0.024)).xyz * 2.0 - 1.0;
+          vec3 wn = normalize(vec3((n1.x + n2.x) * 0.22, 1.0, (n1.y + n2.y) * 0.22));
+          normal = normalize(mix(normal, normalize((viewMatrix * vec4(wn, 0.0)).xyz), wm));`);
+    };
+    const plot = new THREE.Mesh(new THREE.PlaneGeometry(PLOT, PLOT).rotateX(-Math.PI / 2), gm);
+    plot.userData.own = true; plot.userData.ownMat = true;
+    plot.receiveShadow = true;
     this.layers.ground.add(plot);
     // the land beyond the plot, and the sea where the city has one
-    const beyond = new THREE.Mesh(new THREE.RingGeometry(PLOT * 0.7, 2600, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: this.biome.ground }));
+    const beyond = new THREE.Mesh(new THREE.RingGeometry(PLOT * 0.7, 2600, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: natural(this.biome.ground, -0.22, -0.14), roughness: 1 }));
     beyond.position.y = -0.2;
     beyond.userData.own = true;
     this.layers.ground.add(beyond);
     const w = this.city?.water;
-    const sea = new THREE.MeshLambertMaterial({ color: '#4fb4ff' });
+    const wn = waterNormal().clone(); wn.repeat.set(60, 60); wn.needsUpdate = true;
+    this.seaNormal = wn;
+    const sea = new THREE.MeshStandardMaterial({ color: '#0b2a35', roughness: 0.04, metalness: 0, normalMap: wn, normalScale: new THREE.Vector2(0.35, 0.35) });
     const seaRect = (x, z, sx, sz) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz).rotateX(-Math.PI / 2), sea); m.position.set(x, -0.1, z); m.userData.own = true; this.layers.ground.add(m); };
     const far = 2600, band = 7 * (PLOT / GRID);
     if (w === 'N') seaRect(0, -HALF - far / 2 + band, far * 2, far);
@@ -182,6 +270,7 @@ export class World {
     if (!this.groundTex) return this.buildGround();
     this.groundCanvas();
     this.groundTex.needsUpdate = true;
+    if (this.waterMask) this.waterMask.needsUpdate = true;
   }
 
   // ---- the road --------------------------------------------------------------------------
@@ -196,15 +285,16 @@ export class World {
     if (!T) return;
     const L = this.layers.road;
     const ground = decodeGround(c.ground);
-    const asphalt = roadTexture();
     const half = T.width / 2;
 
-    // the ribbon
-    L.add(ribbon(T, -half, half, ROAD_Y, new THREE.MeshLambertMaterial({ map: asphalt, side: THREE.DoubleSide }), 1 / 24));
+    // the ribbon: asphalt with its grain, rubbered line and edge lines
+    const A = asphalt();
+    this.roadMat = new THREE.MeshStandardMaterial({ map: A.map, normalMap: A.normalMap, roughnessMap: A.roughnessMap, roughness: 1, metalness: 0, normalScale: new THREE.Vector2(0.7, 0.7), side: THREE.DoubleSide });
+    L.add(ribbon(T, -half, half, ROAD_Y, this.roadMat, 1 / T.width));
     // kerbs on corners (inside always, outside on the sharp ones) and the child's own
-    const kerbTex = canvasTex(64, 64, (g) => { g.fillStyle = '#e83a3a'; g.fillRect(0, 0, 64, 32); g.fillStyle = '#ffffff'; g.fillRect(0, 32, 64, 32); }, [1, 1]);
+    const kerbTex = canvasTex(64, 64, (g) => { g.fillStyle = '#c8202a'; g.fillRect(0, 0, 64, 32); g.fillStyle = '#ececec'; g.fillRect(0, 32, 64, 32); g.fillStyle = 'rgba(0,0,0,0.12)'; for (let k = 0; k < 140; k++) g.fillRect(Math.random() * 64, Math.random() * 64, 1, 1); }, [1, 1]);
     kerbTex.wrapS = kerbTex.wrapT = THREE.RepeatWrapping;
-    const kerbMat = new THREE.MeshLambertMaterial({ map: kerbTex, side: THREE.DoubleSide });
+    const kerbMat = new THREE.MeshStandardMaterial({ map: kerbTex, roughness: 0.55, side: THREE.DoubleSide });
     const kerbOn = new Int8Array(T.n * 2); // [i*2 + (side>0)]
     if (c.autoKerbs) {
       for (let i = 0; i < T.n; i++) {
@@ -227,13 +317,15 @@ export class World {
     {
       const chk = canvasTex(128, 32, (g) => { for (let i = 0; i < 16; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#111' : '#fff'; g.fillRect(i * 8, j * 8, 8, 8); } });
       const s = T.start;
-      const line = new THREE.Mesh(new THREE.PlaneGeometry(T.width, 3).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: chk }));
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(T.width, 3).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: chk, roughness: 0.6 }));
+      line.receiveShadow = true;
       line.position.set(T.x[s], T.h[s] + ROAD_Y + 0.05, T.y[s]);
       line.rotation.y = -Math.atan2(T.ty[s], T.tx[s]) + Math.PI / 2;
       L.add(line);
       for (let k = 0; k < 12; k++) {
         const g = gridSlot(T, k), p = pointAt(T, g.f, g.lat);
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 3.4).rotateX(-Math.PI / 2), basic('#ffffff'));
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 3.4).rotateX(-Math.PI / 2), mat('#eeeeee', { roughness: 0.6 }));
+        m.receiveShadow = true;
         m.position.set(p.x + p.tx * 2.4, p.h + ROAD_Y + 0.05, p.y + p.ty * 2.4);
         m.rotation.y = -Math.atan2(p.ty, p.tx) + Math.PI / 2;
         L.add(m);
@@ -261,6 +353,8 @@ export class World {
     }
     // the pit lane, its wall and the garages
     this.buildPits(L, T);
+    // barriers and catch fences on the outside of the corners
+    this.buildBarriers(L, T);
     // Overtake / DRS activation lines
     if (c.rules.overtake !== 'none') {
       for (const zi of zonesOf(c, T)) {
@@ -317,6 +411,7 @@ export class World {
       sign.rotation.y = -Math.atan2(T.ty[s], T.tx[s]) + (side > 0 ? Math.PI : 0);
       L.add(sign);
     }
+    this.markShadows('road');
   }
 
   buildStartGantry(L, T, s) {
@@ -347,6 +442,49 @@ export class World {
     for (const { m, k } of this.startLights) m.material.color.set(n === 'green' ? '#22ff55' : k < n ? '#ff2020' : '#331111');
   }
 
+  buildBarriers(L, T) {
+    const runs = barrierRuns(this.circuit, T);
+    if (!runs.length) return;
+    const bm = new THREE.MeshStandardMaterial({ map: barrier(), roughness: 0.6 });
+    const fm = new THREE.MeshStandardMaterial({ map: fence(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.6 });
+    const posts = [];
+    const bpos = [], buv = [], bind = [], fpos = [], fuv = [], find = [];
+    for (const r of runs) {
+      let v = 0;
+      r.idx.forEach((i, k) => {
+        const s = r.side, h = T.h[i];
+        const at = (lat, y) => [T.x[i] + T.nx[i] * s * lat, h + y, T.y[i] + T.ny[i] * s * lat];
+        // the block: a face towards the road, a top, a back
+        const b0 = bpos.length / 3;
+        bpos.push(...at(r.off - 0.45, 0), ...at(r.off - 0.45, 1.05), ...at(r.off + 0.45, 1.05), ...at(r.off + 0.45, 0));
+        buv.push(v, 0, v, 1, v, 1, v, 0);
+        if (k) { const p = b0 - 4; for (const [a, c] of [[0, 1], [1, 2], [2, 3]]) bind.push(p + a, b0 + a, p + c, p + c, b0 + a, b0 + c); }
+        const f0 = fpos.length / 3;
+        fpos.push(...at(r.off + 0.5, 1.05), ...at(r.off + 0.5, 4.2));
+        fuv.push(v * 4, 0, v * 4, 3.2);
+        if (k) { const p = f0 - 2; find.push(p, f0, p + 1, p + 1, f0, f0 + 1); }
+        if (k % 2 === 0) posts.push(at(r.off + 0.55, 0));
+        v += STEP / 4;
+      });
+    }
+    const mk = (pos, uv, ind, m) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(ind); g.computeVertexNormals();
+      const mesh = new THREE.Mesh(g, m); mesh.userData.own = true; mesh.userData.ownMat = true;
+      return mesh;
+    };
+    const blocks = mk(bpos, buv, bind, bm); blocks.material.side = THREE.DoubleSide;
+    L.add(blocks, mk(fpos, fuv, find, fm));
+    const pg = new THREE.CylinderGeometry(0.06, 0.06, 4.4, 6).translate(0, 2.2, 0);
+    const pi = new THREE.InstancedMesh(pg, mat('#7b828c', { metalness: 0.7, roughness: 0.4 }), posts.length);
+    const m4 = new THREE.Matrix4();
+    posts.forEach((p, k) => pi.setMatrixAt(k, m4.makeTranslation(p[0], p[1], p[2])));
+    pi.userData.own = true;
+    L.add(pi);
+  }
+
   buildPits(L, T) {
     const pr = pitRange(T), side = T.pit.side, off = T.pit.offset;
     const idx = [];
@@ -369,7 +507,9 @@ export class World {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(ind);
     geo.computeVertexNormals();
-    const pm = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: '#7d828c', side: THREE.DoubleSide }));
+    const C = concrete();
+    const pm = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: C.map, normalMap: C.normalMap, roughness: 0.85, side: THREE.DoubleSide }));
+    pm.userData.flat = true;
     pm.userData.own = true;
     L.add(pm);
     // the pit wall between the track and the lane
@@ -419,6 +559,7 @@ export class World {
     const mm = mergeByMaterial(merged);
     mm.traverse((o) => { if (o.geometry) o.userData.own = true; });
     this.layers.props.add(mm);
+    this.markShadows('props'); this.markShadows('live');
   }
 
   // ---- weather ---------------------------------------------------------------------------
@@ -426,41 +567,77 @@ export class World {
   setWeather(w) {
     this.weather = w;
     this.clear('fx');
-    const night = w === 'night';
-    this.hemi.intensity = night ? 0.45 : w === 'rain' ? 1.1 : 1.6;
-    this.sun.intensity = night ? 0.25 : w === 'rain' ? 0.9 : 2.2;
-    if (this.skyMesh) {
-      const tint = night ? '#0b1640' : w === 'rain' ? '#8a96a8' : w === 'snow' ? '#dfe8f5' : null;
-      this.skyMesh.material.color.set(tint || '#ffffff');
-      this.skyMesh.material.vertexColors = !tint;
-      this.skyMesh.material.needsUpdate = true;
-      this.scene.fog.color.set(night ? '#0b1640' : w === 'rain' ? '#8a96a8' : w === 'snow' ? '#e8eef7' : this.biome.sky[1]);
-      this.sunDisc.visible = w === 'sun';
-      this.sunDisc.material.color.set(night ? '#f4f4ff' : '#fff6b0');
-      if (night) { this.sunDisc.visible = true; }
+    this.applySky(w);
+    // a wet road: darker and shiny
+    if (this.roadMat) {
+      const wet = w === 'rain';
+      this.roadMat.roughness = wet ? 0.38 : 1;
+      this.roadMat.color.set(wet ? '#9a9a9a' : '#ffffff');
     }
-    if (this.clouds) this.clouds.children.forEach((c) => c.children.forEach((s) => s.material.color.set(w === 'rain' ? '#9aa3ad' : '#ffffff')));
     if (w === 'rain' || w === 'snow') {
-      const n = 2500, pos = new Float32Array(n * 3);
+      const n = 3000, pos = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * 160; pos[i * 3 + 1] = Math.random() * 60; pos[i * 3 + 2] = (Math.random() - 0.5) * 160; }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      this.precip = new THREE.Points(g, new THREE.PointsMaterial({ color: w === 'rain' ? '#cfe3ff' : '#ffffff', size: w === 'rain' ? 0.35 : 0.7, transparent: true, opacity: 0.8 }));
+      this.precip = new THREE.Points(g, new THREE.PointsMaterial({ map: w === 'rain' ? streak() : puff(), color: w === 'rain' ? '#c6d4e4' : '#ffffff', size: w === 'rain' ? 0.9 : 0.45, transparent: true, opacity: w === 'rain' ? 0.5 : 0.95, depthWrite: false }));
       this.precip.userData.own = true;
+      this.precip.frustumCulled = false;
       this.layers.fx.add(this.precip);
     } else this.precip = null;
-    if (night) {
-      // street lamps along the road
+    if (w === 'night') {
+      // floodlights along the road, each with a pool of light on the asphalt
       const T = this.T;
-      if (T) for (let i = 0; i < T.n; i += 14) {
+      const head = new THREE.MeshBasicMaterial({ color: '#fff4d6', toneMapped: false });
+      const poolMat = new THREE.MeshBasicMaterial({ map: puff(), color: '#ffdca0', transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+      if (T) for (let i = 0; i < T.n; i += 8) {
         const out = T.k[i] > 0 ? -1 : 1, half = T.width / 2 + 4;
         const x = T.x[i] + T.nx[i] * out * half, z = T.y[i] + T.ny[i] * out * half;
-        const lamp = group(cyl(0.2, 0.25, 8, '#555', 6), sphere(0.8, '#fff3b0', 0, 8.3, 0, 8));
-        lamp.children[1].material = basic('#fff3b0');
+        const lamp = group(cyl(0.15, 0.22, 10, '#5b6068', 6), box(1.6, 0.25, 0.7, '#3a3e44', 0, 10, 0));
+        const h = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.06, 0.55), head); h.position.y = 9.98; lamp.add(h);
         lamp.position.set(x, T.h[i], z);
+        lamp.rotation.y = -Math.atan2(T.ty[i], T.tx[i]);
         this.layers.fx.add(lamp);
+        const pool = new THREE.Mesh(new THREE.PlaneGeometry(36, 36).rotateX(-Math.PI / 2), poolMat);
+        pool.position.set(T.x[i] + T.nx[i] * out * 2, T.h[i] + ROAD_Y + 0.08, T.y[i] + T.ny[i] * out * 2);
+        this.layers.fx.add(pool);
       }
     }
+  }
+
+  // building (outlines, no shadows) or racing (no outlines, real shadows)
+  setLook(mode) {
+    this.look = mode;
+    setOutlines(mode !== 'race');
+    this.applyShadows();
+    this.applyFog();
+  }
+  // in the race the distance fades into haze; from the editor's height it would wash everything out
+  applyFog() {
+    if (!this.scene.fog || !this.fogRange) return;
+    const race = this.look === 'race';
+    this.scene.fog.near = race ? this.fogRange[0] : Math.max(1800, this.fogRange[0] * 3);
+    this.scene.fog.far = race ? this.fogRange[1] : Math.max(6500, this.fogRange[1] * 2);
+  }
+  setQuality(q) { this.quality = { ...this.quality, ...q }; this.applyShadows(); }
+  applyShadows() {
+    const size = this.quality.shadows, on = this.look === 'race' && size > 0;
+    if (on && this.sun.shadow.mapSize.x !== size) {
+      this.sun.shadow.mapSize.set(size, size);
+      if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    }
+    const c = this.sun.shadow.camera;
+    c.left = -70; c.right = 70; c.top = 70; c.bottom = -70; c.near = 10; c.far = 1300;
+    c.updateProjectionMatrix();
+    this.sun.castShadow = on;
+  }
+  // what casts and takes shadows
+  markShadows(layer) {
+    this.layers[layer].traverse((o) => {
+      if (!o.isMesh) return;
+      const flat = o.userData.flat || layer === 'ground';
+      o.castShadow = !flat && !(o.material && o.material.transparent && !o.material.alphaTest);
+      o.receiveShadow = true;
+    });
   }
 
   // ---- every frame -----------------------------------------------------------------------
@@ -471,7 +648,14 @@ export class World {
       if (o.userData.spin) o.rotation.z += o.userData.spin * dt;
       if (o.userData.crowd) o.position.y = Math.abs(Math.sin(this.t * 6 + o.id)) * (race && race.phase !== 'grid' ? 0.4 : 0.1);
     }
-    if (this.clouds) this.clouds.rotation.y += dt * 0.003;
+    if (this.clouds) this.clouds.rotation.y += dt * 0.002;
+    this.groundU.time.value = this.t;
+    if (this.seaNormal) this.seaNormal.offset.set(this.t * 0.004, this.t * 0.0025);
+    // the sun (and its shadows) follow the player
+    const f = this.focus, cell = 140 / (this.sun.shadow.mapSize.x || 2048);
+    const fx = f ? Math.round(f.x / cell) * cell : 0, fz = f ? Math.round(f.y / cell) * cell : 0, fy = f ? f.h || 0 : 0;
+    this.sun.target.position.set(fx, fy, fz);
+    this.sun.position.set(fx + this.sunDir.x * 600, fy + this.sunDir.y * 600, fz + this.sunDir.z * 600);
     if (this.precip) {
       const p = this.precip.geometry.attributes.position;
       const fall = this.weather === 'rain' ? 40 : 6;
@@ -525,16 +709,13 @@ function chequeredMat() {
   return chq;
 }
 
-let roadTex = null;
-function roadTexture() {
-  if (roadTex) return roadTex;
-  roadTex = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#5d6270'; g.fillRect(0, 0, w, h);
-    for (let k = 0; k < 900; k++) { g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.07)'; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
-    g.fillStyle = '#ffffff'; g.fillRect(6, 0, 8, h); g.fillRect(w - 14, 0, 8, h);
+function domeMaterial() {
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { top: { value: new THREE.Color('#7d8794') }, horizon: { value: new THREE.Color('#a7afba') }, bottom: { value: new THREE.Color('#5d646d') } },
+    vertexShader: 'varying vec3 vp; void main() { vp = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 horizon; uniform vec3 bottom; varying vec3 vp; void main() { float k = normalize(vp).y; vec3 c = k > 0.0 ? mix(horizon, top, pow(k, 0.55)) : mix(horizon, bottom, pow(-k, 0.4)); gl_FragColor = vec4(c, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
   });
-  roadTex.wrapS = THREE.ClampToEdgeWrapping; roadTex.wrapT = THREE.RepeatWrapping;
-  return roadTex;
 }
 
 // a strip along the track between lateral offsets a..b; `only` limits it to
@@ -579,5 +760,6 @@ function ribbon(T, a, b, y, material, vScale, only = null, wall = false) {
   geo.computeVertexNormals();
   const m = new THREE.Mesh(geo, material);
   m.userData.own = true;
+  m.userData.flat = !wall;
   return m;
 }

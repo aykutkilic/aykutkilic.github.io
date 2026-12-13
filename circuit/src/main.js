@@ -17,6 +17,7 @@ import { PROP_ICONS } from './props.js';
 import { cleanPlayerName, cleanRoomName } from './names.js';
 import { startLights, COLORS } from './sim.js';
 import { unlock, sfx, setMuted, isMuted, silence } from './audio.js';
+import { initAppInfo } from './appinfo.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -28,6 +29,9 @@ const canvas = $('#view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMappingExposure = 0.9;
 const world = new World(renderer);
 const globe = new Globe(renderer, $('#pin-labels'));
 globe.attach(canvas);
@@ -45,6 +49,27 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
+
+// Graphics quality: phones and tablets start in the middle, computers at the
+// top; a race that runs slowly steps down by itself.
+const TIERS = [{ shadows: 0, pr: 1 }, { shadows: 1024, pr: 1.5 }, { shadows: 2048, pr: 2 }];
+let tier = matchMedia('(pointer: coarse)').matches ? 1 : 2;
+function applyTier() {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, TIERS[tier].pr));
+  world.setQuality({ shadows: TIERS[tier].shadows });
+  resize();
+}
+applyTier();
+const perf = { t: 0, frames: 0, warm: 0 };
+function watchSpeed(dt) {
+  perf.warm += dt;
+  if (perf.warm < 4) return; // shaders compiling, the start
+  perf.t += dt; perf.frames++;
+  if (perf.t < 3) return;
+  const fps = perf.frames / perf.t;
+  perf.t = 0; perf.frames = 0;
+  if (fps < 38 && tier > 0) { tier--; applyTier(); }
+}
 
 // ---- small helpers -------------------------------------------------------------------
 
@@ -146,6 +171,9 @@ function show(name) {
   $('#race').hidden = name !== 'race';
   globe.setActive(name === 'home');
   editor.active = name === 'editor';
+  world.setLook(name === 'race' ? 'race' : 'build');
+  renderer.toneMapping = name === 'home' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  perf.warm = 0;
   if (name !== 'race') silence();
 }
 
@@ -680,6 +708,7 @@ renderer.setAnimationLoop((now) => {
     renderer.render(world.scene, world.camera);
   } else if (screen === 'race') {
     racer.frame(dt);
+    watchSpeed(dt);
     if (room && racer.race) {
       room.tick(dt, racer.race);
       if (room.isHost && racer.race.phase === 'done' && !racer.raceDoneSent) { racer.raceDoneSent = true; room.done(); }
@@ -714,11 +743,36 @@ async function fromAddress() {
   show('home');
   await fromAddress();
   addEventListener('hashchange', fromAddress);
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
 })();
+
+// ---- fullscreen ------------------------------------------------------------------------------------
+
+const inFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
+const fsRequest = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+async function toggleFull() {
+  if (inFull()) { try { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch { /* out already */ } return; }
+  try { await fsRequest.call(document.documentElement, { navigationUI: 'hide' }); } catch { toast('⛶ ✕'); return; }
+  // a phone racing: on its side, where the browser lets a page ask
+  if (matchMedia('(pointer: coarse)').matches && screen === 'race' && window.screen.orientation?.lock) window.screen.orientation.lock('landscape').catch(() => {});
+}
+// (iPhone Safari has no fullscreen for pages; an installed app is fullscreen already)
+for (const b of document.querySelectorAll('.fsb')) { b.hidden = !fsRequest || (standalone && !inFull()); b.addEventListener('click', () => { unlock(); toggleFull(); }); }
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => { for (const b of document.querySelectorAll('.fsb')) b.classList.toggle('on', inFull()); resize(); });
+
+// ---- new versions ------------------------------------------------------------------------------------
+
+// "New version ready – tap to update", as in the other games; it waits while a race is on
+const appInfo = initAppInfo({
+  name: 'Circuit Maker', tag: false, notice: 'top',
+  busy: () => screen === 'race' && !!racer.race && racer.race.phase !== 'done',
+  lang: getLang() === 'tr' ? 'tr' : 'en',
+});
+appInfo.bind($('#ver-tag'), { label: true });
 
 addEventListener('pointerdown', () => unlock(), { once: true });
 addEventListener('beforeunload', () => { if (current && screen === 'editor') saveCurrent(true); });
 export { newCircuit };
 // for automated checks: ?debug exposes the parts
-if (new URLSearchParams(location.search).has('debug')) window.__cm = { editor, racer, world, globe, xr, get room() { return room; }, get current() { return current; }, startRace, setTool, showRules };
+if (new URLSearchParams(location.search).has('debug')) window.__cm = { editor, racer, world, globe, xr, appInfo, get room() { return room; }, get current() { return current; }, startRace, setTool, showRules };

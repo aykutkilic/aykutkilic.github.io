@@ -262,4 +262,5 @@ export default {
   vr: 'VR',
   vrRaceHint: 'Tetik: gaz · Tutamak: fren · Direksiyon için iki kumandayı bir direksiyon gibi tut',
   vrEditHint: 'Göster ve tetiğe bas, inşa et · Başparmak çubuğu: etrafta gez',
+  fullscreen: 'Tam ekran',
 };

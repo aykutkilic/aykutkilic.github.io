@@ -15,6 +15,15 @@ const ROAD_TOOLS = new Set(['pitbox', 'kerb', 'bridge', 'start', 'hill', 'zone']
 const FACE_ROAD = new Set(['grandstand', 'marshal', 'tyres', 'waterfront', 'hotel']);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
+// the glow on a prop: a copy of it drawn on top with light added, softly for
+// the one under the mouse, stronger (and breathing) for the selected one
+const glowMat = (color, opacity) => new THREE.MeshBasicMaterial({
+  color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+  polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+});
+const GLOW = { hover: glowMat('#fff3b0', 0.28), sel: glowMat('#ffe066', 0.5), erase: glowMat('#ff5a5a', 0.45) };
+const HOVER_TOOLS = new Set(['move', 'erase']);
+
 export class Editor {
   constructor(world, el) {
     this.world = world;
@@ -41,6 +50,8 @@ export class Editor {
     this.ring.renderOrder = 10;
     this.ring.visible = false;
     this.overlay.add(this.ring);
+    this.glows = { hover: null, sel: null };
+    this.hovered = null;
     this.bindPointer();
   }
 
@@ -50,9 +61,10 @@ export class Editor {
     this.circuit = c;
     this.history = []; this.future = [];
     this.pieces = [];
-    this.selected = null;
+    this.selected = null; this.hovered = null;
     this.world.setCircuit(c);
     this.refreshHandles();
+    this.refreshGlows();
     this.frame();
   }
 
@@ -67,9 +79,10 @@ export class Editor {
     const c = JSON.parse(json);
     Object.keys(this.circuit).forEach((k) => delete this.circuit[k]);
     Object.assign(this.circuit, c);
-    this.selected = null;
+    this.selected = null; this.hovered = null;
     this.world.setCircuit(this.circuit);
     this.refreshHandles();
+    this.refreshGlows();
     if (this.onSelect) this.onSelect(null);
     if (this.onChange) this.onChange(this.circuit);
   }
@@ -86,6 +99,7 @@ export class Editor {
     if (what.includes('ground')) { this.world.repaintGround(); this.world.buildTrack(); }
     if (what.includes('all')) this.world.setCircuit(this.circuit);
     this.refreshHandles();
+    this.refreshGlows();
     this.commit(before);
   }
 
@@ -126,8 +140,9 @@ export class Editor {
 
   setTool(t) {
     this.tool = t;
-    this.selected = null;
+    this.selected = null; this.hovered = null;
     this.ring.visible = false;
+    this.refreshGlows && this.circuit && this.refreshGlows();
     if (this.onSelect) this.onSelect(null);
     this.refreshHandles();
   }
@@ -142,6 +157,7 @@ export class Editor {
   placeRing() {
     const p = this.selected;
     this.ring.visible = !!p;
+    this.setGlow('sel', p);
     if (!p) return;
     const r = footprint(p) + 2;
     this.ring.scale.setScalar(r);
@@ -175,11 +191,15 @@ export class Editor {
     const h = Math.sin(c.pitch) * c.dist, back = Math.cos(c.pitch) * c.dist;
     cam.position.set(c.x + Math.sin(c.yaw) * back, h, c.z + Math.cos(c.yaw) * back);
     cam.lookAt(c.x, 0, c.z);
+    // the near plane follows the distance: from far away the depth buffer
+    // still tells a roof from the roof next to it
+    cam.near = clamp(c.dist * 0.04, 0.3, 40);
     cam.far = 6000;
     cam.updateProjectionMatrix();
     // handles keep a finger-friendly size on screen
     const s = c.dist / 90;
     for (const h2 of this.handles.children) h2.scale.setScalar(s);
+    GLOW.sel.opacity = 0.42 + 0.14 * Math.sin(performance.now() / 260);
   }
 
   // ---- overlays ----------------------------------------------------------------------------
@@ -300,11 +320,55 @@ export class Editor {
     this.cam.z = clamp(from.z - mx * sy + mz * cy, -HALF, HALF + 200);
   }
 
-  hover() {}
+  // the prop under the mouse glows (only with the tools that work on props)
+  hover(e) {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    let hit = null;
+    if (HOVER_TOOLS.has(this.tool) && !this.readOnly) { const p = this.plotAt(e); if (p) hit = this.propAt(p); }
+    if (hit === this.selected && this.tool !== 'erase') hit = null;
+    this.hovered = hit;
+    this.setGlow('hover', hit);
+    this.el.style.cursor = hit ? 'pointer' : '';
+  }
+
+  setGlow(kind, p) {
+    const cur = this.glows[kind];
+    const key = p ? JSON.stringify([p.t, p.x, p.y, p.r, p.s, p.x2, p.y2, this.tool === 'erase']) : '';
+    if (cur && cur.userData.prop === p && cur.userData.key === key) return;
+    if (cur) {
+      this.overlay.remove(cur);
+      cur.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
+    }
+    this.glows[kind] = null;
+    if (!p || !this.circuit || !this.circuit.props.includes(p)) return;
+    const m = propModel(p, CITY[this.circuit.city]?.biome);
+    const material = kind === 'sel' ? GLOW.sel : this.tool === 'erase' ? GLOW.erase : GLOW.hover;
+    m.traverse((o) => {
+      if (!o.isMesh) return;
+      o.raycast = () => {};
+      if (o.material && o.material.side === THREE.BackSide) { o.visible = false; return; } // outlines
+      o.material = material;
+      o.castShadow = o.receiveShadow = false;
+    });
+    m.scale.multiplyScalar(1.015);
+    m.userData.prop = p; m.userData.key = key;
+    m.renderOrder = 5;
+    this.overlay.add(m);
+    this.glows[kind] = m;
+  }
+
+  // after a rebuild the props may be new objects (undo) or moved
+  refreshGlows() {
+    if (this.selected && !this.circuit.props.includes(this.selected)) this.selected = null;
+    if (this.hovered && !this.circuit.props.includes(this.hovered)) this.hovered = null;
+    this.setGlow('sel', this.selected);
+    this.setGlow('hover', this.hovered);
+  }
 
   // one finger (or the left button) with the current tool
   startOp(e, lastTap) {
     if (this.readOnly) return null;
+    if (this.hovered) { this.hovered = null; this.setGlow('hover', null); }
     const p = this.plotAt(e);
     if (!p) return null;
     const c = this.circuit, tool = this.tool;

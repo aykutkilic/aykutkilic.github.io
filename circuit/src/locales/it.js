@@ -262,4 +262,5 @@ export default {
   vr: 'VR',
   vrRaceHint: 'Grilletto: gas · Impugnatura: freno · Tieni i due controller come un volante per sterzare',
   vrEditHint: 'Punta e premi il grilletto per costruire · Stick: muoviti',
+  fullscreen: 'Schermo intero',
 };
