@@ -1,7 +1,27 @@
 {
   "app": "Circuit Maker",
-  "upTo": "4da04ac2b2101b7ebc4cc25277928259b856539d",
+  "upTo": "340445220a7faf9d0b6a1e40ccfcbe60a99038ed",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "at": "2026-12-13T16:37:19.628Z",
+      "commit": "340445220a7faf9d0b6a1e40ccfcbe60a99038ed",
+      "features": [
+        "A broadcast-style timing tower shows positions, team colours, tyres, gaps, places won and lost, pit stops and the finish.",
+        "A safety car and Virtual Safety Car can come out after a big crash, a car in the water or a stuck car.",
+        "A race rule lets you turn the safety car and Virtual Safety Car off, use either one or use both, and in shared rooms the host decides.",
+        "A banner announces the fastest lap."
+      ],
+      "changes": [
+        "Tap the timing tower's header to switch between gaps to the leader and intervals between cars.",
+        "On phones, the timing tower is compact and opens with a tap."
+      ],
+      "improvements": [],
+      "fixes": [
+        "Race buttons no longer overlap the minimap or lap times on any screen.",
+        "Icons on the race buttons show again."
+      ]
+    },
     {
       "date": "2026-12-13",
       "at": "2026-12-13T16:18:06.031Z",

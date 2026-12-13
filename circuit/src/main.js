@@ -489,6 +489,7 @@ function showRules() {
     ${seg('collisions', [['bumper', t('col_bumper')], ['ghost', t('col_ghost')]], t('collisions'))}
     ${seg('offTrack', [['gentle', t('off_gentle')], ['normal', t('off_normal')]], t('offTrack'))}
     ${yn('assist', t('assist'))}${yn('autoThrottle', t('autoThrottle'))}${yn('catchup', t('catchup'))}${yn('flags', t('flags'))}
+    ${seg('safetyCar', [['off', '❌'], ['vsc', 'VSC'], ['sc', '🚨 SC'], ['both', 'SC + VSC']], t('safetyCar'))}
     ${seg('weather', [['sun', '☀️'], ['rain', '🌧️'], ['night', '🌙'], ['snow', '❄️']], t('weather'))}
     <h3 data-t="flags"></h3>
     <p style="font-size:14px;line-height:1.6">🟩 ${t('flag_green')}<br>🟨 ${t('flag_yellow')}<br>🟦 ${t('flag_blue')}<br>🟥 ${t('flag_red')}<br>⬜ ${t('flag_white')}<br>🏁 ${t('flag_chequered')}</p>
@@ -596,6 +597,11 @@ function setupRoom(r) {
       if (!race) return;
       for (const a of list) { const car = race.cars.find((c) => c.id === a[0]); if (car && !car.local) unpackCar(car, a); }
       if (m.phase === 'done' && race.phase !== 'done') { race.phase = 'done'; race.leaderDone = true; }
+      // the host's safety car (checked: it came over the network)
+      const s = m.sc;
+      if (s && ['', 'vsc', 'sc', 'in'].includes(s.state) && Number.isFinite(s.prog) && Number.isFinite(s.v)) {
+        race.sc.state = s.state; race.sc.prog = s.prog; race.sc.v = Math.max(0, Math.min(80, s.v));
+      }
     };
     r.on.done = () => { if (racer.race) { racer.race.phase = 'done'; racer.race.leaderDone = true; } };
     r.on.back = () => { racer.stop(); show('editor'); editor.load(current.circuit); fillEditorUi(); showLobby(); };

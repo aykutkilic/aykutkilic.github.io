@@ -16,7 +16,7 @@ export const PRESETS = {
     tyreWear: 0, pitRequired: false, compounds: ['soft', 'medium', 'hard'],
     overtake: 'none', boost: true, boostRegen: 1.6,
     damage: false, collisions: 'bumper', offTrack: 'gentle',
-    assist: true, autoThrottle: true, weather: 'sun', flags: true,
+    assist: true, autoThrottle: true, weather: 'sun', flags: true, safetyCar: 'both',
   },
   // 2026: no DRS – Overtake mode (extra electric power when within a second
   // of the car ahead at a detection point) and a battery Boost button
@@ -25,7 +25,7 @@ export const PRESETS = {
     tyreWear: 1, pitRequired: true, compounds: ['soft', 'medium', 'hard'],
     overtake: 'overtake', boost: true, boostRegen: 1,
     damage: false, collisions: 'bumper', offTrack: 'normal',
-    assist: false, autoThrottle: false, weather: 'sun', flags: true,
+    assist: false, autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
   },
   // the DRS years: a flap opens on the straights when you're close
   drs: {
@@ -33,7 +33,7 @@ export const PRESETS = {
     tyreWear: 1, pitRequired: true, compounds: ['soft', 'medium', 'hard'],
     overtake: 'drs', boost: false, boostRegen: 1,
     damage: false, collisions: 'bumper', offTrack: 'normal',
-    assist: false, autoThrottle: false, weather: 'sun', flags: true,
+    assist: false, autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
   },
   // old school: no helpers at all, tyres last the whole race
   classic: {
@@ -41,7 +41,7 @@ export const PRESETS = {
     tyreWear: 0.5, pitRequired: false, compounds: ['medium'],
     overtake: 'none', boost: false, boostRegen: 1,
     damage: true, collisions: 'bumper', offTrack: 'normal',
-    assist: false, autoThrottle: false, weather: 'sun', flags: true,
+    assist: false, autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
   },
   // just you and one friend (or one computer car)
   duel: {
@@ -49,7 +49,7 @@ export const PRESETS = {
     tyreWear: 0, pitRequired: false, compounds: ['soft', 'medium', 'hard'],
     overtake: 'overtake', boost: true, boostRegen: 1.2,
     damage: false, collisions: 'bumper', offTrack: 'gentle',
-    assist: true, autoThrottle: false, weather: 'sun', flags: true,
+    assist: true, autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
   },
 };
 export const PRESET_ORDER = ['fun', 'y2026', 'drs', 'classic', 'duel'];
@@ -57,6 +57,7 @@ export const PRESET_ORDER = ['fun', 'y2026', 'drs', 'classic', 'duel'];
 export const AI_LEVELS = { easy: 0.8, normal: 0.9, pro: 0.985 };
 export const OVERTAKE = ['none', 'overtake', 'drs'];
 export const WEATHER = ['sun', 'rain', 'night', 'snow'];
+export const SAFETY = ['off', 'vsc', 'sc', 'both'];   // after a big crash: a Virtual Safety Car, a Safety Car, either
 export const COLLISIONS = ['bumper', 'ghost'];
 export const OFFTRACK = ['gentle', 'normal'];
 
@@ -93,5 +94,6 @@ export function sanitizeRules(r) {
     autoThrottle: bool(r.autoThrottle, base.autoThrottle),
     weather: pick(r.weather, WEATHER, base.weather),
     flags: bool(r.flags, base.flags),
+    safetyCar: pick(r.safetyCar, SAFETY, base.safetyCar || 'both'),
   };
 }

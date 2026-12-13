@@ -2,15 +2,18 @@
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
 import { THREE } from './gfx.js';
-import { makeRace, step, startLights, standings, DT, NO_INPUT } from './sim.js';
+import { makeRace, step, startLights, standings, scSample, DT, NO_INPUT } from './sim.js';
 import { carModel, updateCar, setTyreColor } from './car.js';
 import { Particles } from './fx.js';
 import { COMPOUNDS } from './rules.js';
 import { t, applyDom } from './i18n.js';
 import { sfx, engineSound, othersSound, silence, unlock } from './audio.js';
-import { ahead } from './track.js';
+import { ahead, pointAt, bankLift, pitRange, STEP } from './track.js';
+import { safetyCarModel } from './safetycar.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+// three letters for the tower, as broadcasts write drivers' names
+const code = (name) => (String(name || '').normalize('NFD').replace(/[^\p{L}]/gu, '').toUpperCase().slice(0, 3) || '???').replace(/[<>&]/g, '');
 const fmt = (s) => { if (!s && s !== 0) return '–'; const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r < 10 ? '0' : ''}${r.toFixed(2)}`; };
 const HELMETS = ['#ffd23b', '#ffffff', '#ff8a00', '#22c55e', '#2f7bff', '#ff5fb7'];
 
@@ -22,6 +25,8 @@ export class Racer {
     this.models = new Map();
     this.fx = new Particles();
     world.scene.add(this.fx.points);
+    this.scCar = safetyCarModel();
+    world.scene.add(this.scCar.group);
     this.keys = new Set();
     this.touch = { left: false, right: false, gas: false, brake: false, boost: false, ot: false };
     this.tilt = null; this.useTilt = false;
@@ -48,6 +53,9 @@ export class Racer {
     this.models.clear();
     this.world.clear('cars');
     this.fx.clear();
+    this.towerReset();
+    this.scWas = '';
+    this.scCar.group.visible = false;
     this.fx.mat.uniforms.light.value = { night: 0.3, rain: 0.75, snow: 0.9 }[circuit.rules.weather] || 1;
     this.race.cars.forEach((car, k) => {
       const m = carModel({ color: car.color, number: car.number, sponsor: circuit.sponsor, helmet: HELMETS[k % HELMETS.length] });
@@ -89,8 +97,21 @@ export class Racer {
     r.innerHTML = `
       <div class="hud">
         <div class="hud-tl"><div class="pos"></div><div class="lapc"></div></div>
+        <div class="tower"><div class="tw-head"><span class="tw-lap"></span><span class="tw-mode"></span></div><div class="tw-rows"></div></div>
+        <div class="fl-banner" hidden></div>
         <div class="hud-tc"><div class="flag-banner" hidden></div><div class="toast" hidden></div></div>
-        <div class="hud-tr"><canvas class="minimap" width="170" height="170"></canvas><div class="times"></div></div>
+        <div class="hud-tr">
+          <div class="tr-info"><canvas class="minimap" width="170" height="170"></canvas><div class="times"></div></div>
+          <div class="hud-top-btns">
+            <button class="mini pitb" data-tt="pitBtn">🔧<span data-t="pitBtn"></span></button>
+            <button class="mini nextt" data-tt="nextTyres"></button>
+            <button class="mini resetb" data-tt="resetCar">↩️</button>
+            <button class="mini camb" data-tt="camera">🎥</button>
+            <button class="mini tiltb" data-tt="tiltSteer">📱</button>
+            <button class="mini fsb" data-tt="fullscreen">⛶</button>
+            <button class="mini pauseb" data-tt="pause">⏸</button>
+          </div>
+        </div>
         <div class="lights"><i></i><i></i><i></i><i></i><i></i></div>
         <div class="speedo"><b class="spd">0</b><small data-t="kmh"></small><div class="tyre"><span class="tdot"></span><span class="twear"><i></i></span></div><div class="energy"><i></i></div></div>
         <div class="ctrl ctrl-l">
@@ -102,15 +123,6 @@ export class Racer {
           <button class="pad act ot" data-tt="overtake">🚀<small data-t="overtake"></small></button>
           <button class="pad brake" aria-label="brake">🛑</button>
           <button class="pad gas" aria-label="gas">⏩</button>
-        </div>
-        <div class="hud-top-btns">
-          <button class="mini pitb" data-tt="pitBtn">🔧<span data-t="pitBtn"></span></button>
-          <button class="mini nextt" data-tt="nextTyres"></button>
-          <button class="mini resetb" data-tt="resetCar">↩️</button>
-          <button class="mini camb" data-tt="camera">🎥</button>
-          <button class="mini tiltb" data-tt="tiltSteer">📱</button>
-          <button class="mini fsb" data-tt="fullscreen">⛶</button>
-          <button class="mini pauseb" data-tt="pause">⏸</button>
         </div>
       </div>
       <div class="panel pause-menu" hidden>
@@ -303,6 +315,8 @@ export class Racer {
     if (!this.paused) this.emit(dt);
     this.fx.update(dt, this.world.camera, this.world.renderer.domElement.height);
     this.updateHud();
+    this.updateTower();
+    this.updateSafetyCar(dt);
     // sound
     const me = this.me;
     engineSound(Math.abs(me.v), this.lastInput?.thr || (race.rules.autoThrottle ? 1 : 0), race.phase !== 'done' || !me.finished, me.boosting);
@@ -374,6 +388,137 @@ export class Racer {
     el.hidden = false;
     clearTimeout(this.flagTimer);
     this.flagTimer = setTimeout(() => { el.hidden = true; }, f === 'chequered' ? 6000 : 2500);
+  }
+
+  // ---- the timing tower, as on a race broadcast --------------------------------------------------
+  // Gaps in seconds: the leader's time is stamped at points round the lap, and
+  // a car's gap is how long ago the leader passed where it is now. Every screen
+  // works it out from the cars' progress, so friends in a room see it too.
+  towerReset() {
+    const T = this.race.T;
+    this.tw = { seg: 4, stamps: [], next: 0, places: new Map(), flash: new Map(), fastest: 0, rows: new Map() };
+    const box = this.hud.querySelector('.tw-rows');
+    box.innerHTML = '';
+    for (const c of this.race.cars) {
+      const el = document.createElement('div');
+      el.className = 'tw-row' + (c === this.me ? ' me' : '');
+      el.style.setProperty('--tc', c.color);
+      el.innerHTML = `<b class="tw-p"></b><i class="tw-bar"></i><span class="tw-name">${code(c.name)}</span><span class="tw-tyre"></span><span class="tw-gap"></span>`;
+      box.appendChild(el);
+      this.tw.rows.set(c.id, el);
+    }
+    this.hud.querySelector('.tower').onclick = (e) => {
+      // the header switches between the gap to the leader and to the car ahead; the rows, all cars or a few
+      if (e.target.closest('.tw-head')) this.towerInterval = !this.towerInterval;
+      else this.towerFull = !this.towerFull;
+      this.tw.next = 0;
+    };
+  }
+
+  gapOf(c, leader) {
+    const T = this.race.T, tw = this.tw;
+    if (c === leader) return 0;
+    if (c.finished && leader.finished) return c.finishT - leader.finishT;
+    const behind = leader.prog - c.prog;
+    if (behind >= T.length) return { laps: Math.floor(behind / T.length) };
+    // (between two stamps, in proportion)
+    const f = Math.max(0, c.prog) / tw.seg, k = Math.floor(f);
+    const a = tw.stamps[k], b = tw.stamps[k + 1] ?? this.race.t;
+    return a != null ? Math.max(0, this.race.t - (a + (b - a) * (f - k))) : behind / Math.max(10, Math.abs(c.v));
+  }
+
+  updateTower() {
+    const race = this.race, tw = this.tw;
+    if (!tw) return;
+    const list = standings(race), leader = list[0];
+    // the leader's stamps, as it goes past each point
+    if (race.phase === 'race' && leader) for (let k = Math.floor(Math.max(0, leader.prog) / tw.seg); tw.stamps.length <= k;) tw.stamps.push(race.t);
+    // the fastest lap: a purple banner when it falls
+    let fl = null;
+    for (const c of race.cars) if (c.best && (!fl || c.best < fl.best)) fl = c;
+    if (fl && fl.best !== tw.fastest) {
+      if (tw.fastest || race.cars.length > 1) this.banner(`⏱ ${t('fastestLap')} · ${esc(fl.name)} ${fmt(fl.best)}`);
+      tw.fastest = fl.best; tw.flId = fl.id;
+    }
+    // (four times a second, as a broadcast's tower ticks)
+    if (race.t < tw.next) return;
+    tw.next = race.t + 0.25;
+    const q = (s) => this.hud.querySelector(s);
+    q('.tw-lap').textContent = `${t('tw_lap')} ${Math.min(race.rules.laps, (leader?.lap || 0) + 1)}/${race.rules.laps}`;
+    q('.tw-mode').textContent = this.towerInterval ? t('tw_int') : t('tw_gap');
+    // a phone shows the leader and the cars round the player, unless tapped open
+    const compact = !this.towerFull && innerHeight < 620 && list.length > 5;
+    const mi = list.indexOf(this.me);
+    const shown = compact ? list.filter((c, i) => i === 0 || Math.abs(i - mi) <= 1 || (mi <= 1 && i <= 3)) : list;
+    const rowH = compact || innerHeight < 620 ? 20 : 24;
+    let prevGap = 0;
+    list.forEach((c, i) => {
+      const el = tw.rows.get(c.id);
+      if (!el) return;
+      const gap = this.gapOf(c, leader);
+      // places won and lost flash for a few seconds
+      const was = tw.places.get(c.id);
+      if (was && was !== c.place && race.phase === 'race') tw.flash.set(c.id, { up: c.place < was, until: race.t + 3 });
+      tw.places.set(c.id, c.place);
+      const f = tw.flash.get(c.id), live = f && f.until > race.t;
+      el.classList.toggle('up', !!(live && f.up));
+      el.classList.toggle('down', !!(live && !f.up));
+      el.classList.toggle('fl', c.id === tw.flId);
+      el.classList.toggle('pit', !!c.pit?.state);
+      const k = shown.indexOf(c);
+      el.hidden = k < 0;
+      el.style.top = `${Math.max(0, k) * rowH}px`;
+      el.style.height = `${rowH}px`;
+      el.querySelector('.tw-p').textContent = c.place;
+      const comp = COMPOUNDS[c.tyre?.c] ? c.tyre.c : 'medium';
+      const ty = el.querySelector('.tw-tyre');
+      ty.style.setProperty('--c', COMPOUNDS[comp].color);
+      ty.textContent = [...t('tyre_' + comp)][0];
+      let txt;
+      if (c.finished) txt = '🏁';
+      else if (c.pit?.state) txt = t('tw_pit');
+      else if (i === 0) txt = t('tw_leader');
+      else if (gap.laps) txt = t('tw_lapped', { n: gap.laps });
+      else txt = '+' + (this.towerInterval && typeof prevGap === 'number' ? Math.max(0, gap - prevGap) : gap).toFixed(gap < 60 ? 3 : 1);
+      if (c.finished && i > 0 && typeof gap === 'number') txt = '+' + gap.toFixed(3);
+      el.querySelector('.tw-gap').textContent = txt;
+      prevGap = gap;
+    });
+    q('.tw-rows').style.height = `${shown.length * rowH}px`;
+  }
+
+  // the safety car on the road, and what the race director says
+  updateSafetyCar(dt) {
+    const race = this.race, sc = race.sc, T = race.T, car = this.scCar;
+    if (sc.state !== this.scWas) {
+      const say = { vsc: ['🟨 ' + t('vsc_banner'), 'yellow'], sc: ['🚨 ' + t('sc_banner'), 'yellow'], in: ['🚨 ' + t('scIn'), 'yellow'], '': ['🟩 ' + t('greenFlag'), 'green'] }[sc.state];
+      if (say && (sc.state || this.scWas)) { this.banner(say[0], say[1], sc.state === 'sc' || sc.state === 'vsc' ? 5000 : 3500); sfx.click?.(); }
+      this.hud.querySelector('.tw-head').classList.toggle('sc', !!sc.state);
+      this.scWas = sc.state;
+    }
+    const on = sc.state === 'sc' || sc.state === 'in';
+    car.group.visible = on;
+    if (!on) return;
+    const f = scSample(race);
+    // coming in: it moves over to the pit side before the pit entry
+    let lat = 0;
+    if (sc.state === 'in') {
+      const i = Math.floor(f) % T.n, d = ahead(T, i, pitRange(T).entry);
+      if (d < 90) lat = T.pit.side * (T.width / 2) * (1 - d / 90) * 1.2;
+    }
+    const q = pointAt(T, f, lat);
+    car.group.position.set(q.x, q.h + bankLift(T, Math.floor(f) % T.n, lat) + 0.12, q.y);
+    car.group.rotation.y = -Math.atan2(q.ty, q.tx);
+    car.update(dt, sc.v);
+  }
+
+  banner(html, kind = '', ms = 3500) {
+    const b = this.hud.querySelector('.fl-banner');
+    b.className = 'fl-banner ' + kind;
+    b.innerHTML = html; b.hidden = false;
+    b.classList.remove('in'); void b.offsetWidth; b.classList.add('in');
+    clearTimeout(this.bannerT);
+    this.bannerT = setTimeout(() => { b.hidden = true; }, ms);
   }
 
   updateHud() {

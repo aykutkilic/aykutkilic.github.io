@@ -15,7 +15,7 @@
 // A new version is noticed by comparing the stamp with version.json next to the page (on start, when the page comes
 // back to the front, and every few minutes). The notice only offers; the page is reloaded when the person taps it.
 
-const STAMP = { version: '993c1a1.12131618', builtAt: '2026-12-13T16:18:09.987Z', dirty: '0' };
+const STAMP = { version: '977272c.12131637', builtAt: '2026-12-13T16:37:22.333Z', dirty: '0' };
 
 const CHECK_EVERY = 5 * 60 * 1000;
 const GROUPS = ['features', 'changes', 'improvements', 'fixes'];

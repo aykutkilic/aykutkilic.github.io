@@ -202,7 +202,7 @@ export class Room {
     this.sendT = 0;
     if (this.isHost) {
       const list = race.cars.map((c) => (c.local ? packCar(c) : this.carsIn.get(c.id))).filter(Boolean);
-      this.broadcast({ k: 'cars', list, phase: race.phase });
+      this.broadcast({ k: 'cars', list, phase: race.phase, sc: race.sc });
     } else if (this.conn?.open) {
       const me = race.cars.find((c) => c.id === this.id);
       if (me) this.conn.send({ k: 'car', s: packCar(me) });

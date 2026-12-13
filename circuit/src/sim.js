@@ -144,6 +144,8 @@ export function makeRace(circuit, players = [], opts = {}) {
     col: buildColliders(circuit, T),
     zones: zonesOf(circuit, T),
     cars: [], events: [], yellows: [], finishOrder: [], leaderDone: false,
+    // the safety car: '' racing, 'vsc' everyone slows, 'sc' the field queues behind it, 'in' it comes in this lap
+    sc: { state: '', prog: 0, v: 0, until: 0, cool: 0, n: 0 },
     weatherGrip: { sun: 1, night: 1, rain: 0.8, snow: 0.72 }[rules.weather] || 1,
     host: opts.host !== false,
   };
@@ -215,6 +217,73 @@ export function step(race, inputs, dt = DT) {
   }
   bumpCars(race);
   if (racing) raceLogic(race, dt);
+  if (racing) safetyCar(race, dt);
+}
+
+// ---- the safety car ------------------------------------------------------------------------------
+// After a big crash (a car in the water, a hard hit, a car stuck) the host may
+// send out a Virtual Safety Car (everyone slows to a set pace) or the Safety
+// Car (it drives a lap ahead of the leader, the field queues behind it, no
+// overtaking), then "in this lap", then green. Every screen caps its own cars.
+export const VSC_V = TOP * 0.45;     // m/s under a VSC (~130 km/h)
+export const SC_V = 34;             // the safety car's pace
+const SC_GAP = 14;                  // m between cars in the queue
+
+export function incident(race, want) {
+  const { rules, sc } = race;
+  if (!race.host || race.phase !== 'race' || rules.safetyCar === 'off' || sc.state || race.t < sc.cool || sc.n >= 2) return;
+  if (race.t - race.raceT0 < 8) return;
+  const lead = race.cars.reduce((a, c) => (!c.finished && (!a || c.prog > a.prog) ? c : a), null);
+  if (!lead || lead.lap >= rules.laps - 1) return; // (not on the last lap)
+  const kind = rules.safetyCar === 'both' ? want : rules.safetyCar;
+  sc.n++;
+  if (kind === 'vsc') { sc.state = 'vsc'; sc.until = race.t + 18; }
+  else {
+    sc.state = 'sc'; sc.prog = lead.prog + 140; sc.v = SC_V;
+    sc.until = race.t + Math.min(50, Math.max(28, race.T.length * 0.85 / SC_V));
+  }
+  race.events.push({ type: sc.state });
+}
+
+function safetyCar(race, dt) {
+  const { sc, T } = race;
+  if (!sc.state) return;
+  if (sc.state !== 'vsc') sc.prog += sc.v * dt;
+  if (!race.host) return; // (a guest's screen follows the host's)
+  const over = () => { sc.state = ''; sc.cool = race.t + 45; race.events.push({ type: 'green' }); };
+  if (race.leaderDone) return over();
+  if (sc.state === 'vsc' && race.t > sc.until) over();
+  else if (sc.state === 'sc' && race.t > sc.until) { sc.state = 'in'; sc.until = race.t + 30; race.events.push({ type: 'scIn' }); }
+  else if (sc.state === 'in') {
+    // it turns into the pit lane at its entry
+    const d = ahead(T, Math.round(scSample(race)) % T.n, pitRange(T).entry);
+    if ((d >= 0 && d < 3) || race.t > sc.until) over();
+  }
+}
+
+// where the safety car is, as a (fractional) sample of the track: progress
+// counts from the start line, the samples from the track's first point
+export function scSample(race) {
+  const { T, sc } = race;
+  const s = (((T.s[T.start] + sc.prog) % T.length) + T.length) % T.length;
+  return (s / T.length) * T.n;
+}
+
+// how fast a car may go while the safety car is out
+export function scCap(race, car) {
+  const { sc, T } = race;
+  if (!sc.state || car.pit.state || car.finished) return Infinity;
+  if (sc.state === 'vsc') return VSC_V;
+  // queue behind whatever is next ahead on the road: a car or the safety car
+  const L = T.length, fwd = (p) => ((p - car.prog) % L + L) % L;
+  let d = fwd(sc.prog), v = sc.v;
+  for (const o of race.cars) {
+    if (o === car || o.pit.state || o.finished || o.respawn > 0) continue;
+    const g = fwd(o.prog);
+    if (g > 0.5 && g < d) { d = g; v = Math.max(0, o.v); }
+  }
+  if (d > 260) return TOP * 0.75;              // (far back: catching up, but not racing)
+  return Math.max(4, Math.min(TOP * 0.75, v + (d - SC_GAP) * 0.6));
 }
 
 export const NO_INPUT = { steer: 0, thr: 0, brk: 0, boost: false, ot: false };
@@ -262,6 +331,7 @@ function moveCar(race, car, inp, dt) {
     car.respawn = 1.3; car.ghost = 2.8;
     race.events.push({ type: 'splash', car: car.id, x: car.x, y: car.y });
     addYellow(race, car.i);
+    incident(race, 'sc');
     return;
   }
 
@@ -292,6 +362,7 @@ function moveCar(race, car, inp, dt) {
   if (car.ot.active) top *= 1.07;
   if (car.drs) top *= 1.06;
   if (car.tow) top *= 1.03;
+  top = Math.min(top, scCap(race, car));
 
   // speed
   const thr = clamp(inp.thr, 0, 1), brk = clamp(inp.brk, 0, 1);
@@ -301,6 +372,8 @@ function moveCar(race, car, inp, dt) {
   a -= 0.6 + car.v * 0.012;
   if (car.spin > 0) a = -car.v * 1.6;
   car.v = clamp(car.v + a * dt, -8, 120);
+  // (under the safety car the cars brake down to their pace, rather than coast into the one ahead)
+  if (race.sc.state && car.v > top + 1) car.v = Math.max(top, car.v - (race.sc.state === 'vsc' ? 9 : 22) * dt);
   if (thr < 0.05 && brk > 0.5 && car.v < 0.5) car.v = Math.max(car.v - 6 * dt, -6); // reverse when held stopped
 
   // steering: a yaw rate the tyres can hold
@@ -358,7 +431,7 @@ function moveCar(race, car, inp, dt) {
   if (rules.offTrack === 'normal' && (surf === 'grass' || surf === 'sand') && vAbs > 45 && Math.abs(car.steer) > 0.7 && car.spin <= 0) spinOut(race, car);
 
   // stuck (behind a building, facing a wall): back on the road
-  if (race.phase === 'race' && vAbs < 2 && inp.thr > 0.5) { car.stuck += dt; if (car.stuck > 2.5) { car.stuck = 0; car.respawn = 0.6; car.ghost = 2.5; } } else car.stuck = 0;
+  if (race.phase === 'race' && vAbs < 2 && inp.thr > 0.5) { car.stuck += dt; if (car.stuck > 2.5) { car.stuck = 0; car.respawn = 0.6; car.ghost = 2.5; incident(race, 'vsc'); } } else car.stuck = 0;
   // going the wrong way
   const fwd = cx * T.tx[q.i] + cy * T.ty[q.i];
   if (fwd < -0.4 && car.v > 5) car.wrong += dt; else car.wrong = Math.max(0, car.wrong - dt * 2);
@@ -402,6 +475,7 @@ function collideWorld(race, car) {
       race.events.push({ type: 'bonk', car: car.id, power: hit });
       if (race.rules.damage) car.damage = Math.min(1, car.damage + hit / 120);
       if (hit > 28) spinOut(race, car);
+      if (hit > 40) incident(race, 'vsc');
     }
   }
 }
@@ -522,7 +596,7 @@ function aiInput(race, car) {
   for (const o of race.cars) {
     if (o === car || o.pit.state) continue;
     const gap = ahead(T, car.i, o.i);
-    if (gap > 2 && gap < 22 && Math.abs(o.lat - car.lat) < 3.2 && o.v < car.v + 3) {
+    if (!race.sc.state && gap > 2 && gap < 22 && Math.abs(o.lat - car.lat) < 3.2 && o.v < car.v + 3) {
       if (!car.aiSide) car.aiSide = o.lat > 0 ? -1 : 1;
       latT = clamp(o.lat + car.aiSide * 4.5, -T.width / 2 + 2, T.width / 2 - 2);
     }
