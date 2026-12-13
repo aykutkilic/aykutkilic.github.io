@@ -1,7 +1,20 @@
 {
   "app": "Circuit Maker",
-  "upTo": "3d92d884e8dfb79b98baaef0858c331a23a4b768",
+  "upTo": "9e97d9bc42aa9cd5992cd5a058c52ef8b04ecd2c",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "at": "2026-12-13T19:43:59.757Z",
+      "commit": "9e97d9bc42aa9cd5992cd5a058c52ef8b04ecd2c",
+      "features": [],
+      "changes": [
+        "The racing line is now a wider band with arrows and bright edges."
+      ],
+      "improvements": [
+        "The racing line can now be seen from the chase camera."
+      ],
+      "fixes": []
+    },
     {
       "date": "2026-12-13",
       "at": "2026-12-13T19:00:21.352Z",

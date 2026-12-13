@@ -1,17 +1,17 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=abf9a03.12131900';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu } from './sim.js?v=abf9a03.12131900';
-import { carModel, updateCar, setTyreColor } from './car.js?v=abf9a03.12131900';
-import { Particles } from './fx.js?v=abf9a03.12131900';
-import { COMPOUNDS, aidsOf } from './rules.js?v=abf9a03.12131900';
-import { racingLine, speedProfile } from './line.js?v=abf9a03.12131900';
-import { t, applyDom } from './i18n.js?v=abf9a03.12131900';
-import { CAR } from './vehicle.js?v=abf9a03.12131900';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=abf9a03.12131900';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=abf9a03.12131900';
-import { safetyCarModel } from './safetycar.js?v=abf9a03.12131900';
+import { THREE } from './gfx.js?v=8dc8f3e.12131944';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu } from './sim.js?v=8dc8f3e.12131944';
+import { carModel, updateCar, setTyreColor } from './car.js?v=8dc8f3e.12131944';
+import { Particles } from './fx.js?v=8dc8f3e.12131944';
+import { COMPOUNDS, aidsOf } from './rules.js?v=8dc8f3e.12131944';
+import { racingLine, speedProfile } from './line.js?v=8dc8f3e.12131944';
+import { t, applyDom } from './i18n.js?v=8dc8f3e.12131944';
+import { CAR } from './vehicle.js?v=8dc8f3e.12131944';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=8dc8f3e.12131944';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=8dc8f3e.12131944';
+import { safetyCarModel } from './safetycar.js?v=8dc8f3e.12131944';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -37,7 +37,20 @@ export class Racer {
       g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 8), 4));
       for (let k = 0; k < LINE_N; k++) idx.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2);
       g.setIndex(idx);
-      this.lineMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 4), 2));
+      // A band a little wider than a car (so it shows either side of the one driving on it), with
+      // bright edges and an arrow on every piece pointing the way round. Drawn in its own colours:
+      // no fog, no shading, so it reads from the low camera behind the car and far up the road.
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const x = c.getContext('2d');
+      x.fillStyle = 'rgba(255,255,255,0.42)'; x.fillRect(0, 0, 128, 128);
+      x.fillStyle = '#fff'; x.fillRect(0, 0, 14, 128); x.fillRect(114, 0, 14, 128);
+      x.strokeStyle = '#fff'; x.lineWidth = 26; x.lineJoin = 'miter'; x.lineCap = 'butt';
+      x.beginPath(); x.moveTo(14, 104); x.lineTo(64, 40); x.lineTo(114, 104); x.stroke();
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.ClampToEdgeWrapping; tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = world.renderer.capabilities.getMaxAnisotropy();
+      this.lineMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
       this.lineMesh.frustumCulled = false; this.lineMesh.renderOrder = 2; this.lineMesh.visible = false;
       world.scene.add(this.lineMesh);
     }
@@ -109,7 +122,7 @@ export class Racer {
   // ---- the racing line on the road -------------------------------------------------
   // where its two edges are, all the way round (the road's height there, banking and hills included)
   buildLine() {
-    const T = this.race.T, L = racingLine(T), n = T.n, w = 0.55;
+    const T = this.race.T, L = racingLine(T), n = T.n, w = 1.05;
     const e = this.lineEdges = new Float32Array(n * 6);
     for (let i = 0; i < n; i++) {
       for (let s = 0; s < 2; s++) {
@@ -129,26 +142,29 @@ export class Racer {
     const on = show > 0 && me.human && !me.finished && !me.pit.state && race.phase !== 'done' && this.camMode !== 3;
     this.lineMesh.visible = on;
     if (!on) return;
-    const T = race.T, n = T.n, e = this.lineEdges, pos = this.lineMesh.geometry.attributes.position, col = this.lineMesh.geometry.attributes.color;
+    const T = race.T, n = T.n, e = this.lineEdges, geo = this.lineMesh.geometry.attributes, pos = geo.position, col = geo.color, uv = geo.uv;
     // (for the tyres as they are now: worn, or wrong for the weather, the braking comes earlier)
     const dmg = me.damage || 0, P = speedProfile(T, tyreMu(race, me) * (aidsOf(race.rules).pace || 0.94), 1 - 0.3 * dmg, 1 + 0.3 * dmg), v = Math.max(me.v, 8);
-    const first = me.i + 2;
+    // (from under the car's nose; the arrows stay where they are on the road as the car passes over them)
+    const first = me.i + 1, v0 = ((first % 64) + 64) % 64;
     for (let k = 0; k <= LINE_N; k++) {
       const i = ((first + k) % n + n) % n, r = v / P.lim[i];
       // green → yellow → red as the car's speed nears and passes what this point allows
       const hot = clamp((r - 0.9) / 0.16, 0, 1), cool = clamp((r - 0.78) / 0.12, 0, 1);
-      let R = cool, G = 1 - hot * 0.85, B = 0.15 * (1 - cool);
-      let a = Math.min(1, (k + 1) / 3) * Math.min(1, (LINE_N - k) / 14) * 0.8;
+      // (vivid: a traffic light's green, amber and red)
+      let R = cool, G = 1 - hot * 0.9, B = 0.1 * (1 - cool);
+      let a = Math.min(1, (k + 1) / 2) * Math.min(1, (LINE_N - k) / 14);
       if (show < 2) a *= clamp((r - 0.86) / 0.08, 0, 1);
       // (the apex of each corner: a white mark across the line)
-      if (this.lineApex[i]) { R = G = B = 1; a = Math.min(1, a * 1.5); }
+      if (this.lineApex[i]) { R = G = B = 1; }
       for (let s = 0; s < 2; s++) {
         const o = (k * 2 + s) * 3, c = (k * 2 + s) * 4;
         pos.array[o] = e[i * 6 + s * 3]; pos.array[o + 1] = e[i * 6 + s * 3 + 1]; pos.array[o + 2] = e[i * 6 + s * 3 + 2];
         col.array[c] = R; col.array[c + 1] = G; col.array[c + 2] = B; col.array[c + 3] = a;
+        uv.array[(k * 2 + s) * 2] = s; uv.array[(k * 2 + s) * 2 + 1] = v0 + k;
       }
     }
-    pos.needsUpdate = true; col.needsUpdate = true;
+    pos.needsUpdate = true; col.needsUpdate = true; uv.needsUpdate = true;
   }
 
   // ---- HUD ------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 // The look: chunky shapes in physically based materials; thin outlines on the
 // things that matter (landmarks) while building, none while racing. Small helpers that
 // landmarks.js, props.js, world.js and car.js build everything from.
-import * as THREE from '../vendor/three.module.min.js?v=abf9a03.12131900';
+import * as THREE from '../vendor/three.module.min.js?v=8dc8f3e.12131944';
 
 export { THREE };
 

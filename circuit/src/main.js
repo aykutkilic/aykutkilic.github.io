@@ -1,24 +1,24 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=abf9a03.12131900';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=abf9a03.12131900';
-import { Globe } from './globe.js?v=abf9a03.12131900';
-import { World } from './world.js?v=abf9a03.12131900';
-import { Editor } from './editor.js?v=abf9a03.12131900';
-import { Racer } from './racer.js?v=abf9a03.12131900';
-import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=abf9a03.12131900';
-import { XR } from './xr.js?v=abf9a03.12131900';
-import { CITIES, CITY, flagOf } from './cities.js?v=abf9a03.12131900';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=abf9a03.12131900';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=abf9a03.12131900';
-import { PIECES, build } from './track.js?v=abf9a03.12131900';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS } from './rules.js?v=abf9a03.12131900';
-import { PROP_ICONS } from './props.js?v=abf9a03.12131900';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=abf9a03.12131900';
-import { startLights, COLORS, AI_NAMES } from './sim.js?v=abf9a03.12131900';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=abf9a03.12131900';
-import { initAppInfo } from './appinfo.js?v=abf9a03.12131900';
-import { LogoPad } from './logo.js?v=abf9a03.12131900';
+import { THREE, drawLogo } from './gfx.js?v=8dc8f3e.12131944';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=8dc8f3e.12131944';
+import { Globe } from './globe.js?v=8dc8f3e.12131944';
+import { World } from './world.js?v=8dc8f3e.12131944';
+import { Editor } from './editor.js?v=8dc8f3e.12131944';
+import { Racer } from './racer.js?v=8dc8f3e.12131944';
+import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=8dc8f3e.12131944';
+import { XR } from './xr.js?v=8dc8f3e.12131944';
+import { CITIES, CITY, flagOf } from './cities.js?v=8dc8f3e.12131944';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=8dc8f3e.12131944';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=8dc8f3e.12131944';
+import { PIECES, build } from './track.js?v=8dc8f3e.12131944';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS } from './rules.js?v=8dc8f3e.12131944';
+import { PROP_ICONS } from './props.js?v=8dc8f3e.12131944';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=8dc8f3e.12131944';
+import { startLights, COLORS, AI_NAMES } from './sim.js?v=8dc8f3e.12131944';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=8dc8f3e.12131944';
+import { initAppInfo } from './appinfo.js?v=8dc8f3e.12131944';
+import { LogoPad } from './logo.js?v=8dc8f3e.12131944';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
