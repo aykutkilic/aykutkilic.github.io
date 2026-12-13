@@ -81,8 +81,8 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .tool small { font-size: 10px; font-weight: 800; text-align: center; line-height: 1.05; max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
 .tool.on { background: var(--yellow); }
 .tool.toggle.on { background: #b6f5c8; }
-.tyres { display: flex; gap: 6px; justify-content: space-between; }
-.tyre-btn { width: 50px; height: 50px; border-radius: 50%; border: 6px solid var(--ink); background: #2b2f36; display: grid; place-items: center; font-weight: 900; font-size: 15px; color: #fff; box-shadow: var(--shadow); position: relative; padding: 0; }
+.tyres { display: flex; flex-wrap: wrap; gap: 8px; }
+.tyre-btn { width: 46px; height: 46px; flex: none; border-radius: 50%; border: 5px solid var(--ink); background: #2b2f36; display: grid; place-items: center; font-weight: 900; font-size: 14px; color: #fff; box-shadow: var(--shadow); position: relative; padding: 0; }
 .tyre-btn::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; border: 4px solid var(--tc); }
 .tyre-btn.off { opacity: .3; }
 .year { width: 100%; font-size: 38px; font-weight: 900; padding: 6px; background: var(--blue); color: #fff; text-shadow: 0 3px 0 var(--ink); }
@@ -149,7 +149,14 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
 .emoji-grid button { font-size: 26px; border: 2px solid transparent; background: none; border-radius: 10px; padding: 2px; }
 .emoji-grid button.on { border-color: var(--ink); background: var(--yellow); }
-.logo-preview { display: block; margin: 0 auto 8px; width: 140px; height: 140px; }
+.logo-pad { display: block; margin: 0 auto 6px; width: min(300px, 76vw); aspect-ratio: 1; touch-action: none; border-radius: 18px; border: 3px solid var(--ink); background: repeating-conic-gradient(#eef1f6 0 25%, #fff 0 50%) 0 0 / 28px 28px; cursor: crosshair; outline: none; }
+.lp-tools, .lp-opts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 6px 0; }
+.lp-tools button, .lp-opts button { min-width: 46px; height: 46px; font-size: 22px; font-weight: 900; border: 3px solid var(--ink); border-radius: 12px; background: #fff; display: grid; place-items: center; padding: 0 6px; }
+.lp-tools button.on, .lp-opts button.on { background: var(--yellow); }
+.lp-opts button:disabled { opacity: .35; }
+.lw i { display: block; border-radius: 50%; background: var(--ink); }
+.lp-col { justify-content: center; }
+.lp-col button { width: 32px; height: 32px; }
 .text-in { padding: 10px 14px; border: 3px solid var(--ink); border-radius: 14px; font-size: 20px; font-weight: 900; width: 100%; }
 .saves { display: flex; flex-direction: column; gap: 8px; }
 .save-item { display: flex; align-items: center; gap: 10px; border: 3px solid var(--ink); border-radius: 16px; background: #fff; padding: 8px 12px; }

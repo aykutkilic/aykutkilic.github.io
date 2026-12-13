@@ -115,6 +115,7 @@ export function drawLogo(g, sp, x, y, r) {
   g.beginPath();
   const poly = (n, rot = -Math.PI / 2, rr = r) => { for (let i = 0; i < n; i++) { const a = rot + (i / n) * Math.PI * 2; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } g.closePath(); };
   switch (sp.shape) {
+    case 'none': break;
     case 'square': g.roundRect(-r * 0.9, -r * 0.9, r * 1.8, r * 1.8, r * 0.25); break;
     case 'diamond': poly(4, -Math.PI / 2, r * 1.05); break;
     case 'hexagon': poly(6, 0, r); break;
@@ -122,7 +123,7 @@ export function drawLogo(g, sp, x, y, r) {
     case 'shield': g.moveTo(-r * 0.85, -r * 0.85); g.lineTo(r * 0.85, -r * 0.85); g.lineTo(r * 0.85, 0); g.quadraticCurveTo(r * 0.8, r * 0.7, 0, r); g.quadraticCurveTo(-r * 0.8, r * 0.7, -r * 0.85, 0); g.closePath(); break;
     default: g.arc(0, 0, r, 0, Math.PI * 2);
   }
-  g.fill(); g.stroke();
+  if (sp.shape !== 'none') { g.fill(); g.stroke(); }
   g.textAlign = 'center'; g.textBaseline = 'middle';
   if (sp.icon) { g.font = `${r * (sp.text ? 0.7 : 1.1)}px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif`; g.fillText(sp.icon, 0, sp.text ? -r * 0.22 : r * 0.06); }
   if (sp.text) {
@@ -131,6 +132,48 @@ export function drawLogo(g, sp, x, y, r) {
     g.font = `900 ${size}px system-ui, sans-serif`;
     while (size > 8 && g.measureText(sp.text).width > r * 1.6) { size -= 2; g.font = `900 ${size}px system-ui, sans-serif`; }
     g.fillText(sp.text, 0, sp.icon ? r * 0.45 : 0);
+  }
+  if (sp.art) drawArt(g, sp.art, r);
+  g.restore();
+}
+
+// What the player drew on the logo: shapes in units of the logo's radius
+// (0,0 its centre). { k: kind, c: colour, w: thickness 0–2, f: filled, p: [x1, y1, x2, y2] (a pen: every point) }
+export const ART_KINDS = ['pen', 'line', 'rect', 'ellipse', 'tri', 'star', 'heart'];
+export const ART_WIDTHS = [0.05, 0.1, 0.18];
+export function drawArt(g, art, r) {
+  g.save();
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const s of art) {
+    const p = s.p.map((v) => v * r);
+    g.strokeStyle = g.fillStyle = s.c;
+    g.lineWidth = ART_WIDTHS[s.w] * r;
+    g.beginPath();
+    if (s.k === 'pen') {
+      g.moveTo(p[0], p[1]);
+      if (p.length === 2) g.lineTo(p[0] + 0.01, p[1]);
+      // through the midpoints, so a hand's line comes out smooth
+      for (let i = 2; i < p.length - 2; i += 2) g.quadraticCurveTo(p[i], p[i + 1], (p[i] + p[i + 2]) / 2, (p[i + 1] + p[i + 3]) / 2);
+      if (p.length > 2) g.lineTo(p[p.length - 2], p[p.length - 1]);
+      g.stroke();
+      continue;
+    }
+    if (s.k === 'line') { g.moveTo(p[0], p[1]); g.lineTo(p[2], p[3]); g.stroke(); continue; }
+    const x1 = Math.min(p[0], p[2]), x2 = Math.max(p[0], p[2]), y1 = Math.min(p[1], p[3]), y2 = Math.max(p[1], p[3]);
+    const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2, rx = (x2 - x1) / 2, ry = (y2 - y1) / 2;
+    if (s.k === 'rect') g.rect(x1, y1, x2 - x1, y2 - y1);
+    else if (s.k === 'ellipse') g.ellipse(cx, cy, Math.max(rx, 0.1), Math.max(ry, 0.1), 0, 0, Math.PI * 2);
+    else if (s.k === 'tri') { g.moveTo(cx, y1); g.lineTo(x2, y2); g.lineTo(x1, y2); g.closePath(); }
+    else if (s.k === 'star') { for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i / 10) * Math.PI * 2, f = i % 2 ? 0.45 : 1; g.lineTo(cx + Math.cos(a) * rx * f, cy + 0.08 * ry + Math.sin(a) * ry * f * 1.05); } g.closePath(); }
+    else if (s.k === 'heart') {
+      g.moveTo(cx, y2);
+      g.bezierCurveTo(cx - rx * 0.2, y2 - ry * 0.35, x1, cy + ry * 0.15, x1, y1 + ry * 0.5);
+      g.bezierCurveTo(x1, y1 - ry * 0.05, cx - rx * 0.1, y1 - ry * 0.05, cx, y1 + ry * 0.35);
+      g.bezierCurveTo(cx + rx * 0.1, y1 - ry * 0.05, x2, y1 - ry * 0.05, x2, y1 + ry * 0.5);
+      g.bezierCurveTo(x2, cy + ry * 0.15, cx + rx * 0.2, y2 - ry * 0.35, cx, y2);
+      g.closePath();
+    }
+    if (s.f) g.fill(); else g.stroke();
   }
   g.restore();
 }

@@ -12,7 +12,7 @@
 //   zones: [{ u }],                       Overtake / DRS activation points
 //   gantries: [{ u }],                    bridges over the track (sponsor banners)
 //   pitU, startU,                         null: put on the longest straight
-//   sponsor: { shape, bg, fg, text, icon },
+//   sponsor: { shape, bg, fg, text, icon, art: [{ k, c, w, f, p }] }   (art: what the player drew, gfx.js drawArt)
 //   rules,                                rules.js
 //   seed,
 // }
@@ -38,7 +38,8 @@ export const LANDMARK_R = 28; // footprint of a landmark ('lm:<id>')
 // landmarks that go in the water when the city has some (bridges, boats)
 export const WATER_LM = new Set(['bridgeSusp', 'goldenGate', 'towerBridge', 'archBridge', 'yachts', 'junk']);
 
-export const SHAPES = ['circle', 'shield', 'star', 'square', 'diamond', 'hexagon'];
+export const SHAPES = ['circle', 'shield', 'star', 'square', 'diamond', 'hexagon', 'none'];
+const ART_KINDS = ['pen', 'line', 'rect', 'ellipse', 'tri', 'star', 'heart']; // (as gfx.js draws them)
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const r1 = (v) => Math.round(v * 10) / 10;
@@ -264,6 +265,12 @@ export function sanitizeCircuit(c) {
       shape: SHAPES.includes(sp.shape) ? sp.shape : 'circle',
       bg: color(sp.bg, '#ff3b3b'), fg: color(sp.fg, '#ffffff'),
       text: cleanPlayerName(str(sp.text, 16)).slice(0, 10), icon: str(sp.icon, 8),
+      art: (Array.isArray(sp.art) ? sp.art : []).filter((a) => a && ART_KINDS.includes(a.k) && Array.isArray(a.p)).slice(0, 60).map((a) => {
+        const n = a.k === 'pen' ? Math.min(400, a.p.length - (a.p.length % 2)) : 4;
+        const p = a.p.slice(0, n).map((v) => r3(fin(v, -1.3, 1.3)));
+        while (p.length < (a.k === 'pen' ? 2 : 4)) p.push(0);
+        return { k: a.k, c: color(a.c, '#1b1b2f'), w: Math.round(fin(a.w, 0, 2, 1)), f: !!a.f, p };
+      }),
     },
     rules: sanitizeRules(c.rules),
     seed: Math.floor(fin(c.seed, 0, 4294967295, 1)),

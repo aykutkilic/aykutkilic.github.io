@@ -1,3 +1,4 @@
+import { BANK_TILT } from './track.js';
 // A modern open-wheel racing car, built from code: a lofted monocoque and
 // nose, sidepods, engine cover with an airbox and fin, floor, multi-element
 // front wing, rear wing with a DRS flap and beam wing, halo, mirrors,
@@ -358,7 +359,7 @@ export function updateCar(m, car, dt, interp = null) {
   const s = interp || car;
   m.group.position.set(s.x, s.h || 0, s.y);
   m.group.rotation.y = -s.yaw;
-  m.body.rotation.x = -(car.roll || 0) * 0.35;
+  m.body.rotation.x = (car.roll || 0) * BANK_TILT; // leaning into the corner, as the road does
   m.body.rotation.z = (car.pitch || 0) * 0.2;
   m.body.position.y = car.respawn > 0 ? Math.sin(car.respawn * 10) * 0.2 : 0;
   const v = car.v || 0;

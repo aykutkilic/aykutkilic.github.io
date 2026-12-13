@@ -1,7 +1,23 @@
 {
   "app": "Circuit Maker",
-  "upTo": "973a8f2e02c0c2d0564c9f48918338f1c2428107",
+  "upTo": "4da04ac2b2101b7ebc4cc25277928259b856539d",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "at": "2026-12-13T16:18:06.031Z",
+      "commit": "4da04ac2b2101b7ebc4cc25277928259b856539d",
+      "features": [
+        "You can now draw your own logo on a drawing pad using a pen, lines and shapes such as boxes, circles, triangles, stars and hearts.",
+        "A new straight mode (📏) turns your hand-drawn loop into straight sections joined by bends, with a preview as you draw."
+      ],
+      "changes": [
+        "Banked corners now rise on the outside with a grassy slope back down, and cars tilt to match as they drive through."
+      ],
+      "improvements": [],
+      "fixes": [
+        "Fixed banked corners leaning the wrong way, which left the outer edge of the road sunk under the ground and looking jagged from above."
+      ]
+    },
     {
       "date": "2026-12-13",
       "at": "2026-12-13T15:28:04.000Z",

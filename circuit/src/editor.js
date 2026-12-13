@@ -5,7 +5,7 @@
 // what changed; every finished change goes on the undo list and is reported
 // through onChange (autosave, the room's guests).
 import { THREE, basic, mat } from './gfx.js';
-import { strokeToControls, piecesToControls, fitToPlot, nearest, HALF } from './track.js';
+import { strokeToControls, straightCorners, piecesToControls, fitToPlot, nearest, HALF } from './track.js';
 import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS } from './circuit.js';
 import { propModel } from './props.js';
 import { TEMPLATES } from './templates.js';
@@ -30,6 +30,7 @@ export class Editor {
     this.el = el;
     this.circuit = null;
     this.tool = 'draw';
+    this.straight = localStorage.getItem('cm-straight') === '1'; // draw road: straight sections
     this.history = []; this.future = [];
     this.pieces = [];
     this.cam = { x: 0, z: 0, dist: 900, yaw: 0, pitch: 1.2 };
@@ -378,10 +379,18 @@ export class Editor {
       const stroke = [[p.x, p.y]];
       this.showStroke(stroke);
       return {
-        move: (ev) => { const q = this.plotAt(ev); if (q) { const l = stroke[stroke.length - 1]; if (Math.hypot(q.x - l[0], q.y - l[1]) > 2) { stroke.push([q.x, q.y]); this.showStroke(stroke); } } },
+        move: (ev) => {
+          const q = this.plotAt(ev); if (!q) return;
+          const l = stroke[stroke.length - 1];
+          if (Math.hypot(q.x - l[0], q.y - l[1]) <= 2) return;
+          stroke.push([q.x, q.y]);
+          // straight mode shows the straight sections it will make, as they form
+          const c = this.straight && stroke.length > 8 && straightCorners(stroke);
+          this.showStroke(c ? [...c, stroke[stroke.length - 1]] : stroke);
+        },
         end: () => {
           this.showStroke([]);
-          const ctrl = strokeToControls(stroke);
+          const ctrl = strokeToControls(stroke, this.straight);
           if (ctrl) { this.pieces = []; this.setTrack(ctrl); this.clearRoadProps(); }
           else hint('hint_draw');
         },

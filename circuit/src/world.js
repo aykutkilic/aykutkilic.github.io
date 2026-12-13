@@ -6,7 +6,7 @@
 import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines } from './gfx.js';
 import { Sky } from '../vendor/addons/Sky.js';
 import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, cloud, puff, streak } from './textures.js';
-import { build, pointAt, wrap, gridSlot, pitRange, ahead, nearest, PLOT, HALF, STEP } from './track.js';
+import { build, pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, PLOT, HALF, STEP, SLOPE } from './track.js';
 import { decodeGround, GRID, GROUND, groundAt } from './circuit.js';
 import { CITY, BIOMES } from './cities.js';
 import { propModel } from './props.js';
@@ -221,7 +221,7 @@ export class World {
     this.groundTex.colorSpace = THREE.SRGBColorSpace;
     this.groundTex.anisotropy = 8;
     this.waterMask = new THREE.CanvasTexture(this.wcan);
-    const gm = new THREE.MeshStandardMaterial({ map: this.groundTex, roughness: 0.95, metalness: 0 });
+    const gm = this.groundMat = new THREE.MeshStandardMaterial({ map: this.groundTex, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
     const U = this.groundU;
     gm.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, { time: U.time, detailMap: { value: groundDetail() }, waterMask: { value: this.waterMask }, waterNormal: { value: waterNormal() } });
@@ -291,6 +291,7 @@ export class World {
     const A = asphalt();
     this.roadMat = new THREE.MeshStandardMaterial({ map: A.map, normalMap: A.normalMap, roughnessMap: A.roughnessMap, roughness: 1, metalness: 0, normalScale: new THREE.Vector2(0.7, 0.7), side: THREE.DoubleSide });
     L.add(ribbon(T, -half, half, ROAD_Y, this.roadMat, 1 / T.width));
+    this.buildSlopes(L, T);
     // kerbs on corners (inside always, outside on the sharp ones) and the child's own
     const kerbTex = canvasTex(64, 64, (g) => { g.fillStyle = '#c8202a'; g.fillRect(0, 0, 64, 32); g.fillStyle = '#ececec'; g.fillRect(0, 32, 64, 32); g.fillStyle = 'rgba(0,0,0,0.12)'; for (let k = 0; k < 140; k++) g.fillRect(Math.random() * 64, Math.random() * 64, 1, 1); }, [1, 1]);
     kerbTex.wrapS = kerbTex.wrapT = THREE.RepeatWrapping;
@@ -483,6 +484,42 @@ export class World {
     posts.forEach((p, k) => pi.setMatrixAt(k, m4.makeTranslation(p[0], p[1], p[2])));
     pi.userData.own = true;
     L.add(pi);
+  }
+
+  // where a corner lifts the road's outside edge, grass slopes from it back down
+  // into the ground (the ground's own material, so it reads as one surface)
+  buildSlopes(L, T) {
+    if (!this.groundMat) return;
+    const half = T.width / 2, pr = T.pit ? pitRange(T) : null;
+    const inPit = (i, side) => pr && side === T.pit.side && (pr.entry <= pr.exit ? i >= pr.entry - 8 && i <= pr.exit + 8 : i >= pr.entry - 8 || i <= pr.exit + 8);
+    const pos = [], uv = [], ind = [];
+    for (const side of [-1, 1]) {
+      let prev = false;
+      for (let k = 0; k <= T.n; k++) {
+        const i = k % T.n, top = bankLift(T, i, side * half);
+        const ok = top > 0.015 && T.h[i] < 0.4 && !inPit(i, side);
+        if (!ok) { prev = false; continue; }
+        // from just under the road's edge to just under the ground
+        for (const [lat, y] of [[half, ROAD_Y - 0.02 + top], [half + SLOPE, -0.06]]) {
+          const x = T.x[i] + T.nx[i] * side * lat, z = T.y[i] + T.ny[i] * side * lat;
+          pos.push(x, T.h[i] + y, z);
+          uv.push((x + HALF) / PLOT, (HALF - z) / PLOT);
+        }
+        const v = pos.length / 3 - 2;
+        if (prev) ind.push(v - 2, v - 1, v, v - 1, v + 1, v);
+        prev = true;
+      }
+    }
+    if (!ind.length) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(ind);
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, this.groundMat);
+    m.receiveShadow = true;
+    m.userData.flat = true; m.userData.own = true;
+    L.add(m);
   }
 
   buildPits(L, T) {
@@ -728,9 +765,8 @@ function ribbon(T, a, b, y, material, vScale, only = null, wall = false) {
     const i = idx[k];
     const cont = prev >= 0 && (wrap(T, prev + 1) === i);
     if (k && !cont) prev = -1;
-    const bank = T.bank[i];
     for (const [lat, u] of [[a, 0], [b, 1]]) {
-      const yy = T.h[i] + y + lat * bank * 0.5;
+      const yy = T.h[i] + y + bankLift(T, i, lat);
       pos.push(T.x[i] + T.nx[i] * lat, wall ? yy : yy, T.y[i] + T.ny[i] * lat);
       uv.push(u, v * vScale);
     }

@@ -18,6 +18,7 @@ import { cleanPlayerName, cleanRoomName } from './names.js';
 import { startLights, COLORS } from './sim.js';
 import { unlock, sfx, setMuted, isMuted, silence } from './audio.js';
 import { initAppInfo } from './appinfo.js';
+import { LogoPad } from './logo.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -302,6 +303,13 @@ $('#ed-friends').addEventListener('click', () => (room ? showLobby() : hostRoom(
 $('#ed-room').addEventListener('click', showLobby);
 $('#ed-pitreq').addEventListener('click', () => editor.change([], (c) => { c.rules.pitRequired = !c.rules.pitRequired; }));
 $('#ed-autokerb').addEventListener('click', () => editor.change(['track'], (c) => { c.autoKerbs = !c.autoKerbs; }));
+// straight mode for drawing the road (it picks the pencil too)
+$('#ed-straight').addEventListener('click', () => {
+  editor.straight = !editor.straight;
+  localStorage.setItem('cm-straight', editor.straight ? '1' : '0');
+  $('#ed-straight').classList.toggle('on', editor.straight);
+  if (editor.straight) { setTool('draw'); toast(t('straightInfo')); }
+});
 // Edit mode on: building. Off: the circuit turns slowly to be looked at, a big button brings the tools back.
 function setViewing(on) {
   $('#editor').classList.toggle('viewing', on);
@@ -354,7 +362,12 @@ function fillEditorUi(light = false) {
   $('#ed-rules').innerHTML = `${t('preset_' + c.rules.preset)}<small>${t('laps')}: ${c.rules.laps} · 🏎️ ${c.rules.ai}</small>`;
   $('#ed-pitreq').classList.toggle('on', c.rules.pitRequired);
   $('#ed-autokerb').classList.toggle('on', c.autoKerbs);
-  $('#ed-tyres').innerHTML = ['soft', 'medium', 'hard', 'wet'].map((k) => `<button class="tyre-btn ${c.rules.compounds.includes(k) ? '' : 'off'}" style="--tc:${COMPOUNDS[k].color}" data-tyre="${k}" title="${t('tyre_' + k)}">${t('tyre_' + k)[0]}</button>`).join('');
+  $('#ed-straight').classList.toggle('on', editor.straight);
+  const tyres = ['soft', 'medium', 'hard', 'inter', 'wet'];
+  // the first letter on each tyre, or two where two tyres would share one
+  const first = tyres.map((k) => [...t('tyre_' + k)][0]);
+  const letter = (k, i) => (first.filter((f) => f === first[i]).length > 1 ? [...t('tyre_' + k)].slice(0, 2).join('') : first[i]);
+  $('#ed-tyres').innerHTML = tyres.map((k, i) => `<button class="tyre-btn ${c.rules.compounds.includes(k) ? '' : 'off'}" style="--tc:${COMPOUNDS[k].color}" data-tyre="${k}" title="${t('tyre_' + k)}">${letter(k, i)}</button>`).join('');
   $$('[data-tyre]').forEach((b) => b.addEventListener('click', () => editor.change([], (cc) => {
     const k = b.dataset.tyre, has = cc.rules.compounds.includes(k);
     if (has && cc.rules.compounds.length > 1) cc.rules.compounds = cc.rules.compounds.filter((x) => x !== k);
@@ -398,20 +411,51 @@ function showExamples() {
 
 const ICONS = ['⭐', '🏁', '🚀', '⚡', '🔥', '🦁', '🐯', '🦅', '🐉', '🦄', '🐬', '🍕', '🍦', '🍩', '🌈', '☀️', '🌙', '❤️', '💎', '👑', '⚽', '🎈', '🦖', '🐱'];
 const SW = ['#ff3b3b', '#ff8a00', '#ffd23b', '#22c55e', '#00d1d1', '#2f7bff', '#a855f7', '#ff5fb7', '#ffffff', '#1b1b2f'];
+const LP_TOOLS = [['select', '✋'], ['pen', '✏️'], ['line', '╱'], ['rect', '⬛'], ['ellipse', '⚫'], ['tri', '🔺'], ['star', '⭐'], ['heart', '❤️']];
+const PEN = [...SW, '#8b5a2b', '#9ca3af'];
 function showSponsor() {
   const c = current.circuit;
-  const sp = { ...c.sponsor };
+  const sp = { ...c.sponsor, art: (c.sponsor.art || []).map((a) => ({ ...a, p: a.p.slice() })) };
   modal(`<h2>🎨 <span data-t="designLogo"></span></h2>
-    <canvas class="logo-preview" width="280" height="280"></canvas>
-    <h3 data-t="shape"></h3><div class="seg" id="sp-shape">${SHAPES.map((s) => `<button data-s="${s}">${{ circle: '⚪', shield: '🛡️', star: '⭐', square: '⬜', diamond: '🔷', hexagon: '⬡' }[s]}</button>`).join('')}</div>
+    <canvas class="logo-pad"></canvas>
+    <div class="lp-tools">${LP_TOOLS.map(([k, i]) => `<button data-lp="${k}" data-tt="lp_${k}">${i}</button>`).join('')}</div>
+    <div class="lp-opts">
+      <button id="lp-fill" data-tt="lp_fill"></button>
+      ${[0, 1, 2].map((w) => `<button class="lw" data-lw="${w}" data-tt="lp_width"><i style="width:${6 + w * 6}px;height:${6 + w * 6}px"></i></button>`).join('')}
+      <button id="lp-undo" data-tt="lp_undo">↩️</button><button id="lp-del" data-tt="lp_delete">🗑️</button><button id="lp-clear" data-tt="lp_clear">🧽</button>
+    </div>
+    <div class="swatches lp-col" id="lp-col">${PEN.map((x) => `<button style="background:${x}" data-c="${x}"></button>`).join('')}</div>
+    <h3 data-t="shape"></h3><div class="seg" id="sp-shape">${SHAPES.map((s) => `<button data-s="${s}">${{ circle: '⚪', shield: '🛡️', star: '⭐', square: '⬜', diamond: '🔷', hexagon: '⬡', none: '∅' }[s]}</button>`).join('')}</div>
     <h3 data-t="colours"></h3><div class="swatches" id="sp-bg">${SW.map((x) => `<button style="background:${x}" data-c="${x}"></button>`).join('')}</div>
     <div class="swatches" id="sp-fg" style="margin-top:6px">${SW.map((x) => `<button style="background:${x}" data-c="${x}">A</button>`).join('')}</div>
     <h3 data-t="text"></h3><input class="text-in" id="sp-text" maxlength="10" value="${esc(sp.text)}">
     <h3 data-t="picture"></h3><div class="emoji-grid" id="sp-icon"><button data-i="">∅</button>${ICONS.map((i) => `<button data-i="${i}">${i}</button>`).join('')}</div>
     <div class="row"><button class="big go" id="sp-ok" data-t="done"></button><button class="big" data-close data-t="cancel"></button></div>`, (b, close) => {
+    const pad = new LogoPad($('.logo-pad', b), sp);
+    // the pad's tools show what is drawn next, or what the selected shape is
+    const tools = () => {
+      const s = pad.selected;
+      $$('[data-lp]', b).forEach((x) => x.classList.toggle('on', x.dataset.lp === pad.tool));
+      const fill = s ? s.f : pad.fill, w = s ? s.w : pad.width, col = s ? s.c : pad.color;
+      $('#lp-fill', b).textContent = fill ? '◼' : '◻';
+      $('#lp-fill', b).style.color = col;
+      $$('[data-lw]', b).forEach((x) => x.classList.toggle('on', +x.dataset.lw === w));
+      $$('#lp-col button', b).forEach((x) => x.classList.toggle('on', x.dataset.c === col));
+      $('#lp-del', b).disabled = !s;
+      $('#lp-undo', b).disabled = !pad.undoStack.length;
+    };
+    pad.onSelect = tools;
+    pad.onChange = tools;
+    $$('[data-lp]', b).forEach((x) => x.addEventListener('click', () => { pad.setTool(x.dataset.lp); if (x.dataset.lp !== 'select') { pad.sel = -1; pad.draw(); } tools(); }));
+    $('#lp-fill', b).addEventListener('click', () => { pad.setFill(!(pad.selected ? pad.selected.f : pad.fill)); tools(); });
+    $$('[data-lw]', b).forEach((x) => x.addEventListener('click', () => { pad.setWidth(+x.dataset.lw); tools(); }));
+    $$('#lp-col button', b).forEach((x) => x.addEventListener('click', () => { pad.setColor(x.dataset.c); tools(); }));
+    $('#lp-undo', b).addEventListener('click', () => { pad.undo(); tools(); });
+    $('#lp-del', b).addEventListener('click', () => { pad.remove(); tools(); });
+    $('#lp-clear', b).addEventListener('click', () => { pad.clear(); tools(); });
+    tools();
     const draw = () => {
-      const g = $('.logo-preview', b).getContext('2d');
-      g.clearRect(0, 0, 280, 280); drawLogo(g, sp, 140, 140, 110);
+      pad.draw();
       $$('#sp-shape button', b).forEach((x) => x.classList.toggle('on', x.dataset.s === sp.shape));
       $$('#sp-bg button', b).forEach((x) => x.classList.toggle('on', x.dataset.c === sp.bg));
       $$('#sp-fg button', b).forEach((x) => x.classList.toggle('on', x.dataset.c === sp.fg));

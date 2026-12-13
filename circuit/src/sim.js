@@ -10,7 +10,7 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { build, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js';
+import { bankLift, build, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js';
 import { COMPOUNDS, AI_LEVELS } from './rules.js';
 import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js';
 
@@ -348,7 +348,7 @@ function moveCar(race, car, inp, dt) {
   car.lastDist = q.dist;
   car.i = q.i; car.lat = q.lat;
   const onRoad = Math.abs(q.lat) < T.width / 2 + 3;
-  car.h += ((onRoad || onBridge ? T.h[q.i] : 0) - car.h) * Math.min(1, dt * 12);
+  car.h += ((onRoad || onBridge ? T.h[q.i] + bankLift(T, q.i, q.lat) : 0) - car.h) * Math.min(1, dt * 12);
   car.roll = onRoad ? T.bank[q.i] : 0;
 
   // tyres wear

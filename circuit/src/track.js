@@ -118,9 +118,13 @@ function segIntersect(a, b, c, d) {
 // A finger stroke (any number of points, open) → a closed loop of control
 // points. The gap between the end and the start is simply closed; strokes
 // that are far too small get blown up to a playable size.
-export function strokeToControls(stroke) {
+export function strokeToControls(stroke, straight = false) {
   let pts = stroke.filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => [p[0], p[1]]);
   if (pts.length < 3) return null;
+  if (straight) {
+    const corners = straightCorners(pts);
+    return corners ? fitToPlot(chamfer(corners), 260) : null;
+  }
   // a kid often draws back over the start: cut the stroke where it first comes back near it
   const L0 = polyLength(pts, false);
   if (L0 < 40) return null;
@@ -147,6 +151,60 @@ export function strokeToControls(stroke) {
   ctrl = dense;
   if (ctrl.length < 3) return null;
   return fitToPlot(ctrl, 260);
+}
+
+// Straight mode: a hand-drawn loop as straight sections between its corners
+// (the wobbles of a hand go). The corners, for the preview while drawing too.
+export function straightCorners(stroke) {
+  let pts = stroke.map((p) => [p[0], p[1]]);
+  const L0 = polyLength(pts, false);
+  if (pts.length < 3 || L0 < 40) return null;
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (acc > L0 * 0.6 && Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]) < 12) { pts = pts.slice(0, i); break; }
+  }
+  pts = resample(pts, 3, false);
+  let c = simplify(pts, clamp(L0 * 0.012, 8, 22));
+  if (c.length > 2 && Math.hypot(c[0][0] - c[c.length - 1][0], c[0][1] - c[c.length - 1][1]) < 25) c.pop();
+  // corners closer than a car length or two are one corner
+  for (let changed = true; changed && c.length > 3;) {
+    changed = false;
+    for (let i = 0; i < c.length; i++) {
+      const a = c[i], b = c[(i + 1) % c.length];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 22) { c.splice(i, 2, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]); if (i + 1 >= c.length + 1) c.shift(); changed = true; break; }
+    }
+  }
+  // and a corner that hardly turns is no corner
+  c = c.filter((p, i) => {
+    const a = c[(i - 1 + c.length) % c.length], b = c[(i + 1) % c.length];
+    const t1 = Math.atan2(p[1] - a[1], p[0] - a[0]), t2 = Math.atan2(b[1] - p[1], b[0] - p[0]);
+    return Math.abs(Math.atan2(Math.sin(t2 - t1), Math.cos(t2 - t1))) > 0.18;
+  });
+  return c.length >= 3 ? c : null;
+}
+
+// each corner cut into a short bend, and points along the straights so the
+// spline through them stays straight
+function chamfer(c) {
+  const out = [];
+  for (let i = 0; i < c.length; i++) {
+    const a = c[(i - 1 + c.length) % c.length], p = c[i], b = c[(i + 1) % c.length];
+    const da = Math.hypot(p[0] - a[0], p[1] - a[1]), db = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const r = Math.min(30, da / 3, db / 3), g = Math.min(4, r / 4);
+    const at = (q, d, t) => [p[0] + (q[0] - p[0]) / d * t, p[1] + (q[1] - p[1]) / d * t];
+    // (a guide point just outside each end of the bend keeps the spline from bending the straights)
+    out.push(at(a, da, r + g), at(a, da, r), at(b, db, r), at(b, db, r + g));
+  }
+  const dense = [];
+  for (let i = 0; i < out.length; i++) {
+    const a = out[i], b = out[(i + 1) % out.length];
+    dense.push(a);
+    if (i % 4 !== 3) continue; // (from a bend's end to the next bend's start: a straight)
+    const k = Math.floor(Math.hypot(b[0] - a[0], b[1] - a[1]) / 30);
+    for (let j = 1; j <= k; j++) dense.push([lerp(a[0], b[0], j / (k + 1)), lerp(a[1], b[1], j / (k + 1))]);
+  }
+  return dense;
 }
 
 // scale a loop up (never down below what was drawn unless it leaves the plot) so it
@@ -378,6 +436,22 @@ export function build(track, opts = {}) {
 
 // index helpers
 export const wrap = (T, i) => ((i % T.n) + T.n) % T.n;
+
+// The road leans into corners: it pivots on the inside edge (which stays where
+// a flat road would be, so it never sinks into the ground) and the outside
+// edge rises. Beyond the outside edge a grassy slope runs back down to the
+// ground over SLOPE m. How much higher than a flat road the surface is at a
+// sample and a lateral offset (the cars ride on it; world.js draws it).
+export const BANK_TILT = 0.35;    // the road's slope across, per unit of bank
+export const SLOPE = 5;
+export function bankLift(T, i, lat) {
+  const b = T.bank[i], half = T.width / 2;
+  const out = -Math.sign(b);       // the outside of the corner
+  const l = Math.min(Math.abs(lat), half) * Math.sign(lat);
+  const up = Math.max(0, BANK_TILT * (Math.abs(b) * half - b * l));
+  const beyond = lat * out - half;
+  return beyond > 0 ? up * Math.max(0, 1 - beyond / SLOPE) : up;
+}
 export const uToIndex = (T, u) => wrap(T, Math.round(u * T.n));
 export const indexToU = (T, i) => wrap(T, i) / T.n;
 
