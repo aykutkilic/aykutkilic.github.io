@@ -10,9 +10,9 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, build, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js';
-import { COMPOUNDS, AI_LEVELS } from './rules.js';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js';
+import { bankLift, surfaceH, surfaceReach, isSpan, RAIL, build, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=0a8fd60.12131735';
+import { COMPOUNDS, AI_LEVELS } from './rules.js?v=0a8fd60.12131735';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=0a8fd60.12131735';
 
 export const DT = 1 / 60;
 export const TOP = 80;              // m/s on a fresh tyre, no help (~290 km/h)
@@ -278,7 +278,8 @@ export function scCap(race, car) {
   const L = T.length, fwd = (p) => ((p - car.prog) % L + L) % L;
   let d = fwd(sc.prog), v = sc.v;
   for (const o of race.cars) {
-    if (o === car || o.pit.state || o.finished || o.respawn > 0) continue;
+    // (not behind a car that is off the road or stopped: the queue goes past a wreck)
+    if (o === car || o.pit.state || o.finished || o.respawn > 0 || Math.abs(o.lat) > T.width / 2 + 2 || (o.v < 3 && o.stuck > 0.3)) continue;
     const g = fwd(o.prog);
     if (g > 0.5 && g < d) { d = g; v = Math.max(0, o.v); }
   }
@@ -365,11 +366,16 @@ function moveCar(race, car, inp, dt) {
   top = Math.min(top, scCap(race, car));
 
   // speed
-  const thr = clamp(inp.thr, 0, 1), brk = clamp(inp.brk, 0, 1);
+  const thr = clamp(inp.thr, 0, 1), brk = clamp(inp.brk, 0, 1), vAbs0 = Math.abs(car.v);
   let a = thr * ACCEL * (1 - car.v / top) * (car.v < 12 ? 1.4 : 1) + (boostOn ? 7 : 0) + (car.ot.active ? 4 : 0);
   if (car.v > top) a = -(car.v - top) * (surf === 'road' || surf === 'kerb' ? 0.6 : 2.2);
   a -= brk * BRAKE * Math.min(1, grip + 0.2);
   a -= 0.6 + car.v * 0.012;
+  // the tyres can't push harder than their grip on this ground allows (the wings add to it at speed)
+  const traction = grip * (GRAV * Math.cos(car.pitch || 0) + downforce(vAbs0)) * 1.1;
+  if (a > traction) a = traction;
+  a -= GRAV * Math.sin(car.pitch || 0); // (climbing slows, going down speeds up)
+  if (car.air) a = -(0.6 + car.v * 0.012) - GRAV * Math.sin(car.pitch || 0) * 0.3;
   if (car.spin > 0) a = -car.v * 1.6;
   car.v = clamp(car.v + a * dt, -8, 120);
   // (under the safety car the cars brake down to their pace, rather than coast into the one ahead)
@@ -389,10 +395,14 @@ function moveCar(race, car, inp, dt) {
     car.spin -= dt;
     yawRate = 9 * (car.spinDir || 1);
   }
+  if (car.air) yawRate *= 0.15; // (in the air the wheels can't turn the car)
   car.yaw += yawRate * dt;
   car.vl += (-car.slip * vAbs * 0.12 - car.vl) * dt * 4;
+  // across a steep slope (an earth bank) gravity pulls the car down it
+  if (!car.air && Math.abs(car.roll || 0) > 0.08) car.vl += GRAV * Math.sin(car.roll) * 0.5 * dt;
 
   // move
+  const px = car.x, py = car.y;
   const cx = Math.cos(car.yaw), cy = Math.sin(car.yaw);
   car.x += (cx * car.v - cy * car.vl) * dt;
   car.y += (cy * car.v + cx * car.vl) * dt;
@@ -407,10 +417,10 @@ function moveCar(race, car, inp, dt) {
     const g = nearest(T, car.x, car.y);
     if (Math.abs(g.lat) < T.width / 2 + 2 && Math.abs(T.h[g.i] - car.h) < 2) q = g;
   }
-  const onBridge = T.h[q.i] > 1.5;
-  if (onBridge && Math.abs(q.lat) > T.width / 2 + 0.6) {
-    // guard rails on a bridge
-    const s = Math.sign(q.lat), over = Math.abs(q.lat) - (T.width / 2 + 0.6);
+  // up on a bridge's span (by the car's own height: a car on the grass below is not): its rails
+  const onBridge = isSpan(T, q.i) && car.h > T.h[q.i] - 1.5;
+  if (onBridge && Math.abs(q.lat) > T.width / 2 + RAIL) {
+    const s = Math.sign(q.lat), over = Math.abs(q.lat) - (T.width / 2 + RAIL);
     car.x -= T.nx[q.i] * s * over; car.y -= T.ny[q.i] * s * over;
     car.v *= 0.97;
     car.yaw += angDiff(Math.atan2(T.ty[q.i], T.tx[q.i]) + (Math.cos(car.yaw - Math.atan2(T.ty[q.i], T.tx[q.i])) < 0 ? Math.PI : 0), car.yaw) * 0.1;
@@ -421,8 +431,14 @@ function moveCar(race, car, inp, dt) {
   car.lastDist = q.dist;
   car.i = q.i; car.lat = q.lat;
   const onRoad = Math.abs(q.lat) < T.width / 2 + 3;
-  car.h += ((onRoad || onBridge ? T.h[q.i] + bankLift(T, q.i, q.lat) : 0) - car.h) * Math.min(1, dt * 12);
-  car.roll = onRoad ? T.bank[q.i] : 0;
+  // the ground under the car: a step too tall to drive up is a wall
+  const ground = groundUnder(race, car.x, car.y, q.i, car.h);
+  if (!car.air && ground > car.h + 0.7) {
+    car.x = px; car.y = py;
+    if (Math.abs(car.v) > 4 && race.t - car.lastHit > 0.5) { car.lastHit = race.t; race.events.push({ type: 'bonk', car: car.id, power: Math.abs(car.v) }); }
+    car.v *= -0.25; car.vl = 0;
+  } else verticalMotion(race, car, ground, dt);
+  attitude(race, car);
 
   // tyres wear
   if (rules.tyreWear > 0 && race.phase === 'race') car.tyre.wear = Math.min(1, car.tyre.wear + dt * rules.tyreWear * comp.wear * (0.0032 + 0.0042 * Math.abs(car.steer) * vAbs / TOP));
@@ -437,6 +453,62 @@ function moveCar(race, car, inp, dt) {
   if (fwd < -0.4 && car.v > 5) car.wrong += dt; else car.wrong = Math.max(0, car.wrong - dt * 2);
 
   collideWorld(race, car);
+}
+
+// ---- up and down: the ground, gravity, downforce, flying and landing ---------------------------------
+
+// the height of what is under a point: the road and its earth banks, a bridge
+// (or, for a car beneath it, the ground under it), else the plain ground
+export function groundUnder(race, x, y, hint, carH) {
+  const { T } = race;
+  let q = nearest(T, x, y, hint, 12);
+  if (Math.abs(q.lat) > surfaceReach(T, q.i)) {
+    // (off this piece of road: maybe beside another one)
+    const g = nearest(T, x, y);
+    if (Math.abs(g.lat) > surfaceReach(T, g.i)) return 0;
+    q = g;
+  }
+  if (isSpan(T, q.i) && carH < T.h[q.i] - 1.5) return 0;
+  return surfaceH(T, q.i, q.lat);
+}
+
+// downforce: the wings press the car down harder the faster it goes (~2.2 g more at top speed)
+const downforce = (v) => GRAV * 2.2 * (v / TOP) ** 2;
+
+function verticalMotion(race, car, ground, dt) {
+  const down = GRAV + downforce(Math.abs(car.v));
+  const vh = car.vh || 0;
+  // where gravity and the wings alone would take the car this step
+  const free = car.h + (vh - down * dt) * dt;
+  if (ground >= free) {
+    // the ground holds it up (and pushes it up a slope)
+    const impact = car.air ? -vh : 0;
+    // (a step up – a kerb, the seam between two pieces of ground – lifts the car but doesn't throw it:
+    // the most a slope can push it up is about a third of its speed)
+    car.vh = clamp((ground - car.h) / dt, -40, Math.abs(car.v) * 0.35 + 0.5); car.h = ground;
+    if (car.air) {
+      car.air = false;
+      // landing: the harder, the more speed it costs
+      if (impact > 3) { car.v *= 1 - Math.min(0.25, impact * 0.015); race.events.push({ type: 'land', car: car.id, power: impact }); }
+    }
+  } else {
+    // the ground falls away faster than the car: it follows its own path down, and is
+    // in the air (no grip) once clear of the ground by more than the tyres and springs take up
+    car.h = free; car.vh = vh - down * dt;
+    car.air = free - ground > 0.05;
+  }
+}
+
+// pitch and roll from the ground under the four wheels (in the air: as it left)
+const WHEELBASE = 3.4, AXLE = 1.6;
+export function attitude(race, car) {
+  if (car.air) { car.pitch = (car.pitch || 0) * 0.995; car.roll = (car.roll || 0) * 0.99; return; }
+  const cx = Math.cos(car.yaw), cy = Math.sin(car.yaw), hint = car.i;
+  const at = (f, s) => groundUnder(race, car.x + cx * f - cy * s, car.y + cy * f + cx * s, hint, car.h);
+  const hf = at(WHEELBASE / 2, 0), hb = at(-WHEELBASE / 2, 0), hl = at(0, AXLE / 2), hr = at(0, -AXLE / 2);
+  // (pitch: nose up is positive; roll: positive lowers the side at +lateral)
+  car.pitch = Math.atan2(hf - hb, WHEELBASE);
+  car.roll = Math.atan2(hr - hl, AXLE);
 }
 
 function spinOut(race, car) {
@@ -513,7 +585,7 @@ function placeOnTrack(race, car) {
   const q = nearest(T, car.x, car.y, car.i, 60);
   const f = wrap(T, q.i + 3);
   const p = pointAt(T, f, 0);
-  car.x = p.x; car.y = p.y; car.h = p.h; car.yaw = Math.atan2(p.ty, p.tx);
+  car.x = p.x; car.y = p.y; car.h = p.h; car.yaw = Math.atan2(p.ty, p.tx); car.air = false; car.vh = 0;
   car.v = 14; car.vl = 0; car.slip = 0; car.spin = 0; car.steer = 0;
   car.lastDist = T.s[f]; car.i = f;
   race.events.push({ type: 'respawn', car: car.id });

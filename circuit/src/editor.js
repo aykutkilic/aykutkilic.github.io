@@ -4,12 +4,12 @@
 // The editor changes the circuit object and asks the world to rebuild only
 // what changed; every finished change goes on the undo list and is reported
 // through onChange (autosave, the room's guests).
-import { THREE, basic, mat } from './gfx.js';
-import { strokeToControls, straightCorners, piecesToControls, fitToPlot, nearest, HALF } from './track.js';
-import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS } from './circuit.js';
-import { propModel } from './props.js';
-import { TEMPLATES } from './templates.js';
-import { CITY, BIOMES } from './cities.js';
+import { THREE, basic, mat } from './gfx.js?v=0a8fd60.12131735';
+import { strokeToControls, straightCorners, piecesToControls, fitToPlot, nearest, HALF } from './track.js?v=0a8fd60.12131735';
+import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS } from './circuit.js?v=0a8fd60.12131735';
+import { propModel } from './props.js?v=0a8fd60.12131735';
+import { TEMPLATES } from './templates.js?v=0a8fd60.12131735';
+import { CITY, BIOMES } from './cities.js?v=0a8fd60.12131735';
 
 const ROAD_TOOLS = new Set(['pitbox', 'kerb', 'bridge', 'start', 'hill', 'zone']);
 const FACE_ROAD = new Set(['grandstand', 'marshal', 'tyres', 'waterfront', 'hotel']);

@@ -1,7 +1,26 @@
 {
   "app": "Circuit Maker",
-  "upTo": "340445220a7faf9d0b6a1e40ccfcbe60a99038ed",
+  "upTo": "a8f37aa50bd1dd42604a2d356cc606ce05d56124",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "at": "2026-12-13T17:35:07.696Z",
+      "commit": "a8f37aa50bd1dd42604a2d356cc606ce05d56124",
+      "features": [],
+      "changes": [
+        "Raised roads now stand on rounded earth banks.",
+        "The physics of driving on slopes has been updated."
+      ],
+      "improvements": [
+        "Joining a race is sturdier and keeps retrying for about 30 seconds.",
+        "If the game can't start, the page now says why and offers a Reload button."
+      ],
+      "fixes": [
+        "Fixed pages that looked alive but never started after an update, leaving the join link and buttons unresponsive.",
+        "Fixed a host who returned to the game not reconnecting for joining players straight away.",
+        "Fixed editing handles and glows showing up as red blobs during races."
+      ]
+    },
     {
       "date": "2026-12-13",
       "at": "2026-12-13T16:37:19.628Z",

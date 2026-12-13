@@ -1,15 +1,15 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js';
-import { makeRace, step, startLights, standings, scSample, DT, NO_INPUT } from './sim.js';
-import { carModel, updateCar, setTyreColor } from './car.js';
-import { Particles } from './fx.js';
-import { COMPOUNDS } from './rules.js';
-import { t, applyDom } from './i18n.js';
-import { sfx, engineSound, othersSound, silence, unlock } from './audio.js';
-import { ahead, pointAt, bankLift, pitRange, STEP } from './track.js';
-import { safetyCarModel } from './safetycar.js';
+import { THREE } from './gfx.js?v=0a8fd60.12131735';
+import { makeRace, step, startLights, standings, scSample, attitude, DT, NO_INPUT } from './sim.js?v=0a8fd60.12131735';
+import { carModel, updateCar, setTyreColor } from './car.js?v=0a8fd60.12131735';
+import { Particles } from './fx.js?v=0a8fd60.12131735';
+import { COMPOUNDS } from './rules.js?v=0a8fd60.12131735';
+import { t, applyDom } from './i18n.js?v=0a8fd60.12131735';
+import { sfx, engineSound, othersSound, silence, unlock } from './audio.js?v=0a8fd60.12131735';
+import { ahead, pointAt, bankLift, pitRange, STEP } from './track.js?v=0a8fd60.12131735';
+import { safetyCarModel } from './safetycar.js?v=0a8fd60.12131735';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -304,6 +304,7 @@ export class Racer {
     for (const car of race.cars) {
       const m = this.models.get(car.id);
       if (!m) continue;
+      if (!car.local) attitude(race, car); // (a friend's car: its pitch and roll from the ground here)
       updateCar(m, car, dt);
       if (m.tyreC !== car.tyre.c) { m.tyreC = car.tyre.c; setTyreColor(m, COMPOUNDS[car.tyre.c]?.color || '#fff'); }
     }

@@ -16,10 +16,10 @@
 //   rules,                                rules.js
 //   seed,
 // }
-import { PLOT, HALF } from './track.js';
-import { CITY, BIOMES } from './cities.js';
-import { makeRules, sanitizeRules } from './rules.js';
-import { cleanRoomName, cleanPlayerName } from './names.js';
+import { PLOT, HALF } from './track.js?v=0a8fd60.12131735';
+import { CITY, BIOMES } from './cities.js?v=0a8fd60.12131735';
+import { makeRules, sanitizeRules } from './rules.js?v=0a8fd60.12131735';
+import { cleanRoomName, cleanPlayerName } from './names.js?v=0a8fd60.12131735';
 
 export const GRID = 60;               // ground cells per side
 export const CELL = PLOT / GRID;      // 15 m

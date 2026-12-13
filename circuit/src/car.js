@@ -1,4 +1,3 @@
-import { BANK_TILT } from './track.js';
 // A modern open-wheel racing car, built from code: a lofted monocoque and
 // nose, sidepods, engine cover with an airbox and fin, floor, multi-element
 // front wing, rear wing with a DRS flap and beam wing, halo, mirrors,
@@ -10,8 +9,8 @@ import { BANK_TILT } from './track.js';
 // once and shared by every car (merged by part, so a car is a handful of draw
 // calls); only its materials differ. carModel() returns the same pieces as
 // before ({ group, body, wheels, flap, glow, shadow, helm }) for updateCar().
-import { THREE, mat, canvasTex, drawLogo } from './gfx.js';
-import { carbon, rim } from './textures.js';
+import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=0a8fd60.12131735';
+import { carbon, rim } from './textures.js?v=0a8fd60.12131735';
 
 export const WHEEL_R = 0.36;
 
@@ -359,8 +358,9 @@ export function updateCar(m, car, dt, interp = null) {
   const s = interp || car;
   m.group.position.set(s.x, s.h || 0, s.y);
   m.group.rotation.y = -s.yaw;
-  m.body.rotation.x = (car.roll || 0) * BANK_TILT; // leaning into the corner, as the road does
-  m.body.rotation.z = (car.pitch || 0) * 0.2;
+  // sitting on the ground under its wheels (the sim works the angles out from the surface)
+  m.body.rotation.x = car.roll || 0;
+  m.body.rotation.z = car.pitch || 0;
   m.body.position.y = car.respawn > 0 ? Math.sin(car.respawn * 10) * 0.2 : 0;
   const v = car.v || 0;
   m.spinA += (v / WHEEL_R) * dt;

@@ -128,6 +128,28 @@
 <div id="toast" class="toast-global" hidden></div>
 <div id="emojis" class="emoji-layer"></div>
 
-<script type="module" src="src/main.js"></script>
+<script>
+// if the game doesn't start (an old browser, a file that didn't arrive), say so and offer a reload
+// instead of leaving a page that looks alive but does nothing
+(function () {
+  var errs = [];
+  addEventListener('error', function (e) { errs.push(e.message || (e.target && e.target.src) || 'error'); }, true);
+  addEventListener('unhandledrejection', function (e) { errs.push(String(e.reason && e.reason.message || e.reason)); });
+  setTimeout(function check() {
+    if (window.__cmStarted) return;
+    if (!errs.length && document.readyState !== 'complete') return setTimeout(check, 4000);
+    var tr = /^tr/i.test(navigator.language || ''), box = document.createElement('div');
+    box.className = 'boot-fail';
+    box.innerHTML = '<p>😕 ' + (tr ? 'Oyun başlamadı.' : 'The game didn\'t start.') + '</p><button class="big go">🔄 ' + (tr ? 'Yeniden yükle' : 'Reload') + '</button><small></small>';
+    box.querySelector('small').textContent = errs.slice(0, 2).join(' · ') + ' · ' + navigator.userAgent;
+    box.querySelector('button').onclick = function () {
+      var go = function () { location.reload(); };
+      if (window.caches) caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }).then(go, go); else go();
+    };
+    document.body.appendChild(box);
+  }, 9000);
+})();
+</script>
+<script type="module" src="src/main.js?v=0a8fd60.12131735"></script>
 </body>
 </html>

@@ -1,24 +1,24 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js';
-import { Globe } from './globe.js';
-import { World } from './world.js';
-import { Editor } from './editor.js';
-import { Racer } from './racer.js';
-import { Room, cleanCode, unpackCar } from './net.js';
-import { XR } from './xr.js';
-import { CITIES, CITY, flagOf } from './cities.js';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js';
-import { PIECES, build } from './track.js';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS } from './rules.js';
-import { PROP_ICONS } from './props.js';
-import { cleanPlayerName, cleanRoomName } from './names.js';
-import { startLights, COLORS } from './sim.js';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js';
-import { initAppInfo } from './appinfo.js';
-import { LogoPad } from './logo.js';
+import { THREE, drawLogo } from './gfx.js?v=0a8fd60.12131735';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=0a8fd60.12131735';
+import { Globe } from './globe.js?v=0a8fd60.12131735';
+import { World } from './world.js?v=0a8fd60.12131735';
+import { Editor } from './editor.js?v=0a8fd60.12131735';
+import { Racer } from './racer.js?v=0a8fd60.12131735';
+import { Room, cleanCode, unpackCar } from './net.js?v=0a8fd60.12131735';
+import { XR } from './xr.js?v=0a8fd60.12131735';
+import { CITIES, CITY, flagOf } from './cities.js?v=0a8fd60.12131735';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=0a8fd60.12131735';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=0a8fd60.12131735';
+import { PIECES, build } from './track.js?v=0a8fd60.12131735';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS } from './rules.js?v=0a8fd60.12131735';
+import { PROP_ICONS } from './props.js?v=0a8fd60.12131735';
+import { cleanPlayerName, cleanRoomName } from './names.js?v=0a8fd60.12131735';
+import { startLights, COLORS } from './sim.js?v=0a8fd60.12131735';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=0a8fd60.12131735';
+import { initAppInfo } from './appinfo.js?v=0a8fd60.12131735';
+import { LogoPad } from './logo.js?v=0a8fd60.12131735';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -623,10 +623,17 @@ async function hostRoom() {
 
 async function joinRoom(code) {
   if (!profile.name) return askProfile(() => joinRoom(code));
-  toast(t('connecting'), 8000);
-  const r = new Room();
+  // (a few tries: the host's phone may have paused the game while they sent the link, and needs a moment
+  // to come back to the matchmaker)
+  let r = null;
   try {
-    const c = await r.join(code, profile);
+    let c = null;
+    for (let tries = 0; ; tries++) {
+      toast(t('connecting') + (tries ? ` (${tries + 1})` : ''), 30000);
+      r = new Room();
+      try { c = await r.join(code, profile); break; }
+      catch (e) { if (e.type === 'full' || e.message === 'bad code' || tries >= 3) throw e; console.warn('join, again:', e.type || e.message); r.close(); await new Promise((ok) => setTimeout(ok, 2500)); }
+    }
     if (!c) throw new Error('no circuit');
     $('#toast').hidden = true;
     setupRoom(r);
@@ -634,7 +641,7 @@ async function joinRoom(code) {
     showLobby();
   } catch (e) {
     console.warn(e);
-    r.close();
+    r?.close();
     toast(e.type === 'full' ? t('roomFull') : t('joinFailed'));
   }
 }
@@ -791,6 +798,7 @@ async function fromAddress() {
 (async function boot() {
   await setLang(initialLang());
   show('home');
+  window.__cmStarted = true;
   await fromAddress();
   addEventListener('hashchange', fromAddress);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
@@ -822,6 +830,8 @@ const appInfo = initAppInfo({
 appInfo.bind($('#ver-tag'), { label: true });
 
 addEventListener('pointerdown', () => unlock(), { once: true });
+// back in the game (after sending an invite, say): a host whose phone dropped the matchmaker rejoins it at once
+document.addEventListener('visibilitychange', () => { if (!document.hidden && room?.isHost && room.peer?.disconnected) try { room.peer.reconnect(); } catch { /* closed */ } });
 addEventListener('beforeunload', () => { if (current && screen === 'editor') saveCurrent(true); });
 export { newCircuit };
 // for automated checks: ?debug exposes the parts

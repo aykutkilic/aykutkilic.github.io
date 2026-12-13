@@ -294,3 +294,7 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .fl-banner.yellow { background: linear-gradient(90deg, #f5b800, #ffd23b); color: #1b1b2f; box-shadow: 0 4px 0 #8a6400; }
 .fl-banner.green { background: linear-gradient(90deg, #12a150, #3bd16f); box-shadow: 0 4px 0 #0b5e2f; }
 .tw-head.sc { background: linear-gradient(90deg, #f5b800, #ffd23b); color: #1b1b2f; }
+
+/* the page's own "the game didn't start" box (index.html) */
+.boot-fail { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(20, 36, 77, 0.92); color: #fff; font-weight: 800; font-size: 24px; text-align: center; padding: 20px; }
+.boot-fail small { font-size: 11px; font-weight: 400; opacity: 0.6; max-width: 600px; word-break: break-word; }

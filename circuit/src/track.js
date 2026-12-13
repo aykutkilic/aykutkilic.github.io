@@ -16,7 +16,8 @@ export const HALF = PLOT / 2;
 export const STEP = 4;            // m between samples
 export const MIN_RADIUS = 16;     // m, the tightest hairpin
 export const BRIDGE_H = 8;        // m, how high a crossing goes over
-export const BRIDGE_RAMP = 70;    // m of ramp each side of a crossing
+export const BRIDGE_RAMP = 90;    // m of ramp each side of a crossing
+export const BRIDGE_SPAN = 8;     // samples each side of a crossing that are a real bridge (on pillars, clear beneath)
 export const DEFAULT_WIDTH = 14;  // m
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -376,8 +377,9 @@ export function build(track, opts = {}) {
   for (const c of crossings) {
     for (let o = -ramp; o <= ramp; o++) {
       const i = (c.over + o + n) % n;
-      const f = 1 - Math.abs(o) / ramp;
-      const lift = BRIDGE_H * (f >= 0.35 ? 1 : 0.5 - 0.5 * Math.cos((f / 0.35) * Math.PI));
+      const a = Math.abs(o);
+      // (flat over the span, then a half-cosine down: no kinks for a car to fly off)
+      const lift = a <= BRIDGE_SPAN ? BRIDGE_H : BRIDGE_H * (0.5 + 0.5 * Math.cos(((a - BRIDGE_SPAN) / (ramp - BRIDGE_SPAN)) * Math.PI));
       h[i] = Math.max(h[i], lift);
     }
   }
@@ -401,8 +403,10 @@ export function build(track, opts = {}) {
   }
 
   // banking leans into corners a little (cartoon, not physics)
-  const bank = new Float32Array(n);
-  for (let i = 0; i < n; i++) bank[i] = clamp(ks[i] * 4, -0.14, 0.14);
+  const bank0 = new Float32Array(n);
+  for (let i = 0; i < n; i++) bank0[i] = clamp(ks[i] * 4, -0.14, 0.14);
+  // (eased in and out over some 30 m, as a real track's banking is: no lip for a car to take off from)
+  const bank = smoothArr(bank0, 40);
 
   // ---- the start line: the middle of the longest window of near-straight road
   const straight = new Uint8Array(n);
@@ -425,7 +429,7 @@ export function build(track, opts = {}) {
   const pitHalf = Math.round(Math.min(Math.max(straightLen * 0.45, 90), 220) / STEP);
 
   const built = {
-    n, x, y, tx, ty, nx, ny, s, k: ks, h: hs, bank, length: L, width, crossings,
+    n, x, y, tx, ty, nx, ny, s, k: ks, h: hs, bank, length: L, width, crossings, embank: embankOf(n, crossings),
     start, pit: { centre: pitCentre, half: pitHalf, side: pitSide, offset: width / 2 + 9, speed: 22 },
     insideSide, straightLen,
   };
@@ -437,21 +441,52 @@ export function build(track, opts = {}) {
 // index helpers
 export const wrap = (T, i) => ((i % T.n) + T.n) % T.n;
 
+// ---- the ground the cars drive on ----------------------------------------------------------------
 // The road leans into corners: it pivots on the inside edge (which stays where
-// a flat road would be, so it never sinks into the ground) and the outside
-// edge rises. Beyond the outside edge a grassy slope runs back down to the
-// ground over SLOPE m. How much higher than a flat road the surface is at a
-// sample and a lateral offset (the cars ride on it; world.js draws it).
+// a flat road would be, so it never sinks into the ground) and the outside edge
+// rises. A raised road (a hill, a bridge's ramp) stands on an earth bank: a
+// flat shoulder, then a slope back down to the ground. Only the span right over
+// a crossing is a real bridge: rails along it, nothing beside it, clear beneath.
+// The cars ride this surface; world.js draws it.
 export const BANK_TILT = 0.35;    // the road's slope across, per unit of bank
-export const SLOPE = 5;
-export function bankLift(T, i, lat) {
-  const b = T.bank[i], half = T.width / 2;
-  const out = -Math.sign(b);       // the outside of the corner
-  const l = Math.min(Math.abs(lat), half) * Math.sign(lat);
-  const up = Math.max(0, BANK_TILT * (Math.abs(b) * half - b * l));
-  const beyond = lat * out - half;
-  return beyond > 0 ? up * Math.max(0, 1 - beyond / SLOPE) : up;
+export const SLOPE = 5;           // m: the shortest slope down from a raised edge
+export const SHOULDER = 2.5;      // m of flat beside the road before the bank falls away
+export const EMBANK = 0.5;        // the earth bank's steepness (rise over run)
+export const RAIL = 0.6;          // m from the road's edge to a bridge's rail
+
+function embankOf(n, crossings) {
+  const e = new Uint8Array(n).fill(1);
+  for (const c of crossings) for (let o = -BRIDGE_SPAN; o <= BRIDGE_SPAN; o++) e[(c.over + o + n) % n] = 0;
+  return e;
 }
+// the road's lean: how much higher than its centre's height a point across it is
+function tilt(T, i, lat) {
+  const b = T.bank[i], half = T.width / 2;
+  return Math.max(0, BANK_TILT * (Math.abs(b) * half - b * clamp(lat, -half, half)));
+}
+// is this sample a real bridge (no ground beside it at its height)?
+export const isSpan = (T, i) => !T.embank[i] && T.h[i] > 0.4;
+// the height of the surface at a sample, lat metres across (from the road's centre line)
+export function surfaceH(T, i, lat) {
+  const half = T.width / 2, a = Math.abs(lat);
+  if (a <= half) return T.h[i] + tilt(T, i, lat);
+  const edge = T.h[i] + tilt(T, i, Math.sign(lat) * half);
+  if (isSpan(T, i)) return a <= half + RAIL ? edge : 0;
+  if (a <= half + SHOULDER) return edge;
+  // (rounded at its top and its foot, as earthworks are: a half-cosine, at most ~EMBANK·1.1 steep)
+  const t = (a - half - SHOULDER) / bankRun(edge);
+  return t >= 1 ? 0 : edge * (0.5 + 0.5 * Math.cos(t * Math.PI));
+}
+const bankRun = (edge) => Math.max(SLOPE, (Math.abs(edge) / EMBANK) * 1.7);
+// how far out from the centre line the surface reaches before it is the plain ground
+export function surfaceReach(T, i) {
+  const half = T.width / 2;
+  if (isSpan(T, i)) return half + RAIL;
+  const edge = T.h[i] + Math.max(tilt(T, i, half), tilt(T, i, -half));
+  return half + SHOULDER + bankRun(edge);
+}
+// the surface above a flat road's height (what the road's own drawing adds)
+export const bankLift = (T, i, lat) => surfaceH(T, i, lat) - T.h[i];
 export const uToIndex = (T, u) => wrap(T, Math.round(u * T.n));
 export const indexToU = (T, i) => wrap(T, i) / T.n;
 

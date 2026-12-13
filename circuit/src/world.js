@@ -3,14 +3,14 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines } from './gfx.js';
-import { Sky } from '../vendor/addons/Sky.js';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, cloud, puff, streak } from './textures.js';
-import { build, pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, PLOT, HALF, STEP, SLOPE } from './track.js';
-import { decodeGround, GRID, GROUND, groundAt } from './circuit.js';
-import { CITY, BIOMES } from './cities.js';
-import { propModel } from './props.js';
-import { zonesOf, barrierRuns } from './sim.js';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines } from './gfx.js?v=0a8fd60.12131735';
+import { Sky } from '../vendor/addons/Sky.js?v=0a8fd60.12131735';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, cloud, puff, streak } from './textures.js?v=0a8fd60.12131735';
+import { build, pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, surfaceH, surfaceReach, isSpan, PLOT, HALF, STEP, SHOULDER } from './track.js?v=0a8fd60.12131735';
+import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=0a8fd60.12131735';
+import { CITY, BIOMES } from './cities.js?v=0a8fd60.12131735';
+import { propModel } from './props.js?v=0a8fd60.12131735';
+import { zonesOf, barrierRuns } from './sim.js?v=0a8fd60.12131735';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
@@ -337,7 +337,7 @@ export class World {
     const pillar = new THREE.CylinderGeometry(1.2, 1.4, 1, 8).translate(0, 0.5, 0);
     for (let i = 0; i < T.n; i += 5) {
       const water = groundAt(ground, T.x[i], T.y[i]) === GROUND.water;
-      if (T.h[i] < 1.5 && !water) continue;
+      if ((T.h[i] < 1.5 || !isSpan(T, i)) && !water) continue; // (a raised road elsewhere stands on its earth bank)
       for (const s of [-1, 1]) {
         const p = new THREE.Mesh(pillar, mat('#c9c9c9'));
         const hh = T.h[i] + ROAD_Y + (water ? 2 : 0);
@@ -346,7 +346,7 @@ export class World {
       }
     }
     const railIdx = [];
-    for (let i = 0; i < T.n; i++) if (T.h[i] > 1.2 || groundAt(ground, T.x[i], T.y[i]) === GROUND.water) railIdx.push(i);
+    for (let i = 0; i < T.n; i++) if ((T.h[i] > 1.2 && isSpan(T, i)) || groundAt(ground, T.x[i], T.y[i]) === GROUND.water) railIdx.push(i);
     if (railIdx.length) {
       // the deck's underside and side walls
       L.add(ribbon(T, -half - 0.6, -half, ROAD_Y + 1.0, mat('#e0e0e0', { side: THREE.DoubleSide }), 1, railIdx, true));
@@ -486,27 +486,32 @@ export class World {
     L.add(pi);
   }
 
-  // where a corner lifts the road's outside edge, grass slopes from it back down
-  // into the ground (the ground's own material, so it reads as one surface)
+  // the ground beside the road wherever it stands above the plain ground: the
+  // shoulder, then the earth bank down (under a corner's raised outside edge,
+  // a hill, a bridge's ramp), in the ground's own material so it reads as one surface
   buildSlopes(L, T) {
     if (!this.groundMat) return;
     const half = T.width / 2, pr = T.pit ? pitRange(T) : null;
-    const inPit = (i, side) => pr && side === T.pit.side && (pr.entry <= pr.exit ? i >= pr.entry - 8 && i <= pr.exit + 8 : i >= pr.entry - 8 || i <= pr.exit + 8);
+    const inPit = (i, side) => pr && side === T.pit.side && T.h[i] < 0.4 && (pr.entry <= pr.exit ? i >= pr.entry - 8 && i <= pr.exit + 8 : i >= pr.entry - 8 || i <= pr.exit + 8);
     const pos = [], uv = [], ind = [];
+    const COLS = 9; // the shoulder's start and end, then down the bank to its toe
     for (const side of [-1, 1]) {
       let prev = false;
       for (let k = 0; k <= T.n; k++) {
-        const i = k % T.n, top = bankLift(T, i, side * half);
-        const ok = top > 0.015 && T.h[i] < 0.4 && !inPit(i, side);
+        const i = k % T.n, edge = surfaceH(T, i, side * half);
+        const ok = edge > 0.015 && !isSpan(T, i) && !inPit(i, side);
         if (!ok) { prev = false; continue; }
-        // from just under the road's edge to just under the ground
-        for (const [lat, y] of [[half, ROAD_Y - 0.02 + top], [half + SLOPE, -0.06]]) {
+        const reach = surfaceReach(T, i);
+        // (just under the road's edge, the shoulder, then the bank's rounded fall to just under the plain ground)
+        const cols = [[half, edge + ROAD_Y - 0.02], [half + SHOULDER, edge + ROAD_Y - 0.03]];
+        for (let k = 1; k < COLS - 1; k++) { const lat = half + SHOULDER + (reach - half - SHOULDER) * (k / (COLS - 2)); cols.push([lat, surfaceH(T, i, side * lat) + (k === COLS - 2 ? -0.06 : ROAD_Y * 0.5)]); }
+        for (const [lat, y] of cols) {
           const x = T.x[i] + T.nx[i] * side * lat, z = T.y[i] + T.ny[i] * side * lat;
-          pos.push(x, T.h[i] + y, z);
+          pos.push(x, y, z);
           uv.push((x + HALF) / PLOT, (HALF - z) / PLOT);
         }
-        const v = pos.length / 3 - 2;
-        if (prev) ind.push(v - 2, v - 1, v, v - 1, v + 1, v);
+        const v = pos.length / 3 - COLS;
+        if (prev) for (let c = 0; c < COLS - 1; c++) ind.push(v - COLS + c, v - COLS + c + 1, v + c, v - COLS + c + 1, v + c + 1, v + c);
         prev = true;
       }
     }
@@ -645,6 +650,8 @@ export class World {
   setLook(mode) {
     this.look = mode;
     setOutlines(mode !== 'race');
+    // the editor's handles, strokes and glows belong to building only (they were sized for its far camera)
+    this.layers.editor.visible = mode !== 'race';
     this.applyShadows();
     this.applyFog();
   }
