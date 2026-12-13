@@ -1,7 +1,25 @@
 {
   "app": "Circuit Maker",
-  "upTo": "a8f37aa50bd1dd42604a2d356cc606ce05d56124",
+  "upTo": "6ecaeea7d111d20cd238b63018dbc81e682a55cc",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "at": "2026-12-13T17:54:47.433Z",
+      "commit": "6ecaeea7d111d20cd238b63018dbc81e682a55cc",
+      "features": [
+        "My team lets you set your name, team name and car number (1–99), which is painted on your car.",
+        "You can give your own names to the computer drivers."
+      ],
+      "changes": [
+        "Your team and rival names are saved on your device and checked by the name filter.",
+        "In a shared room, everyone sees the host's rival names, and a clashing car number goes back to the pool."
+      ],
+      "improvements": [],
+      "fixes": [
+        "Car wheels and shadows now lean with the car on slopes, so wheels no longer float or sink.",
+        "Where banked roads overlap, cars now rest on the highest road surface."
+      ]
+    },
     {
       "date": "2026-12-13",
       "at": "2026-12-13T17:35:07.696Z",

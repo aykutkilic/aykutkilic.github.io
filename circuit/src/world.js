@@ -3,14 +3,14 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines } from './gfx.js?v=0a8fd60.12131735';
-import { Sky } from '../vendor/addons/Sky.js?v=0a8fd60.12131735';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, cloud, puff, streak } from './textures.js?v=0a8fd60.12131735';
-import { build, pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, surfaceH, surfaceReach, isSpan, PLOT, HALF, STEP, SHOULDER } from './track.js?v=0a8fd60.12131735';
-import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=0a8fd60.12131735';
-import { CITY, BIOMES } from './cities.js?v=0a8fd60.12131735';
-import { propModel } from './props.js?v=0a8fd60.12131735';
-import { zonesOf, barrierRuns } from './sim.js?v=0a8fd60.12131735';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines } from './gfx.js?v=aaffd55.12131754';
+import { Sky } from '../vendor/addons/Sky.js?v=aaffd55.12131754';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, cloud, puff, streak } from './textures.js?v=aaffd55.12131754';
+import { build, pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, surfaceH, surfaceReach, isSpan, PLOT, HALF, STEP, SHOULDER } from './track.js?v=aaffd55.12131754';
+import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=aaffd55.12131754';
+import { CITY, BIOMES } from './cities.js?v=aaffd55.12131754';
+import { propModel } from './props.js?v=aaffd55.12131754';
+import { zonesOf, barrierRuns } from './sim.js?v=aaffd55.12131754';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;

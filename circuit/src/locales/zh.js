@@ -290,4 +290,11 @@ export default {
   vsc_banner: '虚拟安全车',
   scIn: '安全车本圈进站',
   greenFlag: '绿旗',
+  myTeam: "我的车队",
+  teamName: "车队名称",
+  carNumber: "车号",
+  rivals: "对手",
+  rivalsInfo: "给电脑车手起你自己的名字。",
+  resetNames: "原来的名字",
+  numberBad: "请选择 1 到 99 之间的数字",
 };

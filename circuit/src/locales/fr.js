@@ -290,4 +290,11 @@ export default {
   vsc_banner: 'VOITURE DE SÉCURITÉ VIRTUELLE',
   scIn: 'VOITURE DE SÉCURITÉ RENTRE CE TOUR',
   greenFlag: 'DRAPEAU VERT',
+  myTeam: "Mon équipe",
+  teamName: "Nom de l'équipe",
+  carNumber: "Numéro de voiture",
+  rivals: "Rivaux",
+  rivalsInfo: "Donne tes propres noms aux pilotes de l'ordinateur.",
+  resetNames: "Noms d'origine",
+  numberBad: "Choisis un nombre de 1 à 99",
 };

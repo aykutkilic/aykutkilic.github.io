@@ -290,4 +290,11 @@ export default {
   vsc_banner: 'SANAL GÜVENLİK ARACI',
   scIn: 'GÜVENLİK ARACI BU TUR GİRİYOR',
   greenFlag: 'YEŞİL BAYRAK',
+  myTeam: "Takımım",
+  teamName: "Takım adı",
+  carNumber: "Araç numarası",
+  rivals: "Rakipler",
+  rivalsInfo: "Bilgisayar pilotlarına kendi isimlerini ver.",
+  resetNames: "İlk isimler",
+  numberBad: "1 ile 99 arasında bir sayı seç",
 };

@@ -291,4 +291,11 @@ export default {
   vsc_banner: 'VIRTUAL SAFETY CAR',
   scIn: 'SAFETY CAR IN THIS LAP',
   greenFlag: 'GREEN FLAG',
+  myTeam: "My team",
+  teamName: "Team name",
+  carNumber: "Car number",
+  rivals: "Rivals",
+  rivalsInfo: "Give the computer drivers your own names.",
+  resetNames: "Original names",
+  numberBad: "Pick a number from 1 to 99",
 };

@@ -290,4 +290,11 @@ export default {
   vsc_banner: 'VIRTUAL SAFETY CAR',
   scIn: 'SAFETY CAR RIENTRA IN QUESTO GIRO',
   greenFlag: 'BANDIERA VERDE',
+  myTeam: "La mia squadra",
+  teamName: "Nome della squadra",
+  carNumber: "Numero dell'auto",
+  rivals: "Rivali",
+  rivalsInfo: "Dai i tuoi nomi ai piloti del computer.",
+  resetNames: "Nomi originali",
+  numberBad: "Scegli un numero da 1 a 99",
 };

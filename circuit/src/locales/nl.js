@@ -290,4 +290,11 @@ export default {
   vsc_banner: 'VIRTUELE SAFETY CAR',
   scIn: 'SAFETY CAR GAAT DEZE RONDE NAAR BINNEN',
   greenFlag: 'GROENE VLAG',
+  myTeam: "Mijn team",
+  teamName: "Teamnaam",
+  carNumber: "Autonummer",
+  rivals: "Rivalen",
+  rivalsInfo: "Geef de computercoureurs je eigen namen.",
+  resetNames: "Oorspronkelijke namen",
+  numberBad: "Kies een getal van 1 tot 99",
 };

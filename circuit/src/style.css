@@ -298,3 +298,12 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 /* the page's own "the game didn't start" box (index.html) */
 .boot-fail { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(20, 36, 77, 0.92); color: #fff; font-weight: 800; font-size: 24px; text-align: center; padding: 20px; }
 .boot-fail small { font-size: 11px; font-weight: 400; opacity: 0.6; max-width: 600px; word-break: break-word; }
+
+/* My team: name, team and number; the rivals' names */
+.pf-row { display: flex; gap: 10px; }
+.pf-row > div { flex: 1; min-width: 0; }
+.pf-row > .pf-num { flex: 0 0 96px; }
+.pf-row input { width: 100%; box-sizing: border-box; }
+.rivals { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; max-height: 46vh; overflow: auto; }
+.rivals input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 8px 10px; }
+small.team { opacity: 0.65; font-weight: 600; }

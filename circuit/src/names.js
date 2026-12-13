@@ -138,6 +138,12 @@ export function cleanRoomName(raw) {
   return s && !isBlocked(s) ? s : '';
 }
 
+// A team's name (the player's own, shown beside theirs): a room name's rules, at most TEAM_MAX.
+export const TEAM_MAX = 20;
+export const cleanTeamName = (raw) => cleanRoomName(String(raw || '').slice(0, TEAM_MAX));
+// A car's number: 1–99, or none (the race gives it one).
+export const cleanNumber = (n) => (Number.isInteger(n) && n >= 1 && n <= 99 ? n : undefined);
+
 // What's wrong with a name typed in the editor or Create room ('' nothing):
 // kind 'player' or 'room'.
 export function nameProblem(raw, kind = 'player') {

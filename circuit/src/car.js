@@ -9,8 +9,8 @@
 // once and shared by every car (merged by part, so a car is a handful of draw
 // calls); only its materials differ. carModel() returns the same pieces as
 // before ({ group, body, wheels, flap, glow, shadow, helm }) for updateCar().
-import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=0a8fd60.12131735';
-import { carbon, rim } from './textures.js?v=0a8fd60.12131735';
+import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=aaffd55.12131754';
+import { carbon, rim } from './textures.js?v=aaffd55.12131754';
 
 export const WHEEL_R = 0.36;
 
@@ -289,7 +289,9 @@ const decalMat = (map) => new THREE.MeshStandardMaterial({ map, transparent: tru
 export function carModel({ color = '#ff3b3b', number = 1, sponsor = null, helmet = '#ffd23b' } = {}) {
   const S = shape(), M = sharedMats();
   const g = new THREE.Group();
+  // the body leans with the ground under the wheels: roll first, then pitch, about the car's own axes
   const body = new THREE.Group();
+  body.rotation.order = 'ZXY';
   g.add(body);
   const mats = {
     paint: paint(color), accent: paint(accentOf(color)), carbon: M.carbon, black: M.black, inlet: M.inlet,
@@ -326,7 +328,7 @@ export function carModel({ color = '#ff3b3b', number = 1, sponsor = null, helmet
     const hub = new THREE.Mesh(W.stripe, mat('#ffffff'));
     w.add(hub);
     pivot.add(w);
-    g.add(pivot);
+    body.add(pivot); // (the wheels lean with the car: on a slope all four stand on the ground)
     wheels.push({ pivot, w, hub, front: !!front });
   }
   // a soft round shadow, for when there are no real shadows
@@ -334,7 +336,7 @@ export function carModel({ color = '#ff3b3b', number = 1, sponsor = null, helmet
   shadow.scale.set(6.2, 1, 2.4);
   shadow.position.y = 0.05;
   shadow.renderOrder = -1;
-  g.add(shadow);
+  body.add(shadow);
   // a glow at the exhaust for boost / overtake
   const glow = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.9, 8).rotateZ(Math.PI / 2).translate(-3.0, 0.42, 0), new THREE.MeshBasicMaterial({ color: '#4fd8ff', transparent: true, opacity: 0.85, toneMapped: false, depthWrite: false }));
   glow.visible = false;

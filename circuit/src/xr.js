@@ -8,8 +8,8 @@
 //    the right controller and pull the trigger to use the tool; the board on
 //    the left controller picks the tool. Left thumbstick turns and zooms the
 //    table. No smooth turning of you yourself – that makes people sick.
-import { THREE, canvasTex } from './gfx.js?v=0a8fd60.12131735';
-import { t } from './i18n.js?v=0a8fd60.12131735';
+import { THREE, canvasTex } from './gfx.js?v=aaffd55.12131754';
+import { t } from './i18n.js?v=aaffd55.12131754';
 
 const TABLE_SCALE = 1 / 450;   // 900 m plot → 2 m table
 const TOOLS = [

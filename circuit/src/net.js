@@ -13,9 +13,9 @@
 //   guest → host  hello {name, color}   car {s}            emoji {e}
 //   host → guest  welcome {id, members, circuit}  members {list}  circuit {code}
 //                 start {seed, players}  lights  cars {list, phase}  done  emoji {id, e}
-import { cleanPlayerName } from './names.js?v=0a8fd60.12131735';
-import { encodeCircuit, decodeCircuit } from './circuit.js?v=0a8fd60.12131735';
-import { COMPOUNDS } from './rules.js?v=0a8fd60.12131735';
+import { cleanPlayerName, cleanTeamName, cleanNumber } from './names.js?v=aaffd55.12131754';
+import { encodeCircuit, decodeCircuit } from './circuit.js?v=aaffd55.12131754';
+import { COMPOUNDS } from './rules.js?v=aaffd55.12131754';
 
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
@@ -70,8 +70,11 @@ export function unpackCar(car, a) {
 export function cleanMembers(list) {
   return (Array.isArray(list) ? list : []).slice(0, MAX_MEMBERS).filter((x) => x && typeof x.id === 'string').map((x) => ({
     id: x.id.slice(0, 12), name: cleanPlayerName(x.name) || 'Racer', color: /^#[0-9a-f]{6}$/i.test(x.color) ? x.color : '#ffffff', host: x.host === true,
+    team: cleanTeamName(x.team), number: cleanNumber(x.number),
   }));
 }
+// the names a host gave its computer drivers, cleaned
+export const cleanAiNames = (list) => (Array.isArray(list) ? list : []).slice(0, 12).map((n) => cleanPlayerName(n));
 
 export class Room {
   constructor() {
@@ -95,7 +98,7 @@ export class Room {
     }
     if (!this.peer) throw new Error('no code');
     this.isHost = true; this.id = 'h';
-    this.members = [{ id: 'h', name: cleanPlayerName(me.name) || 'Host', color: me.color, host: true }];
+    this.members = [{ id: 'h', name: cleanPlayerName(me.name) || 'Host', color: me.color, host: true, team: cleanTeamName(me.team), number: cleanNumber(me.number) }];
     this.circuitCode = await encodeCircuit(circuit);
     this.peer.on('connection', (conn) => this.accept(conn));
     this.peer.on('disconnected', () => { try { this.peer.reconnect(); } catch { /* closed */ } });
@@ -113,7 +116,9 @@ export class Room {
         const used = new Set(this.members.map((x) => x.color));
         let color = /^#[0-9a-f]{6}$/i.test(m.color) && !used.has(m.color) ? m.color : null;
         if (!color) color = ['#2f7bff', '#ffd23b', '#22c55e', '#ff8a00', '#a855f7', '#00d1d1', '#ff5fb7', '#ff3b3b'].find((c) => !used.has(c));
-        const member = { id, name: cleanPlayerName(m.name) || 'Racer', color };
+        // (a number someone here already races with goes back to the race to give out)
+        const number = cleanNumber(m.number);
+        const member = { id, name: cleanPlayerName(m.name) || 'Racer', color, team: cleanTeamName(m.team), number: this.members.some((x) => x.number === number) ? undefined : number };
         link = { conn, member };
         this.links.set(id, link);
         this.members.push(member);
@@ -151,7 +156,7 @@ export class Room {
       const conn = this.peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'json' });
       this.conn = conn;
       const timer = setTimeout(() => { reject(new Error('timeout')); this.close(); }, 12000);
-      conn.on('open', () => conn.send({ k: 'hello', name: me.name, color: me.color }));
+      conn.on('open', () => conn.send({ k: 'hello', name: me.name, color: me.color, team: me.team, number: me.number }));
       conn.on('data', async (m) => {
         if (!m || typeof m !== 'object') return;
         if (m.k === 'full') { clearTimeout(timer); reject(Object.assign(new Error('full'), { type: 'full' })); this.close(); return; }
@@ -186,7 +191,7 @@ export class Room {
     this.circuitCode = await encodeCircuit(c);
     this.broadcast({ k: 'circuit', code: this.circuitCode });
   }
-  startRace(seed, players) { this.racing = true; this.broadcast({ k: 'start', seed, players }); }
+  startRace(seed, players, aiNames = []) { this.racing = true; this.broadcast({ k: 'start', seed, players, aiNames }); }
   lights() { this.broadcast({ k: 'lights' }); }
   done() { this.racing = false; this.broadcast({ k: 'done' }); }
   backToLobby() { this.racing = false; this.broadcast({ k: 'back' }); }

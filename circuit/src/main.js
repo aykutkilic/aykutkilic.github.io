@@ -1,24 +1,24 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=0a8fd60.12131735';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=0a8fd60.12131735';
-import { Globe } from './globe.js?v=0a8fd60.12131735';
-import { World } from './world.js?v=0a8fd60.12131735';
-import { Editor } from './editor.js?v=0a8fd60.12131735';
-import { Racer } from './racer.js?v=0a8fd60.12131735';
-import { Room, cleanCode, unpackCar } from './net.js?v=0a8fd60.12131735';
-import { XR } from './xr.js?v=0a8fd60.12131735';
-import { CITIES, CITY, flagOf } from './cities.js?v=0a8fd60.12131735';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=0a8fd60.12131735';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=0a8fd60.12131735';
-import { PIECES, build } from './track.js?v=0a8fd60.12131735';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS } from './rules.js?v=0a8fd60.12131735';
-import { PROP_ICONS } from './props.js?v=0a8fd60.12131735';
-import { cleanPlayerName, cleanRoomName } from './names.js?v=0a8fd60.12131735';
-import { startLights, COLORS } from './sim.js?v=0a8fd60.12131735';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=0a8fd60.12131735';
-import { initAppInfo } from './appinfo.js?v=0a8fd60.12131735';
-import { LogoPad } from './logo.js?v=0a8fd60.12131735';
+import { THREE, drawLogo } from './gfx.js?v=aaffd55.12131754';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=aaffd55.12131754';
+import { Globe } from './globe.js?v=aaffd55.12131754';
+import { World } from './world.js?v=aaffd55.12131754';
+import { Editor } from './editor.js?v=aaffd55.12131754';
+import { Racer } from './racer.js?v=aaffd55.12131754';
+import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=aaffd55.12131754';
+import { XR } from './xr.js?v=aaffd55.12131754';
+import { CITIES, CITY, flagOf } from './cities.js?v=aaffd55.12131754';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=aaffd55.12131754';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=aaffd55.12131754';
+import { PIECES, build } from './track.js?v=aaffd55.12131754';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS } from './rules.js?v=aaffd55.12131754';
+import { PROP_ICONS } from './props.js?v=aaffd55.12131754';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=aaffd55.12131754';
+import { startLights, COLORS, AI_NAMES } from './sim.js?v=aaffd55.12131754';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=aaffd55.12131754';
+import { initAppInfo } from './appinfo.js?v=aaffd55.12131754';
+import { LogoPad } from './logo.js?v=aaffd55.12131754';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -109,24 +109,54 @@ function confirmBox(text, yes) {
 const profile = (() => {
   let p = {};
   try { p = JSON.parse(localStorage.getItem('circuit.profile') || '{}'); } catch { /* none */ }
-  return { name: cleanPlayerName(p.name) || '', color: COLORS.includes(p.color) ? p.color : COLORS[0] };
+  return { name: cleanPlayerName(p.name) || '', color: COLORS.includes(p.color) ? p.color : COLORS[0], team: cleanTeamName(p.team), number: cleanNumber(p.number) };
 })();
+// the names the player gave the computer drivers (on this device only; a host's go to its room)
+const RIVALS = 'circuit.rivals';
+const readRivals = () => { try { return cleanAiNames(JSON.parse(localStorage.getItem(RIVALS) || '[]')); } catch { return []; } };
 const saveProfile = () => { try { localStorage.setItem('circuit.profile', JSON.stringify(profile)); } catch { /* none */ } };
 
-function askProfile(then) {
-  modal(`<h2>🏎️ <span data-t="yourName"></span></h2>
+function askProfile(then = () => {}) {
+  modal(`<h2>🏎️ <span data-t="myTeam"></span></h2>
+    <h3 data-t="yourName"></h3>
     <input class="text-in" id="pf-name" maxlength="16" value="${esc(profile.name)}">
+    <div class="pf-row"><div><h3 data-t="teamName"></h3><input class="text-in" id="pf-team" maxlength="${TEAM_MAX}" value="${esc(profile.team)}"></div>
+      <div class="pf-num"><h3 data-t="carNumber"></h3><input class="text-in" id="pf-num" type="number" inputmode="numeric" min="1" max="99" value="${profile.number ?? ''}"></div></div>
     <p class="err" id="pf-err" style="color:#d00;font-weight:800"></p>
     <h3 data-t="carColour"></h3>
     <div class="swatches" id="pf-col">${COLORS.map((c) => `<button style="background:${c}" data-c="${c}" class="${c === profile.color ? 'on' : ''}"></button>`).join('')}</div>
-    <div class="row"><button class="big go" id="pf-ok" data-t="ok"></button><button class="big" data-close data-t="cancel"></button></div>`, (b, close) => {
+    <div class="row"><button class="big go" id="pf-ok" data-t="ok"></button><button class="big" id="pf-rivals">🤖 <span data-t="rivals"></span></button><button class="big" data-close data-t="cancel"></button></div>`, (b, close) => {
     $$('#pf-col button', b).forEach((x) => x.addEventListener('click', () => { profile.color = x.dataset.c; $$('#pf-col button', b).forEach((y) => y.classList.toggle('on', y === x)); }));
+    $('#pf-rivals', b).addEventListener('click', () => askRivals(() => askProfile(then)));
     $('#pf-ok', b).addEventListener('click', () => {
-      const n = cleanPlayerName($('#pf-name', b).value);
-      if (!n) { $('#pf-err', b).textContent = t('nameBad'); return; }
-      profile.name = n; saveProfile(); close(); then();
+      const n = cleanPlayerName($('#pf-name', b).value), teamIn = $('#pf-team', b).value.trim(), team = cleanTeamName(teamIn);
+      const numIn = $('#pf-num', b).value.trim(), num = cleanNumber(Number(numIn));
+      const bad = !n ? '#pf-name' : teamIn && !team ? '#pf-team' : numIn && !num ? '#pf-num' : '';
+      if (bad) { $('#pf-err', b).textContent = t(bad === '#pf-num' ? 'numberBad' : 'nameBad'); $(bad, b).focus(); return; }
+      Object.assign(profile, { name: n, team, number: num }); saveProfile(); close(); then();
     });
     $('#pf-name', b).focus();
+  });
+}
+
+// the computer drivers' names, the player's own
+function askRivals(then = () => {}) {
+  const cur = readRivals();
+  modal(`<h2>🤖 <span data-t="rivals"></span></h2><p data-t="rivalsInfo"></p>
+    <div class="rivals">${AI_NAMES.slice(0, 11).map((d, k) => `<input class="text-in" maxlength="16" data-k="${k}" placeholder="${esc(d)}" value="${esc(cur[k] && cur[k] !== d ? cur[k] : '')}">`).join('')}</div>
+    <p class="err" id="rv-err" style="color:#d00;font-weight:800"></p>
+    <div class="row"><button class="big go" id="rv-ok" data-t="ok"></button><button class="big" id="rv-reset" data-t="resetNames"></button><button class="big" data-close data-t="cancel"></button></div>`, (b, close) => {
+    $('#rv-reset', b).addEventListener('click', () => $$('[data-k]', b).forEach((x) => { x.value = ''; }));
+    $('#rv-ok', b).addEventListener('click', () => {
+      const out = [];
+      for (const x of $$('[data-k]', b)) {
+        const v = x.value.trim(), n = v ? cleanPlayerName(v) : '';
+        if (v && !n) { $('#rv-err', b).textContent = t('nameBad'); x.focus(); return; }
+        out.push(n || AI_NAMES[x.dataset.k]);
+      }
+      try { localStorage.setItem(RIVALS, JSON.stringify(out)); } catch { /* storage unavailable */ }
+      close(); then();
+    });
   });
 }
 
@@ -209,6 +239,7 @@ $('#city-search').addEventListener('input', (e) => {
   $$('button', box).forEach((b) => b.addEventListener('click', () => { globe.onPick(CITY[b.dataset.c]); e.target.value = ''; }));
 });
 $('#btn-saves').addEventListener('click', showSaves);
+$('#btn-team').addEventListener('click', () => askProfile());
 $('#btn-join').addEventListener('click', () => {
   modal(`<h2>👫 <span data-t="joinFriend"></span></h2><input class="text-in" id="jn-code" maxlength="4" data-tp="enterCode" style="text-transform:uppercase;letter-spacing:8px;text-align:center;font-size:34px"><div class="row"><button class="big go" id="jn-go" data-t="join"></button><button class="big" data-close data-t="cancel"></button></div>`, (b, close) => {
     $('#jn-code', b).focus();
@@ -546,10 +577,10 @@ function startRace(net = null) {
   unlock();
   saveCurrent(true);
   if (net) return;
-  const me = { id: 'me', name: profile.name || t('you'), color: profile.color, local: true };
+  const me = { id: 'me', name: profile.name || t('you'), team: profile.team, number: profile.number, color: profile.color, local: true };
   racer.net = null;
   show('race');
-  racer.start(c, [me], { seed: (Math.random() * 1e9) | 0, localId: 'me' });
+  racer.start(c, [me], { seed: (Math.random() * 1e9) | 0, localId: 'me', aiNames: readRivals() });
 }
 
 racer.onExit = (where) => {
@@ -585,11 +616,11 @@ function setupRoom(r) {
     r.on.circuit = (c) => { current.circuit = c; if (screen === 'editor') { editor.load(c); fillEditorUi(); } };
     r.on.start = (m) => {
       const players = (Array.isArray(m.players) ? m.players : []).slice(0, 12).filter((p) => p && typeof p.id === 'string')
-        .map((p) => ({ id: p.id.slice(0, 12), name: cleanPlayerName(p.name) || 'Racer', color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : null, number: Number.isInteger(p.number) ? p.number % 100 : undefined, human: p.human === true, local: p.id === r.id }));
+        .map((p) => ({ id: p.id.slice(0, 12), name: cleanPlayerName(p.name) || 'Racer', team: cleanTeamName(p.team), color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : null, number: cleanNumber(p.number), human: p.human === true, local: p.id === r.id }));
       $('#modal').hidden = true;
       racer.net = { isHost: false };
       show('race');
-      racer.start(current.circuit, players, { seed: m.seed, host: false, localId: r.id, autoLights: false });
+      racer.start(current.circuit, players, { seed: m.seed, host: false, localId: r.id, autoLights: false, aiNames: cleanAiNames(m.aiNames) });
     };
     r.on.lights = () => { if (racer.race) startLights(racer.race); };
     r.on.cars = (list, m) => {
@@ -664,7 +695,7 @@ function updateRoomPill() {
 function renderMembers() {
   const box = $('#lobby-members');
   if (!box || !room) return;
-  box.innerHTML = room.members.map((m) => `<div class="member"><span class="dot" style="background:${m.color}"></span>${esc(m.name)}${m.host ? ' 👑' : ''}${m.id === room.id ? ` (${t('you')})` : ''}</div>`).join('');
+  box.innerHTML = room.members.map((m) => `<div class="member"><span class="dot" style="background:${m.color}"></span>${esc(m.name)}${m.team ? ` <small class="team">${esc(m.team)}</small>` : ''}${m.number ? ` <small>#${m.number}</small>` : ''}${m.host ? ' 👑' : ''}${m.id === room.id ? ` (${t('you')})` : ''}</div>`).join('');
   const s = $('#lobby-start');
   if (s) s.disabled = false;
 }
@@ -698,12 +729,13 @@ function roomStart() {
   const c = current.circuit;
   if (!c.track.pts.length || !build(c.track)) { hint('needTrack'); return; }
   const seed = (Math.random() * 1e9) | 0;
-  const players = room.members.map((m) => ({ id: m.id, name: m.name, color: m.color }));
+  const players = room.members.map((m) => ({ id: m.id, name: m.name, team: m.team, number: m.number, color: m.color }));
+  const aiNames = readRivals();
   room.setCircuit(c).then(() => {
-    room.startRace(seed, players);
+    room.startRace(seed, players, aiNames);
     racer.net = { isHost: true };
     show('race');
-    racer.start(c, players.map((p) => ({ ...p, local: p.id === 'h' })), { seed, host: true, localId: 'h', autoLights: false });
+    racer.start(c, players.map((p) => ({ ...p, local: p.id === 'h' })), { seed, host: true, localId: 'h', autoLights: false, aiNames });
     setTimeout(() => { if (racer.race) { startLights(racer.race); room.lights(); } }, 2500);
     racer.raceDoneSent = false;
   });

@@ -10,9 +10,9 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, surfaceReach, isSpan, RAIL, build, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=0a8fd60.12131735';
-import { COMPOUNDS, AI_LEVELS } from './rules.js?v=0a8fd60.12131735';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=0a8fd60.12131735';
+import { bankLift, surfaceH, surfaceReach, isSpan, RAIL, build, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=aaffd55.12131754';
+import { COMPOUNDS, AI_LEVELS } from './rules.js?v=aaffd55.12131754';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=aaffd55.12131754';
 
 export const DT = 1 / 60;
 export const TOP = 80;              // m/s on a fresh tyre, no help (~290 km/h)
@@ -25,7 +25,8 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
 
 export const COLORS = ['#ff3b3b', '#2f7bff', '#ffd23b', '#22c55e', '#ff8a00', '#a855f7', '#00d1d1', '#ff5fb7', '#ffffff', '#1f2937', '#8b5a2b', '#9be15d'];
-const AI_NAMES = ['Zoom', 'Turbo', 'Flash', 'Rocket', 'Comet', 'Blaze', 'Bolt', 'Dash', 'Nitro', 'Sparky', 'Whizz', 'Vroom'];
+const order0 = (n) => Array.from({ length: n }, (_, i) => i);
+export const AI_NAMES = ['Zoom', 'Turbo', 'Flash', 'Rocket', 'Comet', 'Blaze', 'Bolt', 'Dash', 'Nitro', 'Sparky', 'Whizz', 'Vroom'];
 
 // ---- what stands in the way --------------------------------------------------
 
@@ -151,9 +152,16 @@ export function makeRace(circuit, players = [], opts = {}) {
   };
   const humans = players.slice(0, 12);
   const nAI = clamp(Math.min(rules.ai, 12 - humans.length), 0, 12);
+  // (the computer drivers' names: the player's own for them, if they gave any)
+  const aiNames = Array.isArray(opts.aiNames) ? opts.aiNames : [];
   const list = [...humans.map((p) => ({ ...p, human: true })), ...Array.from({ length: nAI }, (_, k) => ({
-    id: 'ai' + k, name: AI_NAMES[k % AI_NAMES.length], human: false, local: race.host,
+    id: 'ai' + k, name: aiNames[k] || AI_NAMES[k % AI_NAMES.length], human: false, local: race.host,
   }))];
+  // numbers: a player's own stands (the first to claim it), every other car takes the next free one
+  const taken = new Set();
+  for (const p of list) if (p.human && Number.isInteger(p.number) && !taken.has(p.number)) taken.add(p.number); else delete p.number;
+  let free = 1;
+  for (const i of order0(list.length)) { const p = list[i]; if (p.number == null) { while (taken.has(free)) free++; p.number = free; taken.add(free); } }
   // computer cars start ahead in the fun preset so a child catches them up; humans at the back otherwise random
   const order = list.map((_, i) => i);
   if (!rules.catchup) for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
@@ -164,7 +172,7 @@ export function makeRace(circuit, players = [], opts = {}) {
     const p = list[idx];
     let color = p.color;
     if (!color) { while (usedColors.has(COLORS[ci % COLORS.length])) ci++; color = COLORS[ci++ % COLORS.length]; usedColors.add(color); }
-    const car = newCar(race, { ...p, color, number: p.number ?? (slot + 1) }, slot);
+    const car = newCar(race, { ...p, color }, slot);
     car.skill = p.human ? 1 : AI_LEVELS[rules.aiLevel] * (0.97 + R() * 0.05);
     race.cars.push(car);
   });
@@ -177,7 +185,7 @@ function newCar(race, p, slot) {
   const q = pointAt(T, g.f, g.lat);
   const compound = rules.weather === 'rain' && rules.compounds.includes('inter') ? 'inter' : (rules.compounds.includes('medium') ? 'medium' : rules.compounds[0]);
   return {
-    id: p.id, name: p.name || 'Racer', color: p.color, number: p.number, human: !!p.human, local: !!p.local,
+    id: p.id, name: p.name || 'Racer', team: p.team || '', color: p.color, number: p.number, human: !!p.human, local: !!p.local,
     x: q.x, y: q.y, h: q.h, yaw: Math.atan2(q.ty, q.tx), v: 0, vl: 0, steer: 0, thr: 0, brk: 0, roll: 0, pitch: 0,
     i: Math.floor(g.f), lat: g.lat, prog: -(T.s[T.start] - T.s[Math.floor(g.f)] + T.length) % T.length, lap: 0,
     surface: 'road', finished: false, finishT: 0, place: slot + 1, lapStart: 0, lapTimes: [], best: 0,
@@ -431,9 +439,10 @@ function moveCar(race, car, inp, dt) {
   car.lastDist = q.dist;
   car.i = q.i; car.lat = q.lat;
   const onRoad = Math.abs(q.lat) < T.width / 2 + 3;
-  // the ground under the car: a step too tall to drive up is a wall
+  // the ground under the car: a step too tall to drive up is a wall (the ground rising that much in one
+  // step – a bridge's side, a deck's edge; a car that's somehow below the ground is lifted onto it instead)
   const ground = groundUnder(race, car.x, car.y, q.i, car.h);
-  if (!car.air && ground > car.h + 0.7) {
+  if (!car.air && ground > car.h + 0.7 && ground - groundUnder(race, px, py, q.i, car.h) > 0.7) {
     car.x = px; car.y = py;
     if (Math.abs(car.v) > 4 && race.t - car.lastHit > 0.5) { car.lastHit = race.t; race.events.push({ type: 'bonk', car: car.id, power: Math.abs(car.v) }); }
     car.v *= -0.25; car.vl = 0;
@@ -459,17 +468,49 @@ function moveCar(race, car, inp, dt) {
 
 // the height of what is under a point: the road and its earth banks, a bridge
 // (or, for a car beneath it, the ground under it), else the plain ground
+// The height of the ground at (x, y): the highest of every piece of road – its deck, shoulder and earth
+// bank – that reaches there, as the world draws them (where two banks overlap, the higher one is the one
+// you see and the one the wheels stand on); a bridge's deck only for a car up on it. 0 off them all.
 export function groundUnder(race, x, y, hint, carH) {
-  const { T } = race;
-  let q = nearest(T, x, y, hint, 12);
-  if (Math.abs(q.lat) > surfaceReach(T, q.i)) {
-    // (off this piece of road: maybe beside another one)
-    const g = nearest(T, x, y);
-    if (Math.abs(g.lat) > surfaceReach(T, g.i)) return 0;
-    q = g;
+  const { T } = race, G = groundGrid(T);
+  const list = G.cells.get(cellKey(Math.floor(x / G.C), Math.floor(y / G.C)));
+  if (!list) return 0;
+  let best = 0;
+  for (const i of list) {
+    const dx = x - T.x[i], dy = y - T.y[i];
+    const lat = dx * T.nx[i] + dy * T.ny[i];
+    if (Math.abs(lat) > G.reach[i]) continue;
+    // along this sample's slice of road, to the next sample (widened on a bend's outside, where slices fan out)
+    const along = dx * T.tx[i] + dy * T.ty[i], ds = G.ds[i], tol = 0.5 * ds * Math.abs(lat * T.k[i]) + 0.25;
+    if (along < -tol || along > ds + tol) continue;
+    const j = wrap(T, i + 1);
+    if (isSpan(T, i) && carH < T.h[i] - 1.5) continue;
+    const u = clamp(along / ds, 0, 1);
+    const h = surfaceH(T, i, lat) * (1 - u) + surfaceH(T, j, lat) * u;
+    if (h > best) best = h;
   }
-  if (isSpan(T, q.i) && carH < T.h[q.i] - 1.5) return 0;
-  return surfaceH(T, q.i, q.lat);
+  return best;
+}
+const cellKey = (cx, cy) => (cx + 4096) * 8192 + (cy + 4096);
+// which samples' ground reaches each 8 m cell (made once per track)
+function groundGrid(T) {
+  if (T._ground) return T._ground;
+  const C = 8, cells = new Map(), reach = new Float32Array(T.n), ds = new Float32Array(T.n);
+  for (let i = 0; i < T.n; i++) {
+    const j = wrap(T, i + 1);
+    reach[i] = surfaceReach(T, i);
+    ds[i] = Math.hypot(T.x[j] - T.x[i], T.y[j] - T.y[i]) || STEP;
+    const r = reach[i] + ds[i] + 1, mx = (T.x[i] + T.x[j]) / 2, my = (T.y[i] + T.y[j]) / 2;
+    for (let cx = Math.floor((mx - r) / C); cx <= Math.floor((mx + r) / C); cx++) {
+      for (let cy = Math.floor((my - r) / C); cy <= Math.floor((my + r) / C); cy++) {
+        const k = cellKey(cx, cy);
+        let l = cells.get(k);
+        if (!l) cells.set(k, (l = []));
+        l.push(i);
+      }
+    }
+  }
+  return (T._ground = { C, cells, reach, ds });
 }
 
 // downforce: the wings press the car down harder the faster it goes (~2.2 g more at top speed)
@@ -506,9 +547,11 @@ export function attitude(race, car) {
   const cx = Math.cos(car.yaw), cy = Math.sin(car.yaw), hint = car.i;
   const at = (f, s) => groundUnder(race, car.x + cx * f - cy * s, car.y + cy * f + cx * s, hint, car.h);
   const hf = at(WHEELBASE / 2, 0), hb = at(-WHEELBASE / 2, 0), hl = at(0, AXLE / 2), hr = at(0, -AXLE / 2);
-  // (pitch: nose up is positive; roll: positive lowers the side at +lateral)
-  car.pitch = Math.atan2(hf - hb, WHEELBASE);
-  car.roll = Math.atan2(hr - hl, AXLE);
+  // (pitch: nose up is positive; roll: positive lowers the side at +lateral) – eased a little, as springs
+  // would, so the seam between the road and its bank doesn't flick the car
+  const k = car.local === false ? 1 : 0.35;
+  car.pitch = (car.pitch || 0) + (Math.atan2(hf - hb, WHEELBASE) - (car.pitch || 0)) * k;
+  car.roll = (car.roll || 0) + (Math.atan2(hr - hl, AXLE) - (car.roll || 0)) * k;
 }
 
 function spinOut(race, car) {

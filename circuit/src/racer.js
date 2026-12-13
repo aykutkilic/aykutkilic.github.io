@@ -1,15 +1,15 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=0a8fd60.12131735';
-import { makeRace, step, startLights, standings, scSample, attitude, DT, NO_INPUT } from './sim.js?v=0a8fd60.12131735';
-import { carModel, updateCar, setTyreColor } from './car.js?v=0a8fd60.12131735';
-import { Particles } from './fx.js?v=0a8fd60.12131735';
-import { COMPOUNDS } from './rules.js?v=0a8fd60.12131735';
-import { t, applyDom } from './i18n.js?v=0a8fd60.12131735';
-import { sfx, engineSound, othersSound, silence, unlock } from './audio.js?v=0a8fd60.12131735';
-import { ahead, pointAt, bankLift, pitRange, STEP } from './track.js?v=0a8fd60.12131735';
-import { safetyCarModel } from './safetycar.js?v=0a8fd60.12131735';
+import { THREE } from './gfx.js?v=aaffd55.12131754';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT } from './sim.js?v=aaffd55.12131754';
+import { carModel, updateCar, setTyreColor } from './car.js?v=aaffd55.12131754';
+import { Particles } from './fx.js?v=aaffd55.12131754';
+import { COMPOUNDS } from './rules.js?v=aaffd55.12131754';
+import { t, applyDom } from './i18n.js?v=aaffd55.12131754';
+import { sfx, engineSound, othersSound, silence, unlock } from './audio.js?v=aaffd55.12131754';
+import { ahead, pointAt, bankLift, pitRange, STEP } from './track.js?v=aaffd55.12131754';
+import { safetyCarModel } from './safetycar.js?v=aaffd55.12131754';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -45,7 +45,7 @@ export class Racer {
   start(circuit, players, opts = {}) {
     this.stop();
     this.circuit = circuit;
-    this.race = makeRace(circuit, players, { seed: opts.seed, host: opts.host !== false });
+    this.race = makeRace(circuit, players, { seed: opts.seed, host: opts.host !== false, aiNames: opts.aiNames });
     if (!this.race) return false;
     this.localId = opts.localId || players.find((p) => p.local)?.id;
     this.world.setCircuit(circuit);
@@ -508,8 +508,14 @@ export class Racer {
       if (d < 90) lat = T.pit.side * (T.width / 2) * (1 - d / 90) * 1.2;
     }
     const q = pointAt(T, f, lat);
-    car.group.position.set(q.x, q.h + bankLift(T, Math.floor(f) % T.n, lat) + 0.12, q.y);
+    const i = Math.floor(f) % T.n;
+    car.group.position.set(q.x, q.h + bankLift(T, i, lat) + 0.12, q.y);
+    // heading, then the hill's pitch and the banking's roll under it
+    car.group.rotation.order = 'YZX';
     car.group.rotation.y = -Math.atan2(q.ty, q.tx);
+    const ahead2 = pointAt(T, f + 2, lat), back2 = pointAt(T, f - 2 + T.n, lat);
+    car.group.rotation.z = Math.atan2(ahead2.h - back2.h, Math.hypot(ahead2.x - back2.x, ahead2.y - back2.y) || 1);
+    car.group.rotation.x = Math.atan2(bankLift(T, i, lat - 1) - bankLift(T, i, lat + 1), 2);
     car.update(dt, sc.v);
   }
 
@@ -599,7 +605,11 @@ export class Racer {
     const near = this.camMode === 2 ? 0.08 : 0.3;
     if (cam.near !== near || cam.far !== 5000) { cam.near = near; cam.far = 5000; cam.updateProjectionMatrix(); }
     cam.position.copy(this.camPos);
-    if (this.camMode !== 2 && cam.position.y < this.me.h + 0.8) cam.position.y = this.me.h + 0.8;
+    if (this.camMode !== 2) {
+      // never inside the ground: above the car, and above the bank or hill behind it
+      const g = groundUnder(this.race, cam.position.x, cam.position.z, this.me.i, cam.position.y);
+      cam.position.y = Math.max(cam.position.y, this.me.h + 0.8, g + 0.9);
+    }
     cam.lookAt(this.camLook);
     const fov = (this.camMode === 2 ? 66 : 60) + clamp((Math.abs(this.me.v) - 40) * 0.2, 0, 10) + (this.me.boosting ? 4 : 0);
     if (Math.abs(cam.fov - fov) > 0.2) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 3); cam.updateProjectionMatrix(); }
@@ -619,7 +629,7 @@ export class Racer {
     const leader = list[0];
     this.results.querySelector('.standings').innerHTML = `<tr><th>#</th><th></th><th data-t="time">${t('time')}</th><th>${t('best')}</th></tr>` + list.map((c) => {
       const gap = c.finished ? (c === leader ? fmt(c.finishT) : '+' + (c.finishT - leader.finishT).toFixed(2)) : (c.lap < leader.lap ? `+${leader.lap - c.lap} 🔁` : '…');
-      return `<tr class="${c === me ? 'me' : ''}"><td>${c.place}</td><td><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</td><td>${gap}</td><td>${fmt(c.best)}</td></tr>`;
+      return `<tr class="${c === me ? 'me' : ''}"><td>${c.place}</td><td><span class="dot" style="background:${c.color}"></span>${esc(c.name)}${c.team ? ` <small class="team">${esc(c.team)}</small>` : ''}</td><td>${gap}</td><td>${fmt(c.best)}</td></tr>`;
     }).join('');
     this.results.querySelector('.again').hidden = !!this.net && !this.net.isHost;
     this.results.hidden = false;
