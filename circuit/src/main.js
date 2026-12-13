@@ -1,24 +1,24 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=aaffd55.12131754';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=aaffd55.12131754';
-import { Globe } from './globe.js?v=aaffd55.12131754';
-import { World } from './world.js?v=aaffd55.12131754';
-import { Editor } from './editor.js?v=aaffd55.12131754';
-import { Racer } from './racer.js?v=aaffd55.12131754';
-import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=aaffd55.12131754';
-import { XR } from './xr.js?v=aaffd55.12131754';
-import { CITIES, CITY, flagOf } from './cities.js?v=aaffd55.12131754';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=aaffd55.12131754';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=aaffd55.12131754';
-import { PIECES, build } from './track.js?v=aaffd55.12131754';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS } from './rules.js?v=aaffd55.12131754';
-import { PROP_ICONS } from './props.js?v=aaffd55.12131754';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=aaffd55.12131754';
-import { startLights, COLORS, AI_NAMES } from './sim.js?v=aaffd55.12131754';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=aaffd55.12131754';
-import { initAppInfo } from './appinfo.js?v=aaffd55.12131754';
-import { LogoPad } from './logo.js?v=aaffd55.12131754';
+import { THREE, drawLogo } from './gfx.js?v=abf9a03.12131900';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=abf9a03.12131900';
+import { Globe } from './globe.js?v=abf9a03.12131900';
+import { World } from './world.js?v=abf9a03.12131900';
+import { Editor } from './editor.js?v=abf9a03.12131900';
+import { Racer } from './racer.js?v=abf9a03.12131900';
+import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=abf9a03.12131900';
+import { XR } from './xr.js?v=abf9a03.12131900';
+import { CITIES, CITY, flagOf } from './cities.js?v=abf9a03.12131900';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=abf9a03.12131900';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=abf9a03.12131900';
+import { PIECES, build } from './track.js?v=abf9a03.12131900';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS } from './rules.js?v=abf9a03.12131900';
+import { PROP_ICONS } from './props.js?v=abf9a03.12131900';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=abf9a03.12131900';
+import { startLights, COLORS, AI_NAMES } from './sim.js?v=abf9a03.12131900';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=abf9a03.12131900';
+import { initAppInfo } from './appinfo.js?v=abf9a03.12131900';
+import { LogoPad } from './logo.js?v=abf9a03.12131900';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -519,7 +519,8 @@ function showRules() {
     ${yn('boost', t('boostButton'))}${yn('damage', t('damage'))}
     ${seg('collisions', [['bumper', t('col_bumper')], ['ghost', t('col_ghost')]], t('collisions'))}
     ${seg('offTrack', [['gentle', t('off_gentle')], ['normal', t('off_normal')]], t('offTrack'))}
-    ${yn('assist', t('assist'))}${yn('autoThrottle', t('autoThrottle'))}${yn('catchup', t('catchup'))}${yn('flags', t('flags'))}
+    ${seg('assist', ASSISTS.map((a) => [a, t('assist_' + a)]), t('assist'))}<p class="rule-info" id="ru-assist"></p>
+    ${yn('autoThrottle', t('autoThrottle'))}${yn('catchup', t('catchup'))}${yn('flags', t('flags'))}
     ${seg('safetyCar', [['off', '❌'], ['vsc', 'VSC'], ['sc', '🚨 SC'], ['both', 'SC + VSC']], t('safetyCar'))}
     ${seg('weather', [['sun', '☀️'], ['rain', '🌧️'], ['night', '🌙'], ['snow', '❄️']], t('weather'))}
     <h3 data-t="flags"></h3>
@@ -533,6 +534,7 @@ function showRules() {
         $$('button', s).forEach((x) => x.classList.toggle('on', x.dataset.v === v));
       });
       $$('[data-num]', b).forEach((s) => { $('b', s).textContent = r[s.dataset.num]; });
+      $('#ru-assist', b).textContent = t('assistInfo_' + r.assist);
     };
     if (host) {
       $$('[data-p]', b).forEach((x) => x.addEventListener('click', () => { r = makeRules(x.dataset.p, { weather: r.weather }); paint(); }));

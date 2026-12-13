@@ -16,7 +16,7 @@ export const PRESETS = {
     tyreWear: 0, pitRequired: false, compounds: ['soft', 'medium', 'hard'],
     overtake: 'none', boost: true, boostRegen: 1.6,
     damage: false, collisions: 'bumper', offTrack: 'gentle',
-    assist: true, autoThrottle: true, weather: 'sun', flags: true, safetyCar: 'both',
+    assist: 'full', autoThrottle: true, weather: 'sun', flags: true, safetyCar: 'both',
   },
   // 2026: no DRS – Overtake mode (extra electric power when within a second
   // of the car ahead at a detection point) and a battery Boost button
@@ -25,7 +25,7 @@ export const PRESETS = {
     tyreWear: 1, pitRequired: true, compounds: ['soft', 'medium', 'hard'],
     overtake: 'overtake', boost: true, boostRegen: 1,
     damage: false, collisions: 'bumper', offTrack: 'normal',
-    assist: false, autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
+    assist: 'medium', autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
   },
   // the DRS years: a flap opens on the straights when you're close
   drs: {
@@ -33,7 +33,7 @@ export const PRESETS = {
     tyreWear: 1, pitRequired: true, compounds: ['soft', 'medium', 'hard'],
     overtake: 'drs', boost: false, boostRegen: 1,
     damage: false, collisions: 'bumper', offTrack: 'normal',
-    assist: false, autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
+    assist: 'medium', autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
   },
   // old school: no helpers at all, tyres last the whole race
   classic: {
@@ -41,7 +41,7 @@ export const PRESETS = {
     tyreWear: 0.5, pitRequired: false, compounds: ['medium'],
     overtake: 'none', boost: false, boostRegen: 1,
     damage: true, collisions: 'bumper', offTrack: 'normal',
-    assist: false, autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
+    assist: 'medium', autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
   },
   // just you and one friend (or one computer car)
   duel: {
@@ -49,7 +49,7 @@ export const PRESETS = {
     tyreWear: 0, pitRequired: false, compounds: ['soft', 'medium', 'hard'],
     overtake: 'overtake', boost: true, boostRegen: 1.2,
     damage: false, collisions: 'bumper', offTrack: 'gentle',
-    assist: true, autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
+    assist: 'high', autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
   },
 };
 export const PRESET_ORDER = ['fun', 'y2026', 'drs', 'classic', 'duel'];
@@ -59,6 +59,27 @@ export const OVERTAKE = ['none', 'overtake', 'drs'];
 export const WEATHER = ['sun', 'rain', 'night', 'snow'];
 export const SAFETY = ['off', 'vsc', 'sc', 'both'];   // after a big crash: a Virtual Safety Car, a Safety Car, either
 export const COLLISIONS = ['bumper', 'ghost'];
+// Driving aids, from a six-year-old's first race to none at all. The car is the same car at every
+// level (same tyres, same engine): the aids are the ones real cars have had, doing part of the driving.
+//   steer   the steering never asks the front tyres for more than they can give, and turns into a slide
+//   follow  the car follows the racing line; the wheel only moves it across the road
+//   keep    nearing the edge of the road, the wheel is turned back (lane keeping)
+//   brake   brakes by itself for the corner ahead, to `pace` of the grip there is (the more help,
+//           the more is kept in hand: a driver who brakes for themselves can be quicker)
+//   abs     the wheels don't lock under braking;  tc: they don't spin under power
+//   esc     brakes single wheels to stop a spin
+//   line    the racing line on the road: 2 all of it, coloured by braking; 1 the braking zones only
+export const ASSISTS = ['full', 'high', 'medium', 'low', 'off'];
+const AIDS = {
+  full: { steer: true, follow: true, keep: true, brake: true, pace: 0.86, abs: true, tc: true, esc: true, line: 2 },
+  high: { steer: true, follow: false, keep: true, brake: true, pace: 0.92, abs: true, tc: true, esc: true, line: 2 },
+  medium: { steer: true, follow: false, keep: false, brake: false, abs: true, tc: true, esc: true, line: 2 },
+  low: { steer: false, follow: false, keep: false, brake: false, abs: true, tc: true, esc: false, line: 1 },
+  off: { steer: false, follow: false, keep: false, brake: false, abs: false, tc: false, esc: false, line: 0 },
+};
+export const aidsOf = (rules) => AIDS[rules && rules.assist] || AIDS.medium;
+// (the computer's drivers: good hands, and the electronics every modern car has)
+export const AI_AIDS = { steer: true, follow: false, brake: false, abs: true, tc: true, esc: true, line: 0 };
 export const OFFTRACK = ['gentle', 'normal'];
 
 export function makeRules(preset = 'fun', over = {}) {
@@ -90,7 +111,8 @@ export function sanitizeRules(r) {
     damage: bool(r.damage, base.damage),
     collisions: pick(r.collisions, COLLISIONS, base.collisions),
     offTrack: pick(r.offTrack, OFFTRACK, base.offTrack),
-    assist: bool(r.assist, base.assist),
+    // (circuits saved before the levels have yes / no here: yes was all the help there was)
+    assist: r.assist === true ? 'full' : r.assist === false ? 'medium' : pick(r.assist, ASSISTS, base.assist),
     autoThrottle: bool(r.autoThrottle, base.autoThrottle),
     weather: pick(r.weather, WEATHER, base.weather),
     flags: bool(r.flags, base.flags),

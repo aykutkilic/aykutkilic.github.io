@@ -13,9 +13,9 @@
 //   guest → host  hello {name, color}   car {s}            emoji {e}
 //   host → guest  welcome {id, members, circuit}  members {list}  circuit {code}
 //                 start {seed, players}  lights  cars {list, phase}  done  emoji {id, e}
-import { cleanPlayerName, cleanTeamName, cleanNumber } from './names.js?v=aaffd55.12131754';
-import { encodeCircuit, decodeCircuit } from './circuit.js?v=aaffd55.12131754';
-import { COMPOUNDS } from './rules.js?v=aaffd55.12131754';
+import { cleanPlayerName, cleanTeamName, cleanNumber } from './names.js?v=abf9a03.12131900';
+import { encodeCircuit, decodeCircuit } from './circuit.js?v=abf9a03.12131900';
+import { COMPOUNDS } from './rules.js?v=abf9a03.12131900';
 
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
@@ -50,16 +50,23 @@ function openPeer(Peer, id) {
 export const newCode = () => Array.from({ length: 4 }, () => CODE_CHARS[(Math.random() * CODE_CHARS.length) | 0]).join('');
 export const cleanCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
 
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
 // a car as a short array, and back
 export function packCar(c) {
   const flags = (c.finished ? 1 : 0) | (c.boosting ? 2 : 0) | (c.drs ? 4 : 0) | (c.ot.active ? 8 : 0) | (c.pit.state ? 16 : 0) | (c.respawn > 0 ? 32 : 0) | (c.ghost > 0 ? 64 : 0);
   const r = (v, k = 100) => Math.round(v * k) / k;
-  return [c.id, r(c.x), r(c.y), r(c.h), r(c.yaw, 1000), r(c.v), r(c.steer), r(c.prog), c.lap, flags, r(c.finishT), TYRES.indexOf(c.tyre.c), r(c.best), c.pit.stops, r(c.tyre.wear)];
+  return [c.id, r(c.x), r(c.y), r(c.h), r(c.yaw, 1000), r(c.v), r(c.steer), r(c.prog), c.lap, flags, r(c.finishT), TYRES.indexOf(c.tyre.c), r(c.best), c.pit.stops, r(c.tyre.wear),
+    // (added with the tyre model: sideways speed, turning rate, gear, engine speed, throttle; a game from before reads past them)
+    r(c.vl || 0), r(c.yr || 0), c.gear | 0, Math.round((c.rpm || 0) / 50), r(c.thr || 0, 10)];
 }
 export function unpackCar(car, a) {
-  const [, x, y, h, yaw, v, steer, prog, lap, flags, finishT, tyre, best, stops, wear] = a;
+  const [, x, y, h, yaw, v, steer, prog, lap, flags, finishT, tyre, best, stops, wear, vl, yr, gear, rpm, thr] = a;
   if (![x, y, h, yaw, v, prog].every(Number.isFinite)) return;
-  car.remote = { x, y, h, yaw, v, at: performance.now() };
+  const num = (n, d = 0) => (Number.isFinite(n) ? n : d);
+  car.remote = { x, y, h, yaw, v, vl: num(vl), at: performance.now() };
+  car.vl = num(vl); car.yr = num(yr); car.thr = clamp01(num(thr, v > 1 ? 0.6 : 0));
+  // (a game from before the gears sends none: about the right note for its speed)
+  car.gear = Number.isFinite(gear) ? Math.min(8, Math.max(0, gear | 0)) : Math.min(8, 1 + Math.floor(Math.abs(v) / 11)); car.rpm = Number.isFinite(rpm) ? Math.min(14000, Math.max(0, rpm * 50)) : 6000 + ((Math.abs(v) % 11) / 11) * 6000;
   car.v = v; car.steer = steer; car.prog = prog; car.lap = lap | 0;
   car.finished = !!(flags & 1); car.boosting = !!(flags & 2); car.drs = !!(flags & 4); car.ot.active = !!(flags & 8);
   car.pit.state = flags & 16 ? 'x' : ''; car.respawn = flags & 32 ? 0.3 : 0; car.ghost = flags & 64 ? 0.5 : 0;

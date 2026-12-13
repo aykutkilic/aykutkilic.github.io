@@ -198,6 +198,13 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .lights i.on { background: #ff2020; box-shadow: 0 0 24px #ff2020; }
 .speedo { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 14px); left: 50%; transform: translateX(-50%); text-align: center; color: #fff; text-shadow: 0 3px 0 var(--ink); }
 .spd { font-size: 54px; font-variant-numeric: tabular-nums; line-height: 1; }
+.gear { display: inline-block; min-width: 30px; margin-right: 8px; padding: 2px 6px; font-size: 28px; line-height: 1; vertical-align: 12px; background: #0008; border: 2px solid var(--ink); border-radius: 8px; text-shadow: none; }
+.revs { display: flex; gap: 3px; justify-content: center; margin-bottom: 5px; }
+.revs i { width: 13px; height: 8px; border-radius: 3px; background: #0006; border: 2px solid var(--ink); }
+.revs i.on { background: #37e06b; }
+.revs i:nth-child(n+5).on { background: #ffd23f; }
+.revs i:nth-child(n+8).on { background: #ff3b3b; }
+.rule-info { margin: -2px 0 8px; font-size: 13px; font-weight: 700; opacity: 0.8; line-height: 1.3; }
 .speedo small { font-weight: 900; font-size: 14px; display: block; }
 .tyre { display: flex; gap: 6px; align-items: center; justify-content: center; margin-top: 4px; }
 .tdot { width: 22px; height: 22px; border-radius: 50%; border: 5px solid #222; display: inline-block; box-shadow: 0 0 0 2px #fff; }

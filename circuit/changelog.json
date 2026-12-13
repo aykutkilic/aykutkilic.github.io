@@ -1,7 +1,29 @@
 {
   "app": "Circuit Maker",
-  "upTo": "6ecaeea7d111d20cd238b63018dbc81e682a55cc",
+  "upTo": "3d92d884e8dfb79b98baaef0858c331a23a4b768",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "at": "2026-12-13T19:00:21.352Z",
+      "commit": "3d92d884e8dfb79b98baaef0858c331a23a4b768",
+      "features": [
+        "Cars now have realistic physics, with tyre grip, weight transfer, downforce, an engine with eight gears and impacts with walls and other cars.",
+        "Five levels of driving help are available, including braking and passing assistance at the higher levels.",
+        "A racing line based on how the car actually handles has been added."
+      ],
+      "changes": [
+        "Classic now starts on Medium driving help.",
+        "Grip now depends on the tyres, weather, wear and the surface under each side of the car."
+      ],
+      "improvements": [
+        "Lane keeping at High help now looks around the bend and only steers you away from the edge."
+      ],
+      "fixes": [
+        "Cars no longer jump sideways on corners.",
+        "Lap distance no longer jumps where the circuit closes into a loop.",
+        "Track height now changes smoothly, without sudden changes in slope."
+      ]
+    },
     {
       "date": "2026-12-13",
       "at": "2026-12-13T17:54:47.433Z",

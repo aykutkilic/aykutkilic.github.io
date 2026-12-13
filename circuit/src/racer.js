@@ -1,20 +1,23 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=aaffd55.12131754';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT } from './sim.js?v=aaffd55.12131754';
-import { carModel, updateCar, setTyreColor } from './car.js?v=aaffd55.12131754';
-import { Particles } from './fx.js?v=aaffd55.12131754';
-import { COMPOUNDS } from './rules.js?v=aaffd55.12131754';
-import { t, applyDom } from './i18n.js?v=aaffd55.12131754';
-import { sfx, engineSound, othersSound, silence, unlock } from './audio.js?v=aaffd55.12131754';
-import { ahead, pointAt, bankLift, pitRange, STEP } from './track.js?v=aaffd55.12131754';
-import { safetyCarModel } from './safetycar.js?v=aaffd55.12131754';
+import { THREE } from './gfx.js?v=abf9a03.12131900';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu } from './sim.js?v=abf9a03.12131900';
+import { carModel, updateCar, setTyreColor } from './car.js?v=abf9a03.12131900';
+import { Particles } from './fx.js?v=abf9a03.12131900';
+import { COMPOUNDS, aidsOf } from './rules.js?v=abf9a03.12131900';
+import { racingLine, speedProfile } from './line.js?v=abf9a03.12131900';
+import { t, applyDom } from './i18n.js?v=abf9a03.12131900';
+import { CAR } from './vehicle.js?v=abf9a03.12131900';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=abf9a03.12131900';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=abf9a03.12131900';
+import { safetyCarModel } from './safetycar.js?v=abf9a03.12131900';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
 const code = (name) => (String(name || '').normalize('NFD').replace(/[^\p{L}]/gu, '').toUpperCase().slice(0, 3) || '???').replace(/[<>&]/g, '');
 const fmt = (s) => { if (!s && s !== 0) return '–'; const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r < 10 ? '0' : ''}${r.toFixed(2)}`; };
+const LINE_N = 70; // pieces of racing line shown ahead of the car (4 m each)
 const HELMETS = ['#ffd23b', '#ffffff', '#ff8a00', '#22c55e', '#2f7bff', '#ff5fb7'];
 
 export class Racer {
@@ -27,6 +30,17 @@ export class Racer {
     world.scene.add(this.fx.points);
     this.scCar = safetyCarModel();
     world.scene.add(this.scCar.group);
+    // the racing line painted on the road ahead of the player's car (a driving aid)
+    {
+      const g = new THREE.BufferGeometry(), n = LINE_N + 1, idx = [];
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 8), 4));
+      for (let k = 0; k < LINE_N; k++) idx.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2);
+      g.setIndex(idx);
+      this.lineMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+      this.lineMesh.frustumCulled = false; this.lineMesh.renderOrder = 2; this.lineMesh.visible = false;
+      world.scene.add(this.lineMesh);
+    }
     this.keys = new Set();
     this.touch = { left: false, right: false, gas: false, brake: false, boost: false, ot: false };
     this.tilt = null; this.useTilt = false;
@@ -66,6 +80,7 @@ export class Racer {
       car.remote = null;
     });
     this.me = this.race.cars.find((c) => c.id === this.localId) || this.race.cars[0];
+    this.buildLine();
     this.camMode = 0;
     this.finishedShown = false;
     this.results.hidden = true;
@@ -84,10 +99,56 @@ export class Racer {
 
   stop() {
     this.race = null;
+    if (this.lineMesh) this.lineMesh.visible = false;
     this.root.hidden = true;
     silence();
     this.world.clear('cars');
     this.models.clear();
+  }
+
+  // ---- the racing line on the road -------------------------------------------------
+  // where its two edges are, all the way round (the road's height there, banking and hills included)
+  buildLine() {
+    const T = this.race.T, L = racingLine(T), n = T.n, w = 0.55;
+    const e = this.lineEdges = new Float32Array(n * 6);
+    for (let i = 0; i < n; i++) {
+      for (let s = 0; s < 2; s++) {
+        const p = pointAt(T, i, L.lat[i] + (s ? w : -w));
+        // (just above the road's surface, which is drawn a little above the ground and leans with the camber)
+        e[i * 6 + s * 3] = p.x; e[i * 6 + s * 3 + 1] = surfaceH(T, i, L.lat[i] + (s ? w : -w)) + 0.17; e[i * 6 + s * 3 + 2] = p.y;
+      }
+    }
+    this.lineApex = new Uint8Array(n);
+    for (const i of L.apex) this.lineApex[i] = 1;
+  }
+  // Painted from just ahead of the car: green where it can go faster, yellow where it is at the speed
+  // the corner ahead allows, red where it must brake. (The colour at each point is for the car's speed
+  // now, so the red reaches the car at the moment to brake.) With less help, only the braking is shown.
+  updateLine() {
+    const race = this.race, me = this.me, show = aidsOf(race.rules).line;
+    const on = show > 0 && me.human && !me.finished && !me.pit.state && race.phase !== 'done' && this.camMode !== 3;
+    this.lineMesh.visible = on;
+    if (!on) return;
+    const T = race.T, n = T.n, e = this.lineEdges, pos = this.lineMesh.geometry.attributes.position, col = this.lineMesh.geometry.attributes.color;
+    // (for the tyres as they are now: worn, or wrong for the weather, the braking comes earlier)
+    const dmg = me.damage || 0, P = speedProfile(T, tyreMu(race, me) * (aidsOf(race.rules).pace || 0.94), 1 - 0.3 * dmg, 1 + 0.3 * dmg), v = Math.max(me.v, 8);
+    const first = me.i + 2;
+    for (let k = 0; k <= LINE_N; k++) {
+      const i = ((first + k) % n + n) % n, r = v / P.lim[i];
+      // green → yellow → red as the car's speed nears and passes what this point allows
+      const hot = clamp((r - 0.9) / 0.16, 0, 1), cool = clamp((r - 0.78) / 0.12, 0, 1);
+      let R = cool, G = 1 - hot * 0.85, B = 0.15 * (1 - cool);
+      let a = Math.min(1, (k + 1) / 3) * Math.min(1, (LINE_N - k) / 14) * 0.8;
+      if (show < 2) a *= clamp((r - 0.86) / 0.08, 0, 1);
+      // (the apex of each corner: a white mark across the line)
+      if (this.lineApex[i]) { R = G = B = 1; a = Math.min(1, a * 1.5); }
+      for (let s = 0; s < 2; s++) {
+        const o = (k * 2 + s) * 3, c = (k * 2 + s) * 4;
+        pos.array[o] = e[i * 6 + s * 3]; pos.array[o + 1] = e[i * 6 + s * 3 + 1]; pos.array[o + 2] = e[i * 6 + s * 3 + 2];
+        col.array[c] = R; col.array[c + 1] = G; col.array[c + 2] = B; col.array[c + 3] = a;
+      }
+    }
+    pos.needsUpdate = true; col.needsUpdate = true;
   }
 
   // ---- HUD ------------------------------------------------------------------------
@@ -113,7 +174,7 @@ export class Racer {
           </div>
         </div>
         <div class="lights"><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="speedo"><b class="spd">0</b><small data-t="kmh"></small><div class="tyre"><span class="tdot"></span><span class="twear"><i></i></span></div><div class="energy"><i></i></div></div>
+        <div class="speedo"><div class="revs">${'<i></i>'.repeat(10)}</div><b class="gear">N</b><b class="spd">0</b><small data-t="kmh"></small><div class="tyre"><span class="tdot"></span><span class="twear"><i></i></span></div><div class="energy"><i></i></div></div>
         <div class="ctrl ctrl-l">
           <button class="pad steer-l" aria-label="left">◀</button>
           <button class="pad steer-r" aria-label="right">▶</button>
@@ -294,12 +355,15 @@ export class Racer {
       const r = car.remote, k = Math.min(1, dt * 12);
       // extrapolate a little from the last report
       const age = Math.min(0.25, (performance.now() - r.at) / 1000);
-      const tx = r.x + Math.cos(r.yaw) * r.v * age, ty = r.y + Math.sin(r.yaw) * r.v * age;
+      const tx = r.x + (Math.cos(r.yaw) * r.v - Math.sin(r.yaw) * (r.vl || 0)) * age, ty = r.y + (Math.sin(r.yaw) * r.v + Math.cos(r.yaw) * (r.vl || 0)) * age;
       if (Math.hypot(tx - car.x, ty - car.y) > 25) { car.x = tx; car.y = ty; }
       car.x += (tx - car.x) * k; car.y += (ty - car.y) * k;
       let dy = r.yaw - car.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
       car.yaw += dy * k;
       car.h += (r.h - car.h) * k;
+      // where on the road that is (the help that brakes for and passes other cars goes by it)
+      const q = nearest(race.T, car.x, car.y, car.i);
+      if (Math.abs(q.lat) > race.T.width) { const g = nearest(race.T, car.x, car.y); car.i = g.i; car.lat = g.lat; } else { car.i = q.i; car.lat = q.lat; }
     }
     for (const car of race.cars) {
       const m = this.models.get(car.id);
@@ -316,14 +380,23 @@ export class Racer {
     if (!this.paused) this.emit(dt);
     this.fx.update(dt, this.world.camera, this.world.renderer.domElement.height);
     this.updateHud();
+    this.updateLine();
     this.updateTower();
     this.updateSafetyCar(dt);
     // sound
     const me = this.me;
-    engineSound(Math.abs(me.v), this.lastInput?.thr || (race.rules.autoThrottle ? 1 : 0), race.phase !== 'done' || !me.finished, me.boosting);
-    let near = 999, nv = 0;
-    for (const c of race.cars) if (c !== me) { const d = Math.hypot(c.x - me.x, c.y - me.y); if (d < near) { near = d; nv = c.v; } }
-    othersSound(near, nv);
+    engineSound(me.rpm || 4500, me.thr || 0, race.phase !== 'done' || !me.finished, me.boosting);
+    let near = 999, other = null;
+    for (const c of race.cars) if (c !== me) { const d = Math.hypot(c.x - me.x, c.y - me.y); if (d < near) { near = d; other = c; } }
+    if (other) {
+      // how fast the gap to it is closing, along the line between the two cars
+      const ux = (other.x - me.x) / (near || 1), uy = (other.y - me.y) / (near || 1);
+      const closing = (Math.cos(me.yaw) * me.v - Math.cos(other.yaw) * other.v) * ux + (Math.sin(me.yaw) * me.v - Math.sin(other.yaw) * other.v) * uy;
+      othersSound(near, other.rpm || 4500 + Math.abs(other.v) * 90, closing);
+    } else othersSound(999, 4500);
+    // tyres: sliding sideways, spinning under power, locked under the brakes
+    const slide = me.air || me.pit.state || this.paused || Math.abs(me.v) + Math.abs(me.vl) < 6 ? 0 : Math.max((Math.abs(me.slipR) - 0.12) / 0.25, (Math.abs(me.slipF) - 0.16) / 0.3, me.wheelspin || 0, me.locked || 0);
+    tyreSound(me.surface === 'road' || me.surface === 'kerb' ? slide : 0, race.rules.weather === 'rain' || race.rules.weather === 'snow');
     if (race.phase === 'done' && !this.finishedShown) { this.finishedShown = true; setTimeout(() => this.showResults(), 1200); }
   }
 
@@ -335,10 +408,11 @@ export class Racer {
       const m = this.models.get(c.id);
       if (!m || !m.group.visible) continue;
       if ((c.x - cam.x) ** 2 + (c.y - cam.z) ** 2 > 170 * 170) continue;
-      const v = Math.abs(c.v);
+      const v = Math.hypot(c.v, c.vl || 0);
       if (v < 4) continue;
       const off = c.surface === 'grass' || c.surface === 'sand';
-      const slide = Math.abs(c.vl || 0) > 3.2 || c.spin > 0 || (c.brk > 0.7 && v > 25);
+      // (tyres smoke when they slide: sideways past their grip, spinning under power, locked under the brakes)
+      const slide = Math.abs(c.vl || 0) > 1.5 + v * 0.13 || c.spin > 0 || (c.wheelspin || 0) > 0.35 || (c.locked || 0) > 0.35;
       const kind = off ? 'dust' : slide ? 'smoke' : rain && v > 14 ? 'spray' : null;
       if (!kind) continue;
       c.fxAcc = (c.fxAcc || 0) + dt * (kind === 'spray' ? 55 : kind === 'dust' ? 10 : 34) * Math.min(1, v / 30);
@@ -360,7 +434,19 @@ export class Racer {
       case 'light': this.setLights(e.n); sfx.light(); break;
       case 'go': this.setLights(0); sfx.go(); this.toast(t('go'), 900, 'go'); setTimeout(() => { this.hud.querySelector('.lights').hidden = true; }, 900); break;
       case 'splash': if (mine) { sfx.splash(); this.toast(t('splash') + ' 💦', 1200); } break;
-      case 'bonk': case 'bump': if (mine || e.other === this.me.id) sfx.bump(e.power); break;
+      case 'bonk': case 'bump': {
+        if (mine || e.other === this.me.id) sfx.bump(e.power);
+        // a hard hit: sparks, and bits of bodywork
+        const car = this.race.cars.find((c) => c.id === e.car);
+        if (car && e.power > 9 && Number.isFinite(e.x)) {
+          const n = Math.min(26, Math.round(e.power * 0.7)), r = () => Math.random() - 0.5, vx = Math.cos(car.yaw) * car.v, vy = Math.sin(car.yaw) * car.v;
+          for (let k = 0; k < n; k++) {
+            const bit = k % 4 === 0;
+            this.fx.spawn(e.x + r(), car.h + 0.3 + Math.random() * 0.5, e.y + r(), vx * 0.5 + r() * 14, 2 + Math.random() * 6, vy * 0.5 + r() * 14, bit ? 0.35 : 0.16, bit ? 0 : -0.1, bit ? 1.1 : 0.45, bit ? (car.color || '#222') : k % 2 ? '#ffd23f' : '#ff8a2a', bit ? 0.95 : 1);
+          }
+        }
+        break;
+      }
       case 'pitIn': if (mine) { this.toast(t('boxBox'), 1400); } break;
       case 'pitStop': if (mine) sfx.pit(); break;
       case 'otReady': if (mine) { sfx.ready(); this.toast(t('overtakeReady'), 1400, 'ot'); } break;
@@ -533,7 +619,12 @@ export class Racer {
     const n = race.cars.length;
     q('.pos').innerHTML = `<b>${me.place}</b><small>/${n}</small>`;
     q('.lapc').textContent = t('lap', { n: clamp(me.lap + 1, 1, race.rules.laps), total: race.rules.laps });
-    q('.spd').textContent = Math.round(Math.abs(me.v) * 3.6);
+    q('.spd').textContent = Math.round(Math.hypot(me.v, me.vl || 0) * 3.6);
+    // the gear, and the shift lights: they fill as the engine nears its change-up point
+    const gear = me.gear === -1 ? 'R' : race.phase !== 'race' && !me.finished && Math.abs(me.v) < 0.5 ? 'N' : String(me.gear || 1);
+    if (gear !== this.gearShown) { this.gearShown = gear; q('.gear').textContent = gear; }
+    const lit = Math.round(clamp(((me.rpm || 0) - 6500) / (CAR.shiftUp - 6500), 0, 1) * 10);
+    if (lit !== this.revsShown) { this.revsShown = lit; this.hud.querySelectorAll('.revs i').forEach((el, k) => el.classList.toggle('on', k < lit)); }
     const cur = race.raceT0 ? race.t - me.lapStart : 0;
     q('.times').innerHTML = `${fmt(race.phase === 'race' ? cur : 0)}<br><small>⭐ ${fmt(me.best)}</small>`;
     const comp = COMPOUNDS[me.tyre.c];

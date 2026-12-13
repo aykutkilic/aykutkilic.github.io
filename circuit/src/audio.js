@@ -35,30 +35,48 @@ function makeEngine(vol) {
   return { o1, o2, f, g, vol };
 }
 
-// v: m/s, thr 0..1, on: making noise at all
-export function engineSound(v, thr, on, boost = false) {
+// The engine's note is its real speed: a V6 fires three times a turn, so 12 000 rpm is 600 Hz. (Played
+// an octave down with the octave below that under it, which is kinder through a phone's speaker.)
+const note = (rpm) => Math.max(40, (rpm / 60) * 3 * 0.5);
+// rpm: engine speed, thr 0..1, on: making noise at all
+export function engineSound(rpm, thr, on, boost = false) {
   if (!ctx) return;
   if (!engine) { engine = makeEngine(0.16); others = makeEngine(0.05); }
-  const gears = [0, 18, 32, 46, 60, 74, 200];
-  let g = 1;
-  while (v > gears[g]) g++;
-  const lo = gears[g - 1], hi = gears[g];
-  const rpm = 0.35 + 0.65 * ((v - lo) / Math.max(1, hi - lo));
-  const f = 55 + rpm * 120 + g * 8 + (boost ? 25 : 0);
+  const f = note(rpm) * (boost ? 1.03 : 1);
   const t = ctx.currentTime;
-  engine.o1.frequency.setTargetAtTime(f, t, 0.03);
-  engine.o2.frequency.setTargetAtTime(f * 0.5, t, 0.03);
-  engine.f.frequency.setTargetAtTime(500 + thr * 1400 + (boost ? 600 : 0), t, 0.05);
-  engine.g.gain.setTargetAtTime(on ? engine.vol * (0.5 + thr * 0.5) : 0, t, 0.08);
+  engine.o1.frequency.setTargetAtTime(f, t, 0.02);
+  engine.o2.frequency.setTargetAtTime(f * 0.5, t, 0.02);
+  // (off the throttle the engine is muffled; on it, it opens up, more so the faster it turns)
+  engine.f.frequency.setTargetAtTime(350 + thr * (900 + rpm * 0.09) + (boost ? 600 : 0), t, 0.05);
+  engine.g.gain.setTargetAtTime(on ? engine.vol * (0.4 + thr * 0.6) : 0, t, 0.06);
 }
-export function othersSound(near, v) {
+// the nearest other car: its own engine note, bent by how fast it is closing (Doppler; sound at 343 m/s)
+export function othersSound(near, rpm, closing = 0) {
   if (!ctx || !others) return;
   const t = ctx.currentTime;
-  others.o1.frequency.setTargetAtTime(70 + v * 2.2, t, 0.1);
-  others.o2.frequency.setTargetAtTime(35 + v * 1.1, t, 0.1);
-  others.g.gain.setTargetAtTime(others.vol * Math.max(0, 1 - near / 80), t, 0.1);
+  const f = note(rpm) * (343 / (343 - Math.max(-120, Math.min(120, closing))));
+  others.o1.frequency.setTargetAtTime(f, t, 0.06);
+  others.o2.frequency.setTargetAtTime(f * 0.5, t, 0.06);
+  others.f.frequency.setTargetAtTime(600 + 900 * Math.max(0, 1 - near / 60), t, 0.1);
+  others.g.gain.setTargetAtTime(others.vol * Math.max(0, 1 - near / 80) ** 1.5 * 1.6, t, 0.1);
 }
-export function silence() { if (engine) { engine.g.gain.value = 0; others.g.gain.value = 0; } }
+// tyres past their grip: a squeal on a dry road (level 0..1), a hiss on a wet one
+let squeal = null;
+export function tyreSound(level, wet = false) {
+  if (!ctx) return;
+  if (!squeal) {
+    const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass';
+    const g = ctx.createGain(); g.gain.value = 0;
+    src.connect(f); f.connect(g); g.connect(master); src.start();
+    squeal = { f, g };
+  }
+  const t = ctx.currentTime, l = Math.max(0, Math.min(1, level));
+  squeal.f.frequency.setTargetAtTime(wet ? 2600 : 1250 + l * 500, t, 0.05);
+  squeal.f.Q.setTargetAtTime(wet ? 0.7 : 9, t, 0.05);
+  squeal.g.gain.setTargetAtTime(l * (wet ? 0.1 : 0.5), t, 0.06);
+}
+export function silence() { if (engine) { engine.g.gain.value = 0; others.g.gain.value = 0; } if (squeal) squeal.g.gain.value = 0; }
 
 export function beep(freq = 440, dur = 0.25, type = 'square', vol = 0.2) {
   if (!ctx) return;

@@ -1,8 +1,8 @@
 // The globe on the home screen: a cartoon Earth with a pin on every city.
 // Drag to spin it, pinch or scroll to zoom, tap a pin (or its label).
-import { THREE, mat } from './gfx.js?v=aaffd55.12131754';
-import { LAND } from './land.js?v=aaffd55.12131754';
-import { CITIES, flagOf } from './cities.js?v=aaffd55.12131754';
+import { THREE, mat } from './gfx.js?v=abf9a03.12131900';
+import { LAND } from './land.js?v=abf9a03.12131900';
+import { CITIES, flagOf } from './cities.js?v=abf9a03.12131900';
 
 const R = 100;
 

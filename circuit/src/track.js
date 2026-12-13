@@ -16,7 +16,7 @@ export const HALF = PLOT / 2;
 export const STEP = 4;            // m between samples
 export const MIN_RADIUS = 16;     // m, the tightest hairpin
 export const BRIDGE_H = 8;        // m, how high a crossing goes over
-export const BRIDGE_RAMP = 90;    // m of ramp each side of a crossing
+export const BRIDGE_RAMP = 128;   // m of ramp each side of a crossing
 export const BRIDGE_SPAN = 8;     // samples each side of a crossing that are a real bridge (on pillars, clear beneath)
 export const DEFAULT_WIDTH = 14;  // m
 
@@ -58,6 +58,28 @@ export function resample(pts, step, closed = true) {
     if (Math.hypot(f[0] - l[0], f[1] - l[1]) < step * 0.5) out.pop();
   }
   return out;
+}
+
+// A closed loop resampled to n equal steps as near `step` as its length allows (the closing piece
+// too: every sample is the same distance along the lap from the next). Twice, because the first
+// pass's chords cut the corners a little.
+export function resampleLoop(pts, step) {
+  for (let pass = 0; pass < 3; pass++) {
+    const n = pts.length;
+    let L = 0;
+    const acc = [0];
+    for (let i = 0; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; L += Math.hypot(b[0] - a[0], b[1] - a[1]); acc.push(L); }
+    const m = Math.max(3, Math.round(L / step)), out = [];
+    let seg = 0;
+    for (let k = 0; k < m; k++) {
+      const d = (k * L) / m;
+      while (seg < n - 1 && acc[seg + 1] < d) seg++;
+      const a = pts[seg], b = pts[(seg + 1) % n], t = (d - acc[seg]) / (acc[seg + 1] - acc[seg] || 1);
+      out.push([lerp(a[0], b[0], t), lerp(a[1], b[1], t)]);
+    }
+    pts = out;
+  }
+  return pts;
 }
 
 // Douglas–Peucker, open polyline
@@ -333,7 +355,7 @@ export function build(track, opts = {}) {
   let pts = catmull(ctrl, 10);
   pts = resample(pts, STEP);
   pts = relax(pts, MIN_RADIUS + width * 0.25);
-  pts = resample(pts, STEP);
+  pts = resampleLoop(pts, STEP);
   // run clockwise on screen (y south: positive signed area in x/y means clockwise when drawn with y down)
   if (signedArea(pts) < 0 && !track.reverse) pts.reverse();
   else if (signedArea(pts) > 0 && track.reverse) pts.reverse();
@@ -343,7 +365,7 @@ export function build(track, opts = {}) {
   const x = new Float32Array(n), y = new Float32Array(n);
   for (let i = 0; i < n; i++) { x[i] = pts[i][0]; y[i] = pts[i][1]; }
   const tx = new Float32Array(n), ty = new Float32Array(n), nx = new Float32Array(n), ny = new Float32Array(n);
-  const s = new Float32Array(n), k = new Float32Array(n);
+  const s = new Float32Array(n), k = new Float32Array(n), ds = new Float32Array(n);
   let L = 0;
   for (let i = 0; i < n; i++) {
     const a = (i - 1 + n) % n, b = (i + 1) % n;
@@ -354,7 +376,8 @@ export function build(track, opts = {}) {
     // normal points to the right of travel (x east, y south: right of (dx,dy) is (-dy, dx))
     nx[i] = -dy; ny[i] = dx;
     s[i] = L;
-    L += Math.hypot(x[b] - x[i], y[b] - y[i]);
+    ds[i] = Math.hypot(x[b] - x[i], y[b] - y[i]) || STEP;
+    L += ds[i];
     k[i] = curvature3(pts[a], pts[i], pts[b]);
   }
   const ks = smoothArr(k, 6);
@@ -378,8 +401,11 @@ export function build(track, opts = {}) {
     for (let o = -ramp; o <= ramp; o++) {
       const i = (c.over + o + n) % n;
       const a = Math.abs(o);
-      // (flat over the span, then a half-cosine down: no kinks for a car to fly off)
-      const lift = a <= BRIDGE_SPAN ? BRIDGE_H : BRIDGE_H * (0.5 + 0.5 * Math.cos(((a - BRIDGE_SPAN) / (ramp - BRIDGE_SPAN)) * Math.PI));
+      // Flat over the span, then down in two arcs of one radius, a crest and then a dip (as roads
+      // are built: it is the gentlest crest a ramp this long can have). At ~250 m radius the wings
+      // press the car down harder than the crest lifts it, so it stays on the road at any speed.
+      const u = (a - BRIDGE_SPAN) / (ramp - BRIDGE_SPAN);
+      const lift = a <= BRIDGE_SPAN ? BRIDGE_H : BRIDGE_H * (u < 0.5 ? 1 - 2 * u * u : 2 * (1 - u) * (1 - u));
       h[i] = Math.max(h[i], lift);
     }
   }
@@ -402,7 +428,7 @@ export function build(track, opts = {}) {
     }
   }
 
-  // banking leans into corners a little (cartoon, not physics)
+  // the road is cambered into its corners, as race tracks are (at most ~3°)
   const bank0 = new Float32Array(n);
   for (let i = 0; i < n; i++) bank0[i] = clamp(ks[i] * 4, -0.14, 0.14);
   // (eased in and out over some 30 m, as a real track's banking is: no lip for a car to take off from)
@@ -429,7 +455,7 @@ export function build(track, opts = {}) {
   const pitHalf = Math.round(Math.min(Math.max(straightLen * 0.45, 90), 220) / STEP);
 
   const built = {
-    n, x, y, tx, ty, nx, ny, s, k: ks, h: hs, bank, length: L, width, crossings, embank: embankOf(n, crossings),
+    n, x, y, tx, ty, nx, ny, s, ds, k: ks, h: hs, bank, length: L, width, crossings, embank: embankOf(n, crossings),
     start, pit: { centre: pitCentre, half: pitHalf, side: pitSide, offset: width / 2 + 9, speed: 22 },
     insideSide, straightLen,
   };
@@ -490,7 +516,25 @@ export const bankLift = (T, i, lat) => surfaceH(T, i, lat) - T.h[i];
 export const uToIndex = (T, u) => wrap(T, Math.round(u * T.n));
 export const indexToU = (T, i) => wrap(T, i) / T.n;
 
-// nearest sample to (px, py); search only around `hint` (±win samples) when given,
+// ---- the road's own frame ---------------------------------------------------------------------------
+// Between two samples the centre line is the chord, and the road's normal turns evenly from one
+// sample's to the next's. A point is (i + t, lat): along that chord, then lat along the normal there.
+// pointAt and nearest are each other's inverse in this frame, so a car's lateral position has no
+// jumps where samples meet, on the inside or the outside of a corner.
+
+// the normal (unit) at sample position i + t
+function normalAt(T, a, b, t) {
+  const nx = lerp(T.nx[a], T.nx[b], t), ny = lerp(T.ny[a], T.ny[b], t), l = Math.hypot(nx, ny) || 1;
+  return [nx / l, ny / l];
+}
+// the centre line's height at i + t: a smooth curve through the samples (its slope has no steps,
+// which the cars' suspension would feel at speed)
+export function heightAt(T, i, t) {
+  const a = wrap(T, i), b = wrap(T, i + 1), p = T.h[wrap(T, i - 1)], q = T.h[wrap(T, i + 2)], h0 = T.h[a], h1 = T.h[b];
+  return h0 + 0.5 * t * (h1 - p + t * (2 * p - 5 * h0 + 4 * h1 - q + t * (3 * (h0 - h1) + q - p)));
+}
+
+// (px, py) in the road's frame; search only around `hint` (±win samples) when given,
 // so a car on a bridge stays on its own piece of road
 export function nearest(T, px, py, hint = -1, win = 40) {
   let best = Infinity, bi = 0;
@@ -506,32 +550,37 @@ export function nearest(T, px, py, hint = -1, win = 40) {
       if (d < best) { best = d; bi = i; }
     }
   }
-  // refine between bi and its neighbours
-  const i0 = bi, i1 = wrap(T, bi + 1), im = wrap(T, bi - 1);
-  const proj = (a, b) => {
-    const ax = T.x[a], ay = T.y[a], bx = T.x[b], by = T.y[b];
-    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
-    const t = clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1);
-    const qx = ax + dx * t, qy = ay + dy * t;
-    return { t, d2: (px - qx) ** 2 + (py - qy) ** 2, a, b };
-  };
-  let p = proj(i0, i1);
-  const q = proj(im, i0);
-  if (q.d2 < p.d2) p = q;
-  const a = p.a, b = p.b;
-  const lat = (px - (T.x[a] + (T.x[b] - T.x[a]) * p.t)) * T.nx[a] + (py - (T.y[a] + (T.y[b] - T.y[a]) * p.t)) * T.ny[a];
-  const dist = (T.s[a] + p.t * STEP) % T.length;
-  return { i: a, t: p.t, lat, dist, d: Math.sqrt(p.d2) };
+  // start on the chord before or after the nearest sample, whichever the point projects onto
+  let a = bi, t = 0;
+  {
+    const b = wrap(T, bi + 1), dx = T.x[b] - T.x[bi], dy = T.y[b] - T.y[bi];
+    const u = ((px - T.x[bi]) * dx + (py - T.y[bi]) * dy) / (dx * dx + dy * dy || 1);
+    if (u < 0) { a = wrap(T, bi - 1); t = 1; } else t = Math.min(1, u);
+  }
+  // Newton: the t at which the point lies on the normal (it moves on to the next chord if need be)
+  let lat = 0;
+  for (let it = 0; it < 6; it++) {
+    const b = wrap(T, a + 1), L = T.ds[a];
+    const [nx, ny] = normalAt(T, a, b, t);
+    const rx = px - lerp(T.x[a], T.x[b], t), ry = py - lerp(T.y[a], T.y[b], t);
+    lat = rx * nx + ry * ny;
+    const f = rx * ny - ry * nx;                                          // along the tangent (ny, -nx)
+    if (Math.abs(f) < 1e-4) break;
+    const turn = Math.asin(clamp(T.nx[a] * T.ny[b] - T.ny[a] * T.nx[b], -1, 1)); // the normal's turn over this chord
+    t += f / Math.max(L * 0.3, L - lat * turn);
+    if (t < 0) { a = wrap(T, a - 1); t = Math.max(0, t * (L / T.ds[a]) + 1); }
+    else if (t > 1) { t = Math.min(1, (t - 1) * (L / T.ds[b])); a = b; }
+  }
+  const dist = (T.s[a] + t * T.ds[a]) % T.length;
+  return { i: a, t, lat, dist, d: Math.abs(lat) };
 }
 
 // a point on the track at sample-index position f (fractional), lateral offset lat
 export function pointAt(T, f, lat = 0) {
   const i = Math.floor(f), t = f - i;
   const a = wrap(T, i), b = wrap(T, i + 1);
-  const x = lerp(T.x[a], T.x[b], t) + lerp(T.nx[a], T.nx[b], t) * lat;
-  const y = lerp(T.y[a], T.y[b], t) + lerp(T.ny[a], T.ny[b], t) * lat;
-  const h = lerp(T.h[a], T.h[b], t);
-  return { x, y, h, tx: lerp(T.tx[a], T.tx[b], t), ty: lerp(T.ty[a], T.ty[b], t) };
+  const [nx, ny] = normalAt(T, a, b, t);
+  return { x: lerp(T.x[a], T.x[b], t) + nx * lat, y: lerp(T.y[a], T.y[b], t) + ny * lat, h: heightAt(T, a, t), tx: ny, ty: -nx };
 }
 
 // distance along the lap from sample a forward to sample b (0..length)
