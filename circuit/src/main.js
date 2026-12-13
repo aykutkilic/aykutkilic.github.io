@@ -1,0 +1,724 @@
+// The app: the globe → the editor → the race, rooms with friends, the
+// headset. One canvas, one renderer; whichever screen is up draws.
+import { THREE, drawLogo } from './gfx.js';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js';
+import { Globe } from './globe.js';
+import { World } from './world.js';
+import { Editor } from './editor.js';
+import { Racer } from './racer.js';
+import { Room, cleanCode, unpackCar } from './net.js';
+import { XR } from './xr.js';
+import { CITIES, CITY, flagOf } from './cities.js';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js';
+import { PIECES, build } from './track.js';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS } from './rules.js';
+import { PROP_ICONS } from './props.js';
+import { cleanPlayerName, cleanRoomName } from './names.js';
+import { startLights, COLORS } from './sim.js';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+// ---- the renderer ------------------------------------------------------------------
+
+const canvas = $('#view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const world = new World(renderer);
+const globe = new Globe(renderer, $('#pin-labels'));
+globe.attach(canvas);
+const editor = new Editor(world, canvas);
+const racer = new Racer(world, $('#race'));
+const xr = new XR(renderer, world);
+let room = null;
+let screen = 'home';
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  if (!renderer.xr.isPresenting) renderer.setSize(w, h, false);
+  world.resize(w, h);
+  globe.resize(w, h);
+}
+addEventListener('resize', resize);
+resize();
+
+// ---- small helpers -------------------------------------------------------------------
+
+function toast(text, ms = 1800) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { el.hidden = true; }, ms);
+}
+function hint(key) {
+  const el = $('#ed-hint');
+  el.textContent = key ? t(key) : '';
+  clearTimeout(hint.timer);
+  if (key) hint.timer = setTimeout(() => { el.textContent = ''; }, 4500);
+}
+function modal(html, onOpen) {
+  const m = $('#modal'), body = $('.modal-body', m);
+  body.innerHTML = html;
+  applyDom(body);
+  m.hidden = false;
+  const close = () => { m.hidden = true; body.innerHTML = ''; };
+  m.onclick = (e) => { if (e.target === m) close(); };
+  $$('[data-close]', body).forEach((b) => b.addEventListener('click', close));
+  if (onOpen) onOpen(body, close);
+  return close;
+}
+function confirmBox(text, yes) {
+  modal(`<h2>${esc(text)}</h2><div class="row"><button class="big go" data-yes data-t="yes"></button><button class="big" data-close data-t="no"></button></div>`, (b, close) => {
+    $('[data-yes]', b).addEventListener('click', () => { close(); yes(); });
+  });
+}
+
+// ---- the player's profile ---------------------------------------------------------------
+
+const profile = (() => {
+  let p = {};
+  try { p = JSON.parse(localStorage.getItem('circuit.profile') || '{}'); } catch { /* none */ }
+  return { name: cleanPlayerName(p.name) || '', color: COLORS.includes(p.color) ? p.color : COLORS[0] };
+})();
+const saveProfile = () => { try { localStorage.setItem('circuit.profile', JSON.stringify(profile)); } catch { /* none */ } };
+
+function askProfile(then) {
+  modal(`<h2>🏎️ <span data-t="yourName"></span></h2>
+    <input class="text-in" id="pf-name" maxlength="16" value="${esc(profile.name)}">
+    <p class="err" id="pf-err" style="color:#d00;font-weight:800"></p>
+    <h3 data-t="carColour"></h3>
+    <div class="swatches" id="pf-col">${COLORS.map((c) => `<button style="background:${c}" data-c="${c}" class="${c === profile.color ? 'on' : ''}"></button>`).join('')}</div>
+    <div class="row"><button class="big go" id="pf-ok" data-t="ok"></button><button class="big" data-close data-t="cancel"></button></div>`, (b, close) => {
+    $$('#pf-col button', b).forEach((x) => x.addEventListener('click', () => { profile.color = x.dataset.c; $$('#pf-col button', b).forEach((y) => y.classList.toggle('on', y === x)); }));
+    $('#pf-ok', b).addEventListener('click', () => {
+      const n = cleanPlayerName($('#pf-name', b).value);
+      if (!n) { $('#pf-err', b).textContent = t('nameBad'); return; }
+      profile.name = n; saveProfile(); close(); then();
+    });
+    $('#pf-name', b).focus();
+  });
+}
+
+// ---- saved circuits ------------------------------------------------------------------------
+
+const SAVES = 'circuit.saves';
+const readSaves = () => { try { return JSON.parse(localStorage.getItem(SAVES) || '[]'); } catch { return []; } };
+const writeSaves = (s) => { try { localStorage.setItem(SAVES, JSON.stringify(s)); } catch { toast('💾 ✗'); } };
+let current = null;   // { id, circuit }
+
+async function saveCurrent(quiet = true) {
+  if (!current || editor.readOnly) return;
+  const code = await encodeCircuit(current.circuit);
+  const list = readSaves().filter((s) => s.id !== current.id);
+  list.unshift({ id: current.id, name: current.circuit.name, city: current.circuit.city, updated: Date.now(), code });
+  writeSaves(list.slice(0, 50));
+  if (!quiet) toast(t('saved') + ' 💾');
+}
+let saveTimer = null;
+const autosave = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => saveCurrent(true), 800); };
+
+function showSaves() {
+  const list = readSaves();
+  modal(`<h2>📂 <span data-t="myCircuits"></span></h2>
+    <div class="saves">${list.length ? list.map((s) => `<div class="save-item"><button class="nm" data-open="${s.id}">${CITY[s.city] ? flagOf(CITY[s.city].cc) : ''} ${esc(s.name || t('untitled'))}<small>${esc(CITY[s.city]?.name || '')} · ${new Date(s.updated).toLocaleDateString(getLang())}</small></button><button class="icon" data-del="${s.id}">🗑️</button></div>`).join('') : `<p data-t="noCircuits"></p>`}</div>
+    <div class="row"><button class="big" data-close data-t="close"></button></div>`, (b, close) => {
+    $$('[data-open]', b).forEach((x) => x.addEventListener('click', async () => {
+      const s = readSaves().find((q) => q.id === x.dataset.open);
+      if (!s) return;
+      const c = await decodeCircuit(s.code).catch(() => null);
+      if (c) { close(); openEditor(c, s.id); }
+    }));
+    $$('[data-del]', b).forEach((x) => x.addEventListener('click', () => confirmBox(t('confirmDelete'), () => { writeSaves(readSaves().filter((q) => q.id !== x.dataset.del)); showSaves(); })));
+  });
+}
+
+// ---- screens --------------------------------------------------------------------------------
+
+function show(name) {
+  screen = name;
+  $('#home').hidden = name !== 'home';
+  $('#editor').hidden = name !== 'editor';
+  $('#race').hidden = name !== 'race';
+  globe.setActive(name === 'home');
+  editor.active = name === 'editor';
+  if (name !== 'race') silence();
+}
+
+// ---- home: the globe -------------------------------------------------------------------------
+
+let pickedCity = null;
+globe.onPick = (c) => {
+  unlock(); sfx.click();
+  pickedCity = c;
+  globe.focus(c);
+  const card = $('#city-card');
+  $('.cc-flag', card).textContent = flagOf(c.cc);
+  $('.cc-name', card).textContent = c.name;
+  $('.cc-lms', card).textContent = c.lm.map((id) => LM_ICON[id] || '🏛️').join('');
+  card.hidden = false;
+  $('#city-results').innerHTML = '';
+};
+$('#btn-build').addEventListener('click', () => {
+  if (!pickedCity) return;
+  const c = newCircuit(pickedCity.id);
+  c.name = cleanRoomName(`${pickedCity.name} GP`) || '';
+  openEditor(c, null);
+  hint('hint_draw');
+});
+$('#city-search').addEventListener('input', (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  const box = $('#city-results');
+  if (!q) { box.innerHTML = ''; return; }
+  const fold = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const hits = CITIES.filter((c) => fold(c.name).includes(fold(q)) || c.id.includes(fold(q))).slice(0, 8);
+  box.innerHTML = hits.map((c) => `<button data-c="${c.id}">${flagOf(c.cc)} ${esc(c.name)}</button>`).join('');
+  $$('button', box).forEach((b) => b.addEventListener('click', () => { globe.onPick(CITY[b.dataset.c]); e.target.value = ''; }));
+});
+$('#btn-saves').addEventListener('click', showSaves);
+$('#btn-join').addEventListener('click', () => {
+  modal(`<h2>👫 <span data-t="joinFriend"></span></h2><input class="text-in" id="jn-code" maxlength="4" data-tp="enterCode" style="text-transform:uppercase;letter-spacing:8px;text-align:center;font-size:34px"><div class="row"><button class="big go" id="jn-go" data-t="join"></button><button class="big" data-close data-t="cancel"></button></div>`, (b, close) => {
+    $('#jn-code', b).focus();
+    $('#jn-go', b).addEventListener('click', () => { const c = cleanCode($('#jn-code', b).value); if (c.length === 4) { close(); joinRoom(c); } });
+  });
+});
+$('#btn-lang').addEventListener('click', () => {
+  modal(`<h2>🌐 <span data-t="language"></span></h2><div class="langs">${LANGS.map(([c, n, f]) => `<button data-l="${c}" class="${c === getLang() ? 'on' : ''}">${f} ${n}</button>`).join('')}</div>`, (b, close) => {
+    $$('[data-l]', b).forEach((x) => x.addEventListener('click', async () => { await setLang(x.dataset.l); close(); }));
+  });
+});
+$('#btn-mute').addEventListener('click', () => { setMuted(!isMuted()); $('#btn-mute').textContent = isMuted() ? '🔇' : '🔊'; });
+$('#btn-mute').textContent = isMuted() ? '🔇' : '🔊';
+
+const LM_ICON = {
+  galata: '🗼', domes: '🕌', bridgeSusp: '🌉', tvtower: '📡', tallTower: '🏢', clocktower: '🕰️', yachts: '🛥️', bigben: '🕰️', wheel: '🎡',
+  towerBridge: '🌉', eiffel: '🗼', arch: '⛩️', colosseum: '🏟️', domeChurch: '⛪', spires: '⛪', gate: '🏛️', twinDomes: '⛪', mountains: '🏔️',
+  palace: '🏰', belem: '🏰', windmill: '🌬️', canalHouses: '🏘️', atomium: '⚛️', castle: '🏰', parliament: '🏛️', parthenon: '🏛️', onion: '🕌',
+  kremlin: '🏰', casino: '🎰', spire: '📍', palaceTower: '🏢', burj: '🏙️', sailHotel: '⛵', palms: '🌴', ringTower: '💍', pyramids: '🔺',
+  sphinx: '🦁', minaret: '🕌', tableMountain: '⛰️', lighthouse: '🗼', acacias: '🌳', tokyoTower: '🗼', fuji: '🗻', pagoda: '🛕', castleJp: '🏯',
+  temple: '🛕', greatWall: '🧱', pearlTower: '🗼', skyline: '🌆', junk: '⛵', seoulTower: '🗼', marinaTowers: '🏨', twinTowers: '🏢', stupa: '🛕',
+  gateway: '⛩️', tajDome: '🕌', indiaGate: '⛩️', flameTowers: '🔥', operaHouse: '🎭', archBridge: '🌉', needleTower: '🗼', liberty: '🗽',
+  observatory: '🔭', goldenGate: '🌉', sphere: '🟡', bean: '🫘', capitol: '🏛️', cnTower: '🗼', biosphere: '🔮', sunPyramid: '🔺', angel: '👼',
+  sugarloaf: '⛰️', redeemer: '✝️', obelisk: '📍',
+};
+
+// landmark names on their buttons (proper names: the same in every language)
+const LM_NAME = {
+  galata: 'Galata', domes: 'Domes', bridgeSusp: 'Bridge', tvtower: 'TV tower', tallTower: 'Tower', clocktower: 'Clock tower', yachts: 'Yachts',
+  bigben: 'Big Ben', wheel: 'Big wheel', towerBridge: 'Tower Bridge', eiffel: 'Eiffel', arch: 'Arc', colosseum: 'Colosseo', domeChurch: 'Dome',
+  spires: 'Spires', gate: 'Brandenburg', twinDomes: 'Twin towers', mountains: 'Alps', palace: 'Palace', belem: 'Belém', windmill: 'Windmill',
+  canalHouses: 'Canal houses', atomium: 'Atomium', castle: 'Castle', parliament: 'Parliament', parthenon: 'Parthenon', onion: 'St Basil', kremlin: 'Kremlin',
+  casino: 'Casino', spire: 'Spire', palaceTower: 'Palace tower', burj: 'Burj', sailHotel: 'Sail hotel', palms: 'Palms', ringTower: 'Ring tower',
+  pyramids: 'Pyramids', sphinx: 'Sphinx', minaret: 'Minaret', tableMountain: 'Table Mountain', lighthouse: 'Lighthouse', acacias: 'Acacias',
+  tokyoTower: 'Tokyo Tower', fuji: 'Fuji', pagoda: 'Pagoda', castleJp: 'Castle', temple: 'Temple', greatWall: 'Great Wall', pearlTower: 'Pearl Tower',
+  skyline: 'Skyline', junk: 'Junk boat', seoulTower: 'N Tower', marinaTowers: 'Marina Bay', twinTowers: 'Petronas', stupa: 'Stupa', gateway: 'Gateway',
+  tajDome: 'Taj', indiaGate: 'India Gate', flameTowers: 'Flame Towers', operaHouse: 'Opera House', archBridge: 'Harbour Bridge', needleTower: 'Needle',
+  liberty: 'Liberty', observatory: 'Observatory', goldenGate: 'Golden Gate', sphere: 'Sphere', bean: 'Bean', capitol: 'Capitol', cnTower: 'CN Tower',
+  biosphere: 'Biosphere', sunPyramid: 'Pyramid', angel: 'Angel', sugarloaf: 'Sugarloaf', redeemer: 'Redeemer', obelisk: 'Obelisco',
+};
+
+// ---- the editor --------------------------------------------------------------------------------
+
+function openEditor(c, id, readOnly = false) {
+  current = { id: id || 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), circuit: c };
+  editor.readOnly = readOnly;
+  editor.load(c);
+  show('editor');
+  setViewing(false);
+  fillEditorUi();
+  setTool(c.track.pts.length >= 3 ? 'move' : 'draw');
+  if (!readOnly && !id) autosave();
+}
+
+editor.onChange = (c) => {
+  autosave();
+  fillEditorUi(true);
+  if (room?.isHost) { clearTimeout(editor.sendTimer); editor.sendTimer = setTimeout(() => room.setCircuit(c), 500); }
+};
+editor.onHint = (k) => hint(k);
+editor.onSelect = (p) => { $('#ed-select').hidden = !p || editor.readOnly; };
+
+function setTool(id) {
+  editor.setTool(id);
+  $$('#editor [data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === id));
+  $('#ed-pieces').hidden = id !== 'pieces';
+  const h = { draw: 'hint_draw', pieces: 'hint_pieces', points: 'hint_points', erase: 'hint_erase', move: 'hint_move', zone: 'hint_zone', pitbox: 'hint_pitbox', kerb: 'hint_kerb', bridge: 'hint_bridge', wall: 'hint_wall', start: 'hint_start', hill: 'hint_hill' }[id];
+  hint(h || (id.startsWith('paint:') ? 'hint_paint' : id.startsWith('place:') || id.startsWith('lm:') ? 'hint_place' : ''));
+  if (innerWidth <= 900) $$('.side').forEach((s) => s.classList.remove('open'));
+}
+
+$$('#editor [data-tool]').forEach((b) => b.addEventListener('click', () => { sfx.click(); setTool(b.dataset.tool); }));
+$('#ed-undo').addEventListener('click', () => editor.undo());
+$('#ed-redo').addEventListener('click', () => editor.redo());
+let topView = true;
+$('#ed-view').addEventListener('click', () => { topView = !topView; editor.setView(topView); });
+$('#ed-open-left').addEventListener('click', () => { $('#ed-left').classList.toggle('open'); $('#ed-right').classList.remove('open'); });
+$('#ed-open-right').addEventListener('click', () => { $('#ed-right').classList.toggle('open'); $('#ed-left').classList.remove('open'); });
+$('#ed-back').addEventListener('click', () => { saveCurrent(true); leaveRoom(); show('home'); });
+$('#ed-name').addEventListener('change', (e) => {
+  const n = cleanRoomName(e.target.value);
+  e.target.value = n;
+  editor.change(['track'], (c) => { c.name = n; });
+});
+$('#ed-city').addEventListener('click', () => { saveCurrent(true); show('home'); });
+$('#ed-examples').addEventListener('click', showExamples);
+$('#ed-sponsor').addEventListener('click', showSponsor);
+$('#ed-rules').addEventListener('click', showRules);
+$('#ed-race').addEventListener('click', () => startRace());
+$('#ed-share').addEventListener('click', shareCircuit);
+$('#ed-friends').addEventListener('click', () => (room ? showLobby() : hostRoom()));
+$('#ed-room').addEventListener('click', showLobby);
+$('#ed-pitreq').addEventListener('click', () => editor.change([], (c) => { c.rules.pitRequired = !c.rules.pitRequired; }));
+$('#ed-autokerb').addEventListener('click', () => editor.change(['track'], (c) => { c.autoKerbs = !c.autoKerbs; }));
+// Edit mode on: building. Off: the circuit turns slowly to be looked at, a big button brings the tools back.
+function setViewing(on) {
+  $('#editor').classList.toggle('viewing', on);
+  $('#ed-editmode').classList.toggle('on', !on);
+  editor.spin = on;
+  editor.setView(on ? false : topView);
+  if (on) editor.frame();
+}
+$('#ed-editmode').addEventListener('click', () => setViewing(!$('#editor').classList.contains('viewing')));
+$('#ed-backtoedit').addEventListener('click', () => setViewing(false));
+$$('#ed-select [data-sel]').forEach((b) => b.addEventListener('click', () => {
+  const k = b.dataset.sel;
+  if (k === 'rotL') editor.rotateSelected(-Math.PI / 8);
+  if (k === 'rotR') editor.rotateSelected(Math.PI / 8);
+  if (k === 'small') editor.scaleSelected(1 / 1.15);
+  if (k === 'big') editor.scaleSelected(1.15);
+  if (k === 'del') editor.deleteSelected();
+}));
+
+// the road pieces palette, with little drawings of each piece
+(function piecesUi() {
+  const box = $('#ed-pieces');
+  const svg = (id) => {
+    const p = PIECES[id];
+    let x = 4, y = 30, d = -Math.PI / 2, path = `M${x} ${y}`;
+    const n = 12;
+    for (let i = 1; i <= n; i++) {
+      let dd = d + (p.turn * (i - 0.5)) / n;
+      if (p.wiggle) dd = d + Math.sin((i / n) * Math.PI * 2) * 0.9;
+      x += Math.cos(dd) * (22 / n) * (p.len / 80); y += Math.sin(dd) * (22 / n) * (p.len / 80);
+      path += ` L${x.toFixed(1)} ${y.toFixed(1)}`;
+    }
+    return `<svg viewBox="-12 -12 40 48"><path d="${path}" fill="none" stroke="#1b1b2f" stroke-width="7" stroke-linecap="round"/><path d="${path}" fill="none" stroke="#9aa3ad" stroke-width="4" stroke-linecap="round"/></svg>`;
+  };
+  box.innerHTML = Object.keys(PIECES).map((id) => `<button class="tool" data-piece="${id}">${svg(id)}<small data-t="piece_${id}"></small></button>`).join('') + `<button class="tool" data-piece="undo">↩️<small data-t="undo"></small></button>`;
+  $$('[data-piece]', box).forEach((b) => b.addEventListener('click', () => {
+    sfx.click();
+    if (b.dataset.piece === 'undo') editor.undoPiece(); else editor.addPiece(b.dataset.piece);
+  }));
+})();
+
+function fillEditorUi(light = false) {
+  const c = current?.circuit;
+  if (!c) return;
+  const city = CITY[c.city];
+  $('#ed-name').value = c.name;
+  $('#ed-city').textContent = `${flagOf(city.cc)} ${city.name}`;
+  const lc = $('#ed-sponsor canvas'), g = lc.getContext('2d');
+  g.clearRect(0, 0, 64, 64); drawLogo(g, c.sponsor, 32, 32, 26);
+  $('#ed-rules').innerHTML = `${t('preset_' + c.rules.preset)}<small>${t('laps')}: ${c.rules.laps} · 🏎️ ${c.rules.ai}</small>`;
+  $('#ed-pitreq').classList.toggle('on', c.rules.pitRequired);
+  $('#ed-autokerb').classList.toggle('on', c.autoKerbs);
+  $('#ed-tyres').innerHTML = ['soft', 'medium', 'hard', 'wet'].map((k) => `<button class="tyre-btn ${c.rules.compounds.includes(k) ? '' : 'off'}" style="--tc:${COMPOUNDS[k].color}" data-tyre="${k}" title="${t('tyre_' + k)}">${t('tyre_' + k)[0]}</button>`).join('');
+  $$('[data-tyre]').forEach((b) => b.addEventListener('click', () => editor.change([], (cc) => {
+    const k = b.dataset.tyre, has = cc.rules.compounds.includes(k);
+    if (has && cc.rules.compounds.length > 1) cc.rules.compounds = cc.rules.compounds.filter((x) => x !== k);
+    else if (!has) cc.rules.compounds.push(k);
+  })));
+  $('#ed-weather').innerHTML = ['sun', 'rain', 'night', 'snow'].map((w) => `<button data-w="${w}" class="${c.rules.weather === w ? 'on' : ''}" title="${t('weather_' + w)}">${{ sun: '☀️', rain: '🌧️', night: '🌙', snow: '❄️' }[w]}</button>`).join('');
+  $$('[data-w]').forEach((b) => b.addEventListener('click', () => { editor.change([], (cc) => { cc.rules.weather = b.dataset.w; }); world.setWeather(b.dataset.w); }));
+  if (light) return;
+  const bld = ['hotel', 'waterfront', 'house', 'block', 'skyscraper', 'ferris', 'fountain', 'statue', 'balloon', 'marshal'];
+  $('#ed-buildings').innerHTML = bld.map((k) => `<button class="tool" data-tool="place:${k}">${PROP_ICONS[k]}<small data-t="prop_${k}"></small></button>`).join('');
+  $('#ed-landmarks').innerHTML = city.lm.map((id) => `<button class="tool" data-tool="lm:${id}" title="${id}">${LM_ICON[id] || '🏛️'}<small>${esc(LM_NAME[id] || id)}</small></button>`).join('');
+  const nat = [['paint:water', 'water', 'ground_water'], ['paint:grass', 'grass', 'ground_grass'], ['paint:sand', 'sand', 'ground_sand'], ['paint:gravel', 'gravel', 'ground_gravel'], ['paint:flowers', 'flowers', 'ground_flowers'], ['paint:plaza', 'plaza', 'ground_plaza'], ['place:tree', 'tree', 'prop_tree'], ['place:palm', 'palm', 'prop_palm'], ['place:pine', 'pine', 'prop_pine'], ['place:bush', 'bush', 'prop_bush']];
+  $('#ed-nature').innerHTML = nat.map(([tool, icon, key]) => `<button class="tool" data-tool="${tool}">${PROP_ICONS[icon]}<small data-t="${key}"></small></button>`).join('');
+  applyDom($('#editor'));
+  $$('#ed-buildings [data-tool], #ed-landmarks [data-tool], #ed-nature [data-tool]').forEach((b) => b.addEventListener('click', () => { sfx.click(); setTool(b.dataset.tool); }));
+  $$('#editor .side button, #editor .tools .tool').forEach((b) => { b.disabled = editor.readOnly && b.id !== 'ed-editmode'; });
+  $('#ed-race').hidden = editor.readOnly;
+  $('#ed-examples').hidden = editor.readOnly;
+}
+
+function showExamples() {
+  modal(`<h2>🗺️ <span data-t="examples"></span></h2><div class="tpls">${TEMPLATE_ORDER.map((id) => `<button data-tpl="${id}"><canvas width="160" height="110"></canvas>${TEMPLATES[id].icon} <span data-t="tpl_${id}"></span></button>`).join('')}</div><div class="row"><button class="big" data-close data-t="close"></button></div>`, (b, close) => {
+    $$('[data-tpl]', b).forEach((x) => {
+      const T = build({ pts: TEMPLATES[x.dataset.tpl].pts });
+      const g = $('canvas', x).getContext('2d');
+      if (T) {
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (let i = 0; i < T.n; i++) { minX = Math.min(minX, T.x[i]); maxX = Math.max(maxX, T.x[i]); minY = Math.min(minY, T.y[i]); maxY = Math.max(maxY, T.y[i]); }
+        const k = Math.min(140 / (maxX - minX), 90 / (maxY - minY));
+        g.lineJoin = 'round';
+        for (const [w, col] of [[10, '#1b1b2f'], [6, '#9aa3ad']]) {
+          g.beginPath();
+          for (let i = 0; i <= T.n; i++) { const j = i % T.n; const px = 80 + (T.x[j] - (minX + maxX) / 2) * k, py = 55 + (T.y[j] - (minY + maxY) / 2) * k; i ? g.lineTo(px, py) : g.moveTo(px, py); }
+          g.strokeStyle = col; g.lineWidth = w; g.stroke();
+        }
+      }
+      x.addEventListener('click', () => { close(); editor.applyTemplate(x.dataset.tpl); setTool('move'); });
+    });
+  });
+}
+
+const ICONS = ['⭐', '🏁', '🚀', '⚡', '🔥', '🦁', '🐯', '🦅', '🐉', '🦄', '🐬', '🍕', '🍦', '🍩', '🌈', '☀️', '🌙', '❤️', '💎', '👑', '⚽', '🎈', '🦖', '🐱'];
+const SW = ['#ff3b3b', '#ff8a00', '#ffd23b', '#22c55e', '#00d1d1', '#2f7bff', '#a855f7', '#ff5fb7', '#ffffff', '#1b1b2f'];
+function showSponsor() {
+  const c = current.circuit;
+  const sp = { ...c.sponsor };
+  modal(`<h2>🎨 <span data-t="designLogo"></span></h2>
+    <canvas class="logo-preview" width="280" height="280"></canvas>
+    <h3 data-t="shape"></h3><div class="seg" id="sp-shape">${SHAPES.map((s) => `<button data-s="${s}">${{ circle: '⚪', shield: '🛡️', star: '⭐', square: '⬜', diamond: '🔷', hexagon: '⬡' }[s]}</button>`).join('')}</div>
+    <h3 data-t="colours"></h3><div class="swatches" id="sp-bg">${SW.map((x) => `<button style="background:${x}" data-c="${x}"></button>`).join('')}</div>
+    <div class="swatches" id="sp-fg" style="margin-top:6px">${SW.map((x) => `<button style="background:${x}" data-c="${x}">A</button>`).join('')}</div>
+    <h3 data-t="text"></h3><input class="text-in" id="sp-text" maxlength="10" value="${esc(sp.text)}">
+    <h3 data-t="picture"></h3><div class="emoji-grid" id="sp-icon"><button data-i="">∅</button>${ICONS.map((i) => `<button data-i="${i}">${i}</button>`).join('')}</div>
+    <div class="row"><button class="big go" id="sp-ok" data-t="done"></button><button class="big" data-close data-t="cancel"></button></div>`, (b, close) => {
+    const draw = () => {
+      const g = $('.logo-preview', b).getContext('2d');
+      g.clearRect(0, 0, 280, 280); drawLogo(g, sp, 140, 140, 110);
+      $$('#sp-shape button', b).forEach((x) => x.classList.toggle('on', x.dataset.s === sp.shape));
+      $$('#sp-bg button', b).forEach((x) => x.classList.toggle('on', x.dataset.c === sp.bg));
+      $$('#sp-fg button', b).forEach((x) => x.classList.toggle('on', x.dataset.c === sp.fg));
+      $$('#sp-icon button', b).forEach((x) => x.classList.toggle('on', x.dataset.i === sp.icon));
+    };
+    $$('#sp-shape button', b).forEach((x) => x.addEventListener('click', () => { sp.shape = x.dataset.s; draw(); }));
+    $$('#sp-bg button', b).forEach((x) => x.addEventListener('click', () => { sp.bg = x.dataset.c; draw(); }));
+    $$('#sp-fg button', b).forEach((x) => x.addEventListener('click', () => { sp.fg = x.dataset.c; draw(); }));
+    $$('#sp-icon button', b).forEach((x) => x.addEventListener('click', () => { sp.icon = x.dataset.i; draw(); }));
+    $('#sp-text', b).addEventListener('input', (e) => { sp.text = cleanPlayerName(e.target.value).toUpperCase().slice(0, 10); draw(); });
+    $('#sp-ok', b).addEventListener('click', () => { close(); editor.change(['track'], (cc) => { cc.sponsor = sp; }); fillEditorUi(); });
+    draw();
+  });
+}
+
+function showRules() {
+  const c = current.circuit;
+  const host = !room || room.isHost;
+  let r = { ...c.rules };
+  const seg = (key, opts, label) => `<div class="row"><label>${label}</label><div class="seg" data-key="${key}">${opts.map(([v, txt]) => `<button data-v="${v}">${txt}</button>`).join('')}</div></div>`;
+  const num = (key, label, min, max) => `<div class="row"><label>${label}</label><div class="step-num" data-num="${key}" data-min="${min}" data-max="${max}"><button data-d="-1">−</button><b></b><button data-d="1">+</button></div></div>`;
+  const yn = (key, label) => seg(key, [['1', '✅'], ['0', '❌']], label);
+  modal(`<h2>📋 <span data-t="rules"></span></h2>
+    <div class="presets">${PRESET_ORDER.map((p) => `<button data-p="${p}">${t('preset_' + p)}<small>${t('presetInfo_' + p)}</small></button>`).join('')}</div>
+    ${num('laps', t('laps'), 1, 30)}${num('ai', t('opponents'), 0, 11)}
+    ${seg('aiLevel', [['easy', t('level_easy')], ['normal', t('level_normal')], ['pro', t('level_pro')]], t('aiLevel'))}
+    ${seg('tyreWear', [['0', t('wear_0')], ['1', t('wear_1')], ['2', t('wear_2')]], t('tyreWear'))}
+    ${yn('pitRequired', t('pitRequired'))}
+    ${seg('overtake', [['none', t('ot_none')], ['overtake', t('ot_overtake')], ['drs', t('ot_drs')]], t('overtakeHelp'))}
+    ${yn('boost', t('boostButton'))}${yn('damage', t('damage'))}
+    ${seg('collisions', [['bumper', t('col_bumper')], ['ghost', t('col_ghost')]], t('collisions'))}
+    ${seg('offTrack', [['gentle', t('off_gentle')], ['normal', t('off_normal')]], t('offTrack'))}
+    ${yn('assist', t('assist'))}${yn('autoThrottle', t('autoThrottle'))}${yn('catchup', t('catchup'))}${yn('flags', t('flags'))}
+    ${seg('weather', [['sun', '☀️'], ['rain', '🌧️'], ['night', '🌙'], ['snow', '❄️']], t('weather'))}
+    <h3 data-t="flags"></h3>
+    <p style="font-size:14px;line-height:1.6">🟩 ${t('flag_green')}<br>🟨 ${t('flag_yellow')}<br>🟦 ${t('flag_blue')}<br>🟥 ${t('flag_red')}<br>⬜ ${t('flag_white')}<br>🏁 ${t('flag_chequered')}</p>
+    ${host ? '' : `<p><b>${t('onlyHost')}</b></p>`}
+    <div class="row"><button class="big go" id="ru-ok" data-t="done"></button></div>`, (b, close) => {
+    const paint = () => {
+      $$('[data-p]', b).forEach((x) => x.classList.toggle('on', x.dataset.p === r.preset));
+      $$('[data-key]', b).forEach((s) => {
+        const k = s.dataset.key, v = typeof r[k] === 'boolean' ? (r[k] ? '1' : '0') : String(k === 'tyreWear' ? Math.min(2, Math.round(r[k])) : r[k]);
+        $$('button', s).forEach((x) => x.classList.toggle('on', x.dataset.v === v));
+      });
+      $$('[data-num]', b).forEach((s) => { $('b', s).textContent = r[s.dataset.num]; });
+    };
+    if (host) {
+      $$('[data-p]', b).forEach((x) => x.addEventListener('click', () => { r = makeRules(x.dataset.p, { weather: r.weather }); paint(); }));
+      $$('[data-key]', b).forEach((s) => $$('button', s).forEach((x) => x.addEventListener('click', () => {
+        const k = s.dataset.key, cur = r[k];
+        r[k] = typeof cur === 'boolean' ? x.dataset.v === '1' : (k === 'tyreWear' ? +x.dataset.v : x.dataset.v);
+        paint();
+      })));
+      $$('[data-num]', b).forEach((s) => $$('button', s).forEach((x) => x.addEventListener('click', () => {
+        const k = s.dataset.num;
+        r[k] = Math.max(+s.dataset.min, Math.min(+s.dataset.max, r[k] + +x.dataset.d));
+        paint();
+      })));
+    }
+    $('#ru-ok', b).addEventListener('click', () => {
+      close();
+      if (!host) return;
+      const weatherChanged = r.weather !== c.rules.weather, otChanged = r.overtake !== c.rules.overtake;
+      editor.change(otChanged ? ['track'] : [], (cc) => { cc.rules = sanitizeRules(r); });
+      if (weatherChanged) world.setWeather(r.weather);
+      fillEditorUi();
+    });
+    paint();
+  });
+}
+
+async function shareCircuit() {
+  const code = await encodeCircuit(current.circuit);
+  const u = new URL(location.href);
+  u.search = ''; u.hash = 'c=' + code;
+  const url = u.toString();
+  const title = current.circuit.name || t('appName');
+  if (navigator.share) { try { await navigator.share({ title, url }); return; } catch { /* cancelled: copy instead */ } }
+  try { await navigator.clipboard.writeText(url); toast(t('linkCopied') + ' 🔗'); } catch { prompt('', url); }
+}
+
+// ---- racing -------------------------------------------------------------------------------------
+
+function startRace(net = null) {
+  const c = current.circuit;
+  if (!c.track.pts.length || !build(c.track)) { hint('needTrack'); setTool('draw'); return; }
+  unlock();
+  saveCurrent(true);
+  if (net) return;
+  const me = { id: 'me', name: profile.name || t('you'), color: profile.color, local: true };
+  racer.net = null;
+  show('race');
+  racer.start(c, [me], { seed: (Math.random() * 1e9) | 0, localId: 'me' });
+}
+
+racer.onExit = (where) => {
+  if (room) {
+    if (where === 'again' && room.isHost) return roomStart();
+    if (room.isHost) room.backToLobby();
+    racer.stop();
+    if (where === 'home') { leaveRoom(); show('home'); return; }
+    show('editor');
+    editor.load(current.circuit);
+    fillEditorUi();
+    return;
+  }
+  racer.stop();
+  if (where === 'again') return startRace();
+  if (where === 'edit') { show('editor'); editor.load(current.circuit); fillEditorUi(); return; }
+  show('home');
+};
+
+// ---- rooms --------------------------------------------------------------------------------------
+
+function setupRoom(r) {
+  room = r;
+  r.on.members = (list, info = {}) => {
+    if (info.joined) toast(t('joinedMsg', { name: info.joined }));
+    if (info.left) toast(t('leftMsg', { name: info.left }));
+    updateRoomPill();
+    if (!$('#modal').hidden && $('#lobby-members')) renderMembers();
+  };
+  r.on.closed = () => { toast(t('hostLeft')); leaveRoom(); racer.stop(); show('home'); };
+  r.on.emoji = (id, e) => popEmoji(id, e);
+  if (!r.isHost) {
+    r.on.circuit = (c) => { current.circuit = c; if (screen === 'editor') { editor.load(c); fillEditorUi(); } };
+    r.on.start = (m) => {
+      const players = (Array.isArray(m.players) ? m.players : []).slice(0, 12).filter((p) => p && typeof p.id === 'string')
+        .map((p) => ({ id: p.id.slice(0, 12), name: cleanPlayerName(p.name) || 'Racer', color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : null, number: Number.isInteger(p.number) ? p.number % 100 : undefined, human: p.human === true, local: p.id === r.id }));
+      $('#modal').hidden = true;
+      racer.net = { isHost: false };
+      show('race');
+      racer.start(current.circuit, players, { seed: m.seed, host: false, localId: r.id, autoLights: false });
+    };
+    r.on.lights = () => { if (racer.race) startLights(racer.race); };
+    r.on.cars = (list, m) => {
+      const race = racer.race;
+      if (!race) return;
+      for (const a of list) { const car = race.cars.find((c) => c.id === a[0]); if (car && !car.local) unpackCar(car, a); }
+      if (m.phase === 'done' && race.phase !== 'done') { race.phase = 'done'; race.leaderDone = true; }
+    };
+    r.on.done = () => { if (racer.race) { racer.race.phase = 'done'; racer.race.leaderDone = true; } };
+    r.on.back = () => { racer.stop(); show('editor'); editor.load(current.circuit); fillEditorUi(); showLobby(); };
+  }
+  updateRoomPill();
+}
+
+async function hostRoom() {
+  if (!profile.name) return askProfile(hostRoom);
+  toast(t('connecting'), 4000);
+  const r = new Room();
+  try {
+    await r.host(profile, current.circuit);
+  } catch (e) { console.warn(e); toast(t('joinFailed')); return; }
+  $('#toast').hidden = true;
+  setupRoom(r);
+  showLobby();
+}
+
+async function joinRoom(code) {
+  if (!profile.name) return askProfile(() => joinRoom(code));
+  toast(t('connecting'), 8000);
+  const r = new Room();
+  try {
+    const c = await r.join(code, profile);
+    if (!c) throw new Error('no circuit');
+    $('#toast').hidden = true;
+    setupRoom(r);
+    openEditor(c, null, true);
+    showLobby();
+  } catch (e) {
+    console.warn(e);
+    r.close();
+    toast(e.type === 'full' ? t('roomFull') : t('joinFailed'));
+  }
+}
+
+function leaveRoom() {
+  if (!room) return;
+  room.close();
+  room = null;
+  editor.readOnly = false;
+  racer.net = null;
+  updateRoomPill();
+}
+
+function updateRoomPill() {
+  const pill = $('#ed-room');
+  pill.hidden = !room;
+  if (room) pill.textContent = `👫 ${room.code} · ${room.members.length}`;
+}
+
+function renderMembers() {
+  const box = $('#lobby-members');
+  if (!box || !room) return;
+  box.innerHTML = room.members.map((m) => `<div class="member"><span class="dot" style="background:${m.color}"></span>${esc(m.name)}${m.host ? ' 👑' : ''}${m.id === room.id ? ` (${t('you')})` : ''}</div>`).join('');
+  const s = $('#lobby-start');
+  if (s) s.disabled = false;
+}
+
+function showLobby() {
+  if (!room) return;
+  const url = room.inviteUrl();
+  modal(`<h2>👫 <span data-t="friends"></span></h2>
+    <div><small data-t="roomCode"></small></div>
+    <div class="code-big">${room.code}</div>
+    <div class="row">
+      <button class="chip" id="lb-copy">🔗 <span data-t="copyLink"></span></button>
+      <a class="chip" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('🏁 ' + url)}">💬 <span data-t="whatsapp"></span></a>
+      ${navigator.share ? `<button class="chip" id="lb-share">📤 <span data-t="invite"></span></button>` : ''}
+    </div>
+    <h3 data-t="players"></h3>
+    <div class="members" id="lobby-members"></div>
+    <div class="emoji-bar">${['👍', '😂', '😮', '🏁', '❤️'].map((e) => `<button data-e="${e}">${e}</button>`).join('')}</div>
+    ${room.isHost ? `<p data-t="hostPicks"></p>` : `<p data-t="waiting"></p>`}
+    <div class="row">${room.isHost ? `<button class="big go" id="lobby-start" data-t="startRace"></button>` : ''}<button class="big" data-close data-t="close"></button><button class="big" id="lb-leave" data-t="leave"></button></div>`, (b, close) => {
+    renderMembers();
+    $('#lb-copy', b).addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); toast(t('linkCopied')); } catch { prompt('', url); } });
+    $('#lb-share', b)?.addEventListener('click', () => navigator.share({ title: t('appName'), url }).catch(() => {}));
+    $$('[data-e]', b).forEach((x) => x.addEventListener('click', () => room.emoji(x.dataset.e)));
+    $('#lobby-start', b)?.addEventListener('click', () => { close(); roomStart(); });
+    $('#lb-leave', b).addEventListener('click', () => { close(); leaveRoom(); show('home'); });
+  });
+}
+
+function roomStart() {
+  const c = current.circuit;
+  if (!c.track.pts.length || !build(c.track)) { hint('needTrack'); return; }
+  const seed = (Math.random() * 1e9) | 0;
+  const players = room.members.map((m) => ({ id: m.id, name: m.name, color: m.color }));
+  room.setCircuit(c).then(() => {
+    room.startRace(seed, players);
+    racer.net = { isHost: true };
+    show('race');
+    racer.start(c, players.map((p) => ({ ...p, local: p.id === 'h' })), { seed, host: true, localId: 'h', autoLights: false });
+    setTimeout(() => { if (racer.race) { startLights(racer.race); room.lights(); } }, 2500);
+    racer.raceDoneSent = false;
+  });
+}
+
+function popEmoji(id, e) {
+  const who = room?.members.find((m) => m.id === id);
+  const el = document.createElement('div');
+  el.className = 'emoji-pop';
+  el.style.left = 20 + Math.random() * 60 + '%';
+  el.innerHTML = `${esc(e)}<small>${esc(who?.name || '')}</small>`;
+  $('#emojis').appendChild(el);
+  setTimeout(() => el.remove(), 2500);
+}
+
+// ---- VR ------------------------------------------------------------------------------------------
+
+xr.supported().then((ok) => { $('#ed-vr').hidden = !ok; if (ok) racer.root.querySelector('.hud-top-btns').insertAdjacentHTML('afterbegin', '<button class="mini vrb">🥽 VR</button>'); racer.root.querySelector('.vrb')?.addEventListener('click', () => xr.start('race').catch((e) => toast(String(e.message || e)))); });
+$('#ed-vr').addEventListener('click', () => xr.start('edit').then(() => hint('vrEditHint')).catch((e) => toast(String(e.message || e))));
+racer.xrInput = () => xr.raceInput();
+xr.onPit = () => racer.togglePit();
+xr.onRaceFromEdit = () => {
+  // from the table into the driver's seat
+  xr.toTable(false);
+  startRace();
+  xr.enter('race');
+};
+xr.onEnd = () => resize();
+
+// ---- the loop --------------------------------------------------------------------------------------
+
+let last = performance.now();
+let boardT = 0;
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (xr.on) {
+    if (screen === 'race' && racer.race) {
+      racer.frame(dt);
+      if (room) room.tick(dt, racer.race);
+      xr.followCar(racer.me);
+      boardT += dt;
+      if (boardT > 0.15) { boardT = 0; const me = racer.me; xr.drawBoard([`P${me.place}/${racer.race.cars.length}  ${Math.round(Math.abs(me.v) * 3.6)} ${t('kmh')}`, t('lap', { n: Math.min(me.lap + 1, racer.race.rules.laps), total: racer.race.rules.laps })], me.flag); }
+    } else {
+      editor.updateCamera(dt);
+      world.update(dt);
+      xr.editFrame(editor, dt);
+    }
+    renderer.render(world.scene, xr.cam);
+    return;
+  }
+  if (screen === 'home') {
+    globe.update(dt);
+    globe.render();
+  } else if (screen === 'editor') {
+    if (editor.spin) editor.cam.yaw += dt * 0.15;
+    editor.updateCamera(dt);
+    world.update(dt);
+    renderer.render(world.scene, world.camera);
+  } else if (screen === 'race') {
+    racer.frame(dt);
+    if (room && racer.race) {
+      room.tick(dt, racer.race);
+      if (room.isHost && racer.race.phase === 'done' && !racer.raceDoneSent) { racer.raceDoneSent = true; room.done(); }
+    }
+    renderer.render(world.scene, world.camera);
+  }
+});
+
+// ---- start -------------------------------------------------------------------------------------------
+
+onLang(() => {
+  $('#lang-name').textContent = LANGS.find((l) => l[0] === getLang())?.[1] || '';
+  if (screen === 'editor') fillEditorUi();
+});
+
+// a shared circuit or a room invite in the address
+async function fromAddress() {
+  const h = location.hash.slice(1);
+  if (!h) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (h.startsWith('c=')) {
+    const c = await decodeCircuit(h.slice(2)).catch(() => null);
+    if (c) { leaveRoom(); racer.stop(); openEditor(sanitizeCircuit(c), null); toast(t('sharedCircuit')); }
+  } else if (h.startsWith('room=') && !room) {
+    racer.stop();
+    joinRoom(h.slice(5));
+  }
+}
+
+(async function boot() {
+  await setLang(initialLang());
+  show('home');
+  await fromAddress();
+  addEventListener('hashchange', fromAddress);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+
+addEventListener('pointerdown', () => unlock(), { once: true });
+addEventListener('beforeunload', () => { if (current && screen === 'editor') saveCurrent(true); });
+export { newCircuit };
+// for automated checks: ?debug exposes the parts
+if (new URLSearchParams(location.search).has('debug')) window.__cm = { editor, racer, world, globe, xr, get room() { return room; }, get current() { return current; }, startRace, setTool, showRules };

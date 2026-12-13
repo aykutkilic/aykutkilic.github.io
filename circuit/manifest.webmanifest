@@ -1,0 +1,11 @@
+{
+  "name": "Circuit Maker",
+  "short_name": "Circuit",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#14244d",
+  "theme_color": "#14244d",
+  "icons": [{ "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

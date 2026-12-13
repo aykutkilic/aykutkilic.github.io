@@ -1,0 +1,445 @@
+// Track geometry, pure (no three.js, no DOM): Node tests it (test/track.test.mjs).
+//
+// However the track was made – drawn with a finger, built from pieces, or by
+// dragging its points – it is stored as a closed loop of control points
+// (circuit.track.pts, metres, x east / y south on the plot). build() turns
+// that loop into what everybody else uses: evenly spaced samples along the
+// centre line with tangent, normal, curvature, height and bank, a minimum
+// corner radius a car can actually drive, bridges where the loop crosses
+// itself, the start line on the longest straight, and the pit lane.
+//
+// A six-year-old's drawing does not close, crosses itself and has corners
+// sharper than a hairpin: all of that is fine here.
+
+export const PLOT = 900;          // m, the square plot the city sits on (−450..450)
+export const HALF = PLOT / 2;
+export const STEP = 4;            // m between samples
+export const MIN_RADIUS = 16;     // m, the tightest hairpin
+export const BRIDGE_H = 8;        // m, how high a crossing goes over
+export const BRIDGE_RAMP = 70;    // m of ramp each side of a crossing
+export const DEFAULT_WIDTH = 14;  // m
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+
+// ---- helpers on polylines --------------------------------------------------
+
+export function polyLength(pts, closed = true) {
+  let L = 0;
+  const n = pts.length;
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    L += Math.hypot(b[0] - a[0], b[1] - a[1]);
+  }
+  return L;
+}
+
+// points every `step` metres along a polyline
+export function resample(pts, step, closed = true) {
+  const n = pts.length;
+  if (n < 2) return pts.slice();
+  const out = [[pts[0][0], pts[0][1]]];
+  let carry = 0;
+  const segs = closed ? n : n - 1;
+  for (let i = 0; i < segs; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (d < 1e-9) continue;
+    let t = step - carry;
+    while (t <= d) {
+      out.push([lerp(a[0], b[0], t / d), lerp(a[1], b[1], t / d)]);
+      t += step;
+    }
+    carry = d - (t - step);
+  }
+  if (closed) {
+    const f = out[0], l = out[out.length - 1];
+    if (Math.hypot(f[0] - l[0], f[1] - l[1]) < step * 0.5) out.pop();
+  }
+  return out;
+}
+
+// Douglas–Peucker, open polyline
+export function simplify(pts, tol) {
+  if (pts.length < 3) return pts.slice();
+  const keep = new Uint8Array(pts.length);
+  keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [s, e] = stack.pop();
+    const a = pts[s], b = pts[e];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const L = Math.hypot(dx, dy) || 1e-9;
+    let best = -1, bi = -1;
+    for (let i = s + 1; i < e; i++) {
+      const d = Math.abs((pts[i][0] - a[0]) * dy - (pts[i][1] - a[1]) * dx) / L;
+      if (d > best) { best = d; bi = i; }
+    }
+    if (best > tol) { keep[bi] = 1; stack.push([s, bi], [bi, e]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+
+// closed Catmull–Rom (centripetal-ish uniform) through control points
+export function catmull(ctrl, perSeg = 12) {
+  const n = ctrl.length, out = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = ctrl[(i - 1 + n) % n], p1 = ctrl[i], p2 = ctrl[(i + 1) % n], p3 = ctrl[(i + 2) % n];
+    for (let k = 0; k < perSeg; k++) {
+      const t = k / perSeg, t2 = t * t, t3 = t2 * t;
+      const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  return out;
+}
+
+function signedArea(pts) {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], q = pts[(i + 1) % pts.length];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return a / 2;
+}
+
+function segIntersect(a, b, c, d) {
+  const r0 = b[0] - a[0], r1 = b[1] - a[1], s0 = d[0] - c[0], s1 = d[1] - c[1];
+  const den = r0 * s1 - r1 * s0;
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((c[0] - a[0]) * s1 - (c[1] - a[1]) * s0) / den;
+  const u = ((c[0] - a[0]) * r1 - (c[1] - a[1]) * r0) / den;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+  return t;
+}
+
+// ---- turning anything into control points ----------------------------------
+
+// A finger stroke (any number of points, open) → a closed loop of control
+// points. The gap between the end and the start is simply closed; strokes
+// that are far too small get blown up to a playable size.
+export function strokeToControls(stroke) {
+  let pts = stroke.filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => [p[0], p[1]]);
+  if (pts.length < 3) return null;
+  // a kid often draws back over the start: cut the stroke where it first comes back near it
+  const L0 = polyLength(pts, false);
+  if (L0 < 40) return null;
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (acc > L0 * 0.6 && Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]) < 12) { pts = pts.slice(0, i); break; }
+  }
+  pts = resample(pts, 3, false);
+  let ctrl = simplify(pts, 3.5);
+  if (ctrl.length > 2) {
+    const f = ctrl[0], l = ctrl[ctrl.length - 1];
+    if (Math.hypot(f[0] - l[0], f[1] - l[1]) < 10) ctrl.pop();
+  }
+  // densify long gaps so the closing straight stays straight-ish
+  const dense = [];
+  for (let i = 0; i < ctrl.length; i++) {
+    const a = ctrl[i], b = ctrl[(i + 1) % ctrl.length];
+    dense.push(a);
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const k = Math.floor(d / 90);
+    for (let j = 1; j <= k; j++) dense.push([lerp(a[0], b[0], j / (k + 1)), lerp(a[1], b[1], j / (k + 1))]);
+  }
+  ctrl = dense;
+  if (ctrl.length < 3) return null;
+  return fitToPlot(ctrl, 260);
+}
+
+// scale a loop up (never down below what was drawn unless it leaves the plot) so it
+// has at least `minLen` of track, and keep it inside the plot
+export function fitToPlot(ctrl, minLen = 0) {
+  let pts = ctrl.map((p) => [p[0], p[1]]);
+  const L = polyLength(pts);
+  let cx = 0, cy = 0;
+  for (const p of pts) { cx += p[0]; cy += p[1]; }
+  cx /= pts.length; cy /= pts.length;
+  let k = 1;
+  if (minLen && L < minLen) k = minLen / Math.max(L, 1);
+  let ext = 0;
+  for (const p of pts) ext = Math.max(ext, Math.abs((p[0] - cx) * k), Math.abs((p[1] - cy) * k));
+  const room = HALF - 40;
+  if (ext > room) k *= room / ext;
+  pts = pts.map((p) => [(p[0] - cx) * k + cx, (p[1] - cy) * k + cy]);
+  // pull back inside
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const p of pts) { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); minY = Math.min(minY, p[1]); maxY = Math.max(maxY, p[1]); }
+  let dx = 0, dy = 0;
+  if (minX < -room) dx = -room - minX; else if (maxX > room) dx = room - maxX;
+  if (minY < -room) dy = -room - minY; else if (maxY > room) dy = room - maxY;
+  return pts.map((p) => [Math.round((p[0] + dx) * 10) / 10, Math.round((p[1] + dy) * 10) / 10]);
+}
+
+// Pieces, like a toy track set, laid one after another from the start.
+export const PIECES = {
+  straight: { len: 80, turn: 0 },
+  long: { len: 160, turn: 0 },
+  left: { len: 70, turn: -Math.PI / 2 },
+  right: { len: 70, turn: Math.PI / 2 },
+  gentleL: { len: 80, turn: -Math.PI / 4 },
+  gentleR: { len: 80, turn: Math.PI / 4 },
+  hairpinL: { len: 70, turn: -Math.PI },
+  hairpinR: { len: 70, turn: Math.PI },
+  chicane: { len: 90, turn: 0, wiggle: true },
+};
+
+// the open path a list of pieces makes, from (x, y) heading `dir` (radians, 0 = east)
+export function piecesPath(list, x = -200, y = 150, dir = 0) {
+  const out = [[x, y]];
+  for (const id of list) {
+    const p = PIECES[id];
+    if (!p) continue;
+    const n = Math.max(4, Math.round(p.len / 6));
+    for (let i = 1; i <= n; i++) {
+      const t = i / n;
+      let d = dir + p.turn * (i - 0.5) / n;
+      if (p.wiggle) d = dir + Math.sin(t * Math.PI * 2) * 0.9;
+      x += Math.cos(d) * p.len / n;
+      y += Math.sin(d) * p.len / n;
+      out.push([x, y]);
+    }
+    dir += p.turn;
+  }
+  return { pts: out, x, y, dir };
+}
+
+export function piecesToControls(list) {
+  const { pts } = piecesPath(list);
+  if (pts.length < 6) return null;
+  const c = simplify(resample(pts, 3, false), 1.5);
+  const f = c[0], l = c[c.length - 1];
+  if (c.length > 3 && Math.hypot(f[0] - l[0], f[1] - l[1]) < 20) c.pop();
+  return c.length >= 3 ? fitToPlot(c, 260) : null;
+}
+
+// ---- the built track -------------------------------------------------------
+
+// Smooth the loop until no corner is tighter than MIN_RADIUS (a few hundred
+// cheap passes at most; points with gentle curvature are left alone).
+function relax(pts, minR) {
+  const maxK = 1 / minR;
+  for (let pass = 0; pass < 400; pass++) {
+    const n = pts.length;
+    let worst = 0;
+    const next = pts.map((p) => [p[0], p[1]]);
+    for (let i = 0; i < n; i++) {
+      const a = pts[(i - 1 + n) % n], b = pts[i], c = pts[(i + 1) % n];
+      const k = curvature3(a, b, c);
+      if (Math.abs(k) > maxK) {
+        worst = Math.max(worst, Math.abs(k));
+        const w = 0.5;
+        next[i][0] = lerp(b[0], (a[0] + c[0]) / 2, w);
+        next[i][1] = lerp(b[1], (a[1] + c[1]) / 2, w);
+      }
+    }
+    pts = next;
+    if (!worst) break;
+    if (pass % 8 === 7) pts = resample(pts, STEP);
+  }
+  return pts;
+}
+
+// signed curvature through three points (1/m, positive = turning right in plot coords with y south... sign only matters relatively)
+export function curvature3(a, b, c) {
+  const abx = b[0] - a[0], aby = b[1] - a[1], bcx = c[0] - b[0], bcy = c[1] - b[1];
+  const acx = c[0] - a[0], acy = c[1] - a[1];
+  const cross = abx * bcy - aby * bcx;
+  const den = Math.hypot(abx, aby) * Math.hypot(bcx, bcy) * Math.hypot(acx, acy);
+  return den < 1e-9 ? 0 : (2 * cross) / den;
+}
+
+function smoothArr(arr, passes, closed = true) {
+  const n = arr.length;
+  let a = Float32Array.from(arr);
+  for (let p = 0; p < passes; p++) {
+    const b = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const l = closed ? a[(i - 1 + n) % n] : a[Math.max(0, i - 1)];
+      const r = closed ? a[(i + 1) % n] : a[Math.min(n - 1, i + 1)];
+      b[i] = (l + 2 * a[i] + r) / 4;
+    }
+    a = b;
+  }
+  return a;
+}
+
+// circuit.track → the built track (or null when there is no loop yet)
+export function build(track, opts = {}) {
+  const ctrl = track && track.pts;
+  if (!ctrl || ctrl.length < 3) return null;
+  const width = clamp(track.width || DEFAULT_WIDTH, 10, 22);
+  let pts = catmull(ctrl, 10);
+  pts = resample(pts, STEP);
+  pts = relax(pts, MIN_RADIUS + width * 0.25);
+  pts = resample(pts, STEP);
+  // run clockwise on screen (y south: positive signed area in x/y means clockwise when drawn with y down)
+  if (signedArea(pts) < 0 && !track.reverse) pts.reverse();
+  else if (signedArea(pts) > 0 && track.reverse) pts.reverse();
+  const n = pts.length;
+  if (n < 12) return null;
+
+  const x = new Float32Array(n), y = new Float32Array(n);
+  for (let i = 0; i < n; i++) { x[i] = pts[i][0]; y[i] = pts[i][1]; }
+  const tx = new Float32Array(n), ty = new Float32Array(n), nx = new Float32Array(n), ny = new Float32Array(n);
+  const s = new Float32Array(n), k = new Float32Array(n);
+  let L = 0;
+  for (let i = 0; i < n; i++) {
+    const a = (i - 1 + n) % n, b = (i + 1) % n;
+    let dx = x[b] - x[a], dy = y[b] - y[a];
+    const d = Math.hypot(dx, dy) || 1;
+    dx /= d; dy /= d;
+    tx[i] = dx; ty[i] = dy;
+    // normal points to the right of travel (x east, y south: right of (dx,dy) is (-dy, dx))
+    nx[i] = -dy; ny[i] = dx;
+    s[i] = L;
+    L += Math.hypot(x[b] - x[i], y[b] - y[i]);
+    k[i] = curvature3(pts[a], pts[i], pts[b]);
+  }
+  const ks = smoothArr(k, 6);
+
+  // ---- crossings → bridges
+  const h = new Float32Array(n);
+  const crossings = [];
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 6; j < n; j++) {
+      if (i === 0 && j >= n - 6) continue;
+      const a = pts[i], b = pts[(i + 1) % n], c = pts[j], d = pts[(j + 1) % n];
+      const t = segIntersect(a, b, c, d);
+      if (t !== null) {
+        // the later piece of road goes over (keep crossings well apart along the loop)
+        crossings.push({ under: i, over: j, x: lerp(a[0], b[0], t), y: lerp(a[1], b[1], t) });
+      }
+    }
+  }
+  const ramp = Math.round(BRIDGE_RAMP / STEP);
+  for (const c of crossings) {
+    for (let o = -ramp; o <= ramp; o++) {
+      const i = (c.over + o + n) % n;
+      const f = 1 - Math.abs(o) / ramp;
+      const lift = BRIDGE_H * (f >= 0.35 ? 1 : 0.5 - 0.5 * Math.cos((f / 0.35) * Math.PI));
+      h[i] = Math.max(h[i], lift);
+    }
+  }
+  // a road can't be both under and over the same height: the under piece stays at 0;
+  // where it would have been lifted (two crossings close together) keep it low there
+  for (const c of crossings) {
+    for (let o = -4; o <= 4; o++) h[(c.under + o + n) % n] = Math.min(h[(c.under + o + n) % n], 0);
+  }
+  const hs = smoothArr(h, 3);
+  for (const c of crossings) for (let o = -2; o <= 2; o++) hs[(c.under + o + n) % n] = 0;
+
+  // gentle hills from track.hills ([u, height] pairs along the lap), added on top
+  if (Array.isArray(track.hills)) {
+    for (const [u, hh] of track.hills) {
+      const ci = Math.round(clamp(u, 0, 1) * n) % n, span = Math.round(120 / STEP);
+      for (let o = -span; o <= span; o++) {
+        const i = (ci + o + n) % n;
+        hs[i] += clamp(hh, -6, 12) * 0.5 * (1 + Math.cos((o / span) * Math.PI));
+      }
+    }
+  }
+
+  // banking leans into corners a little (cartoon, not physics)
+  const bank = new Float32Array(n);
+  for (let i = 0; i < n; i++) bank[i] = clamp(ks[i] * 4, -0.14, 0.14);
+
+  // ---- the start line: the middle of the longest window of near-straight road
+  const straight = new Uint8Array(n);
+  for (let i = 0; i < n; i++) straight[i] = Math.abs(ks[i]) < 1 / 160 && hs[i] < 0.5 ? 1 : 0;
+  let best = 0, bestAt = 0, run = 0;
+  for (let i = 0; i < 2 * n; i++) {
+    if (straight[i % n]) { run++; if (run > best && run <= n) { best = run; bestAt = i % n; } } else run = 0;
+  }
+  const straightLen = best * STEP;
+  // pit lane along that straight, on the inside, unless the circuit places its pit box
+  let pitCentre = (bestAt - Math.floor(best / 2) + n) % n;
+  if (opts.pitU != null && Number.isFinite(opts.pitU)) pitCentre = Math.round(clamp(opts.pitU, 0, 0.9999) * n) % n;
+  // start line a bit after the middle of the straight, so the grid sits on it
+  let start = (bestAt - Math.floor(best * 0.25) + n) % n;
+  if (opts.startU != null && Number.isFinite(opts.startU)) start = Math.round(clamp(opts.startU, 0, 0.9999) * n) % n;
+
+  const area = signedArea(pts);
+  const insideSide = area > 0 ? 1 : -1; // +1: inside is to the right (+normal)
+  const pitSide = track.pitSide === 'out' ? -insideSide : insideSide;
+  const pitHalf = Math.round(Math.min(Math.max(straightLen * 0.45, 90), 220) / STEP);
+
+  const built = {
+    n, x, y, tx, ty, nx, ny, s, k: ks, h: hs, bank, length: L, width, crossings,
+    start, pit: { centre: pitCentre, half: pitHalf, side: pitSide, offset: width / 2 + 9, speed: 22 },
+    insideSide, straightLen,
+  };
+  return built;
+}
+
+// ---- queries on a built track ----------------------------------------------
+
+// index helpers
+export const wrap = (T, i) => ((i % T.n) + T.n) % T.n;
+export const uToIndex = (T, u) => wrap(T, Math.round(u * T.n));
+export const indexToU = (T, i) => wrap(T, i) / T.n;
+
+// nearest sample to (px, py); search only around `hint` (±win samples) when given,
+// so a car on a bridge stays on its own piece of road
+export function nearest(T, px, py, hint = -1, win = 40) {
+  let best = Infinity, bi = 0;
+  if (hint < 0) {
+    for (let i = 0; i < T.n; i++) {
+      const d = (T.x[i] - px) ** 2 + (T.y[i] - py) ** 2;
+      if (d < best) { best = d; bi = i; }
+    }
+  } else {
+    for (let o = -win; o <= win; o++) {
+      const i = wrap(T, hint + o);
+      const d = (T.x[i] - px) ** 2 + (T.y[i] - py) ** 2;
+      if (d < best) { best = d; bi = i; }
+    }
+  }
+  // refine between bi and its neighbours
+  const i0 = bi, i1 = wrap(T, bi + 1), im = wrap(T, bi - 1);
+  const proj = (a, b) => {
+    const ax = T.x[a], ay = T.y[a], bx = T.x[b], by = T.y[b];
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
+    const t = clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1);
+    const qx = ax + dx * t, qy = ay + dy * t;
+    return { t, d2: (px - qx) ** 2 + (py - qy) ** 2, a, b };
+  };
+  let p = proj(i0, i1);
+  const q = proj(im, i0);
+  if (q.d2 < p.d2) p = q;
+  const a = p.a, b = p.b;
+  const lat = (px - (T.x[a] + (T.x[b] - T.x[a]) * p.t)) * T.nx[a] + (py - (T.y[a] + (T.y[b] - T.y[a]) * p.t)) * T.ny[a];
+  const dist = (T.s[a] + p.t * STEP) % T.length;
+  return { i: a, t: p.t, lat, dist, d: Math.sqrt(p.d2) };
+}
+
+// a point on the track at sample-index position f (fractional), lateral offset lat
+export function pointAt(T, f, lat = 0) {
+  const i = Math.floor(f), t = f - i;
+  const a = wrap(T, i), b = wrap(T, i + 1);
+  const x = lerp(T.x[a], T.x[b], t) + lerp(T.nx[a], T.nx[b], t) * lat;
+  const y = lerp(T.y[a], T.y[b], t) + lerp(T.ny[a], T.ny[b], t) * lat;
+  const h = lerp(T.h[a], T.h[b], t);
+  return { x, y, h, tx: lerp(T.tx[a], T.tx[b], t), ty: lerp(T.ty[a], T.ty[b], t) };
+}
+
+// distance along the lap from sample a forward to sample b (0..length)
+export function ahead(T, a, b) {
+  const d = T.s[wrap(T, b)] - T.s[wrap(T, a)];
+  return d < 0 ? d + T.length : d;
+}
+
+// is sample i on the pit straight (between pit entry and exit)?
+export function pitRange(T) {
+  const { centre, half } = T.pit;
+  return { entry: wrap(T, centre - half), exit: wrap(T, centre + half), centre };
+}
+
+// the grid: slot k (0 = pole) → { f (sample position), lat }
+export function gridSlot(T, k) {
+  const row = Math.floor(k / 2), side = k % 2 ? 1 : -1;
+  const back = 10 + row * 9 + (k % 2) * 4.5;
+  return { f: wrap(T, T.start - Math.round(back / STEP)), lat: side * T.width * 0.24 };
+}

@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14244d">
+<meta name="description" content="Pick a city on the globe, draw a racing circuit there, and race on it – alone, against the computer, with friends, or in VR.">
+<title>Circuit Maker</title>
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<!-- home: the globe -->
+<section id="home" class="screen">
+  <div id="pin-labels"></div>
+  <header class="home-top">
+    <h1><span class="logo-flag">🏁</span> <span data-t="appName">Circuit Maker</span></h1>
+    <p class="tagline" data-t="tagline"></p>
+    <div class="home-btns">
+      <button id="btn-saves" class="chip">📂 <span data-t="myCircuits"></span></button>
+      <button id="btn-join" class="chip">👫 <span data-t="joinFriend"></span></button>
+      <button id="btn-lang" class="chip">🌐 <span id="lang-name"></span></button>
+      <button id="btn-mute" class="chip round">🔊</button>
+    </div>
+  </header>
+  <div class="search">
+    <input id="city-search" type="search" data-tp="searchCity" autocomplete="off">
+    <div id="city-results"></div>
+  </div>
+  <p class="globe-hint" data-t="globeHint"></p>
+  <div id="city-card" class="card" hidden>
+    <div class="cc-flag"></div>
+    <div class="cc-name"></div>
+    <div class="cc-lms"></div>
+    <button id="btn-build" class="big go" data-t="buildHere"></button>
+  </div>
+</section>
+
+<!-- the editor, laid out like the sketch -->
+<section id="editor" class="screen" hidden>
+  <div id="ed-top" class="bar">
+    <button id="ed-back" class="icon" data-tt="back">🏠</button>
+    <label class="name-field"><small data-t="circuitName"></small><input id="ed-name" maxlength="28" data-tp="untitled"></label>
+    <button id="ed-city" class="chip"></button>
+    <button id="ed-sponsor" class="chip sponsor-btn" data-tt="sponsor"><canvas width="64" height="64"></canvas><span data-t="logo"></span></button>
+    <button id="ed-examples" class="chip">🗺️ <span data-t="useExample"></span></button>
+    <span class="grow"></span>
+    <button id="ed-share" class="icon" data-tt="share">🔗</button>
+    <button id="ed-friends" class="icon" data-tt="friends">👫</button>
+    <button id="ed-vr" class="icon" data-tt="vr" hidden>🥽</button>
+    <button id="ed-race" class="big go" data-t="race"></button>
+  </div>
+  <aside id="ed-left" class="side">
+    <h3 data-t="tyres"></h3>
+    <div id="ed-tyres" class="tyres"></div>
+    <h3 data-t="pit"></h3>
+    <div class="grid2">
+      <button class="tool" data-tool="pitbox">🔧<small data-t="tool_pitbox"></small></button>
+      <button class="tool toggle" id="ed-pitreq">✅<small data-t="pitRequired"></small></button>
+    </div>
+    <h3 data-t="kerb"></h3>
+    <div class="grid2">
+      <button class="tool" data-tool="kerb">🟥<small data-t="tool_kerb"></small></button>
+      <button class="tool toggle" id="ed-autokerb">↪️<small data-t="autoKerbs"></small></button>
+    </div>
+    <h3 data-t="rules"></h3>
+    <button id="ed-rules" class="year"></button>
+    <div id="ed-weather" class="weather"></div>
+  </aside>
+  <aside id="ed-right" class="side">
+    <h3 data-t="buildings"></h3>
+    <div id="ed-buildings" class="grid3"></div>
+    <h3 data-t="landmarks"></h3>
+    <div id="ed-landmarks" class="grid3"></div>
+    <h3 data-t="nature"></h3>
+    <div id="ed-nature" class="grid3"></div>
+    <h3 data-t="modes"></h3>
+    <div class="grid2">
+      <button class="tool toggle" id="ed-editmode">🛠️<small data-t="editMode"></small></button>
+      <button class="tool" data-tool="zone">⚡<small data-t="overtakeActivation"></small></button>
+    </div>
+  </aside>
+  <div id="ed-bottom" class="bar tools">
+    <button class="icon only-narrow" id="ed-open-left">⚙️</button>
+    <h3 data-t="tools"></h3>
+    <button class="tool" data-tool="draw">✏️<small data-t="tool_draw"></small></button>
+    <button class="tool" data-tool="pieces">🧩<small data-t="tool_pieces"></small></button>
+    <button class="tool" data-tool="points">🔴<small data-t="tool_points"></small></button>
+    <button class="tool" data-tool="bridge">🌉<small data-t="tool_bridge"></small></button>
+    <button class="tool" data-tool="wall">🧱<small data-t="tool_wall"></small></button>
+    <button class="tool" data-tool="place:grandstand">🏟️<small data-t="prop_grandstand"></small></button>
+    <button class="tool" data-tool="place:tyres">🛞<small data-t="prop_tyres"></small></button>
+    <button class="tool" data-tool="start">🏁<small data-t="tool_start"></small></button>
+    <button class="tool" data-tool="hill">⛰️<small data-t="tool_hill"></small></button>
+    <button class="tool" data-tool="move">✋<small data-t="tool_move"></small></button>
+    <button class="tool" data-tool="erase">🧽<small data-t="tool_erase"></small></button>
+    <span class="sep"></span>
+    <button class="icon" id="ed-undo" data-tt="undo">↩️</button>
+    <button class="icon" id="ed-redo" data-tt="redo">↪️</button>
+    <button class="icon" id="ed-view" data-tt="view3d">🎥</button>
+    <button class="icon only-narrow" id="ed-open-right">🏗️</button>
+  </div>
+  <div id="ed-pieces" class="pieces" hidden></div>
+  <div id="ed-select" class="selbar" hidden>
+    <button class="icon" data-sel="rotL">⟲</button>
+    <button class="icon" data-sel="rotR">⟳</button>
+    <button class="icon" data-sel="small">➖</button>
+    <button class="icon" data-sel="big">➕</button>
+    <button class="icon" data-sel="del">🗑️</button>
+  </div>
+  <div id="ed-hint" class="hint"></div>
+  <div id="ed-room" class="room-pill" hidden></div>
+  <button id="ed-backtoedit" class="big go back-to-edit">🛠️ <span data-t="editMode"></span></button>
+</section>
+
+<!-- the race HUD (racer.js fills it) -->
+<section id="race" class="screen" hidden></section>
+
+<!-- dialogs -->
+<div id="modal" class="modal" hidden><div class="panel modal-body"></div></div>
+<div id="toast" class="toast-global" hidden></div>
+<div id="emojis" class="emoji-layer"></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

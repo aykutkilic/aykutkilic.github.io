@@ -1,0 +1,191 @@
+// The cartoon look: toon materials in a few flat steps, chunky shapes, thick
+// outlines on the things that matter (cars, landmarks). Small helpers that
+// landmarks.js, props.js, world.js and car.js build everything from.
+import * as THREE from '../vendor/three.module.min.js';
+
+export { THREE };
+
+let gradient = null;
+function gradientMap() {
+  if (gradient) return gradient;
+  const c = new Uint8Array([90, 170, 255]);
+  gradient = new THREE.DataTexture(c, c.length, 1, THREE.RedFormat);
+  gradient.minFilter = gradient.magFilter = THREE.NearestFilter;
+  gradient.needsUpdate = true;
+  return gradient;
+}
+
+const mats = new Map();
+export function mat(color, opts = {}) {
+  const key = color + JSON.stringify(opts);
+  if (mats.has(key)) return mats.get(key);
+  const m = new THREE.MeshToonMaterial({ color, gradientMap: gradientMap(), ...opts });
+  mats.set(key, m);
+  return m;
+}
+export function basic(color, opts = {}) {
+  const key = 'b' + color + JSON.stringify(opts);
+  if (mats.has(key)) return mats.get(key);
+  const m = new THREE.MeshBasicMaterial({ color, ...opts });
+  mats.set(key, m);
+  return m;
+}
+
+const OUTLINE = new THREE.MeshBasicMaterial({ color: '#1b1b2f', side: THREE.BackSide });
+// an inverted-hull outline as a child of mesh
+export function outline(mesh, w = 0.06) {
+  const o = new THREE.Mesh(mesh.geometry, OUTLINE);
+  o.scale.setScalar(1 + w);
+  o.raycast = () => {};
+  mesh.add(o);
+  return mesh;
+}
+export function outlineAll(group, w = 0.05) {
+  const list = [];
+  group.traverse((m) => { if (m.isMesh && !m.userData.noOutline) list.push(m); });
+  for (const m of list) outline(m, w);
+  return group;
+}
+
+const geos = new Map();
+const geo = (key, make) => { if (!geos.has(key)) geos.set(key, make()); return geos.get(key); };
+
+export function box(w, h, d, color, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo(`b${w},${h},${d}`, () => new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0)), mat(color));
+  m.position.set(x, y, z);
+  return m;
+}
+export function cyl(rt, rb, h, color, seg = 12, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo(`c${rt},${rb},${h},${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg).translate(0, h / 2, 0)), mat(color));
+  m.position.set(x, y, z);
+  return m;
+}
+export function cone(r, h, color, seg = 12, x = 0, y = 0, z = 0) { return cyl(0.001, r, h, color, seg, x, y, z); }
+export function sphere(r, color, x = 0, y = 0, z = 0, seg = 14) {
+  const m = new THREE.Mesh(geo(`s${r},${seg}`, () => new THREE.SphereGeometry(r, seg, Math.max(6, seg / 1.6 | 0))), mat(color));
+  m.position.set(x, y, z);
+  return m;
+}
+export function dome(r, color, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo(`d${r}`, () => new THREE.SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)), mat(color));
+  m.position.set(x, y, z);
+  return m;
+}
+export function torus(r, tube, color, x = 0, y = 0, z = 0, arc = Math.PI * 2) {
+  const m = new THREE.Mesh(geo(`t${r},${tube},${arc}`, () => new THREE.TorusGeometry(r, tube, 8, 28, arc)), mat(color));
+  m.position.set(x, y, z);
+  return m;
+}
+export function group(...children) {
+  const g = new THREE.Group();
+  for (const c of children) if (c) g.add(c);
+  return g;
+}
+export function at(obj, x, y, z, ry = 0, s = 1) {
+  obj.position.set(x, y, z);
+  obj.rotation.y = ry;
+  if (s !== 1) obj.scale.setScalar(s);
+  return obj;
+}
+
+// a canvas-drawn texture
+export function canvasTex(w, h, draw, repeat = null) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
+  return t;
+}
+
+// a word on a flat board (signs, the circuit's name)
+export function textTex(text, { w = 512, h = 128, bg = '#ffffff', fg = '#1b1b2f', font = 'bold 72px system-ui, sans-serif' } = {}) {
+  return canvasTex(w, h, (g) => {
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.fillStyle = fg; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle';
+    let size = parseInt(font.match(/(\d+)px/)[1], 10);
+    while (size > 12 && g.measureText(text).width > w * 0.92) { size -= 4; g.font = font.replace(/\d+px/, size + 'px'); }
+    g.fillText(text, w / 2, h / 2 + 4);
+  });
+}
+
+// the sponsor's logo on a canvas (also used by the logo editor's preview)
+export function drawLogo(g, sp, x, y, r) {
+  g.save();
+  g.translate(x, y);
+  g.fillStyle = sp.bg;
+  g.strokeStyle = '#1b1b2f';
+  g.lineWidth = r * 0.08;
+  g.beginPath();
+  const poly = (n, rot = -Math.PI / 2, rr = r) => { for (let i = 0; i < n; i++) { const a = rot + (i / n) * Math.PI * 2; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } g.closePath(); };
+  switch (sp.shape) {
+    case 'square': g.roundRect(-r * 0.9, -r * 0.9, r * 1.8, r * 1.8, r * 0.25); break;
+    case 'diamond': poly(4, -Math.PI / 2, r * 1.05); break;
+    case 'hexagon': poly(6, 0, r); break;
+    case 'star': for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i / 10) * Math.PI * 2, rr = i % 2 ? r * 0.5 : r * 1.05; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } g.closePath(); break;
+    case 'shield': g.moveTo(-r * 0.85, -r * 0.85); g.lineTo(r * 0.85, -r * 0.85); g.lineTo(r * 0.85, 0); g.quadraticCurveTo(r * 0.8, r * 0.7, 0, r); g.quadraticCurveTo(-r * 0.8, r * 0.7, -r * 0.85, 0); g.closePath(); break;
+    default: g.arc(0, 0, r, 0, Math.PI * 2);
+  }
+  g.fill(); g.stroke();
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (sp.icon) { g.font = `${r * (sp.text ? 0.7 : 1.1)}px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif`; g.fillText(sp.icon, 0, sp.text ? -r * 0.22 : r * 0.06); }
+  if (sp.text) {
+    g.fillStyle = sp.fg;
+    let size = r * 0.42;
+    g.font = `900 ${size}px system-ui, sans-serif`;
+    while (size > 8 && g.measureText(sp.text).width > r * 1.6) { size -= 2; g.font = `900 ${size}px system-ui, sans-serif`; }
+    g.fillText(sp.text, 0, sp.icon ? r * 0.45 : 0);
+  }
+  g.restore();
+}
+
+export function logoTex(sp, size = 256, bg = null) {
+  return canvasTex(size, size, (g, w, h) => {
+    if (bg) { g.fillStyle = bg; g.fillRect(0, 0, w, h); }
+    drawLogo(g, sp, w / 2, h / 2, w * 0.4);
+  });
+}
+
+// a sponsor banner: logo, then the text, on a long strip
+export function bannerTex(sp, name) {
+  return canvasTex(1024, 128, (g, w, h) => {
+    g.fillStyle = sp.bg; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#ffffff'; g.fillRect(0, h - 10, w, 10); g.fillRect(0, 0, w, 10);
+    for (let k = 0; k < 2; k++) {
+      drawLogo(g, { ...sp, bg: '#ffffff' }, 80 + k * 512, h / 2, 48);
+      g.fillStyle = sp.fg; g.font = '900 64px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
+      g.fillText((sp.text || name || '').slice(0, 12).toUpperCase(), 150 + k * 512, h / 2 + 4);
+    }
+  });
+}
+
+// merge many small meshes of the same material into one draw call
+export function mergeByMaterial(root) {
+  const byMat = new Map();
+  root.updateMatrixWorld(true);
+  root.traverse((m) => {
+    if (!m.isMesh || m.material.side === THREE.BackSide) return;
+    const key = m.material.uuid;
+    if (!byMat.has(key)) byMat.set(key, { mat: m.material, geos: [] });
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    g.applyMatrix4(m.matrixWorld);
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal'].includes(k)) g.deleteAttribute(k);
+    byMat.get(key).geos.push(g);
+  });
+  const out = new THREE.Group();
+  for (const { mat: mm, geos: gs } of byMat.values()) {
+    let total = 0;
+    for (const g of gs) total += g.attributes.position.count;
+    const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3);
+    let o = 0;
+    for (const g of gs) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; }
+    const bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    bg.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    bg.computeBoundingSphere();
+    out.add(new THREE.Mesh(bg, mm));
+  }
+  return out;
+}

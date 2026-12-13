@@ -1,0 +1,302 @@
+// The circuit: one plain object that the editor changes and everything else
+// reads – the race, the share link, the room's guests, the headset. Pure: no
+// DOM, no three.js (Node tests it).
+//
+// {
+//   v: 1, name, city,                     the city's id (cities.js)
+//   track: { pts: [[x, y]...], width, reverse, pitSide, hills: [[u, h]] },
+//   ground: 'rle',                        what the plot is painted with (GRID × GRID cells)
+//   props: [{ t, x, y, r, s, x2?, y2? }], everything standing on the plot – landmarks too,
+//                                         so they can be moved like anything else
+//   kerbs: [{ u, side, len }],            extra kerbs (corners get their own: autoKerbs)
+//   zones: [{ u }],                       Overtake / DRS activation points
+//   gantries: [{ u }],                    bridges over the track (sponsor banners)
+//   pitU, startU,                         null: put on the longest straight
+//   sponsor: { shape, bg, fg, text, icon },
+//   rules,                                rules.js
+//   seed,
+// }
+import { PLOT, HALF } from './track.js';
+import { CITY, BIOMES } from './cities.js';
+import { makeRules, sanitizeRules } from './rules.js';
+import { cleanRoomName, cleanPlayerName } from './names.js';
+
+export const GRID = 60;               // ground cells per side
+export const CELL = PLOT / GRID;      // 15 m
+export const GROUND = { grass: 0, water: 1, sand: 2, gravel: 3, plaza: 4, flowers: 5 };
+export const GROUND_NAMES = Object.keys(GROUND);
+
+// what can stand on the plot: footprint radius for collisions and spacing
+export const PROPS = {
+  tree: { r: 3 }, palm: { r: 2 }, pine: { r: 2.5 }, cypress: { r: 1.5 }, acacia: { r: 4 }, bush: { r: 1.5 },
+  house: { r: 7 }, block: { r: 10 }, skyscraper: { r: 12 }, hotel: { r: 26 }, waterfront: { r: 16 },
+  grandstand: { r: 14 }, wall: { r: 1 }, tyres: { r: 2 }, marshal: { r: 2 }, balloon: { r: 3 },
+  fountain: { r: 6 }, statue: { r: 3 }, ferris: { r: 14 },
+};
+export const PROP_IDS = Object.keys(PROPS);
+export const LANDMARK_R = 28; // footprint of a landmark ('lm:<id>')
+// landmarks that go in the water when the city has some (bridges, boats)
+export const WATER_LM = new Set(['bridgeSusp', 'goldenGate', 'towerBridge', 'archBridge', 'yachts', 'junk']);
+
+export const SHAPES = ['circle', 'shield', 'star', 'square', 'diamond', 'hexagon'];
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const r1 = (v) => Math.round(v * 10) / 10;
+const r3 = (v) => Math.round(v * 1000) / 1000;
+
+// ---- a tiny seeded random (mulberry32)
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---- the ground grid -------------------------------------------------------
+
+export const newGround = () => new Uint8Array(GRID * GRID);
+export const cellOf = (x, y) => [clamp(Math.floor((x + HALF) / CELL), 0, GRID - 1), clamp(Math.floor((y + HALF) / CELL), 0, GRID - 1)];
+export const groundAt = (g, x, y) => { const [i, j] = cellOf(x, y); return g[j * GRID + i]; };
+
+// run-length: "<count><letter>" (count left out when 1), letters a.. = ground types
+export function encodeGround(g) {
+  let out = '';
+  for (let i = 0; i < g.length;) {
+    let j = i;
+    while (j < g.length && g[j] === g[i]) j++;
+    out += (j - i > 1 ? String(j - i) : '') + String.fromCharCode(97 + g[i]);
+    i = j;
+  }
+  return out;
+}
+
+export function decodeGround(s) {
+  const g = newGround();
+  if (typeof s !== 'string') return g;
+  let k = 0;
+  for (const m of s.matchAll(/(\d*)([a-z])/g)) {
+    const run = m[1] ? Math.min(+m[1], g.length) : 1, v = m[2].charCodeAt(0) - 97;
+    for (let r = 0; r < run && k < g.length; r++) g[k++] = v < GROUND_NAMES.length ? v : 0;
+    if (k >= g.length) break;
+  }
+  return g;
+}
+
+// paint a disc of cells
+export function paint(g, x, y, radius, type) {
+  const r = Math.max(0, Math.round(radius / CELL));
+  const [ci, cj] = cellOf(x, y);
+  for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {
+    if (i < 0 || j < 0 || i >= GRID || j >= GRID) continue;
+    if ((i - ci) ** 2 + (j - cj) ** 2 <= r * r + 0.5) g[j * GRID + i] = type;
+  }
+}
+
+// ---- a new circuit in a city ------------------------------------------------
+
+export function cityGround(city) {
+  const g = newGround();
+  const w = city ? city.water : 'none';
+  const set = (i, j, v) => { if (i >= 0 && j >= 0 && i < GRID && j < GRID) g[j * GRID + i] = v; };
+  const band = 7; // cells of sea
+  for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
+    const wob = Math.round(Math.sin((i + j) * 0.35) * 1.2 + Math.sin(i * 0.13) * 1.5);
+    let sea = false, beach = false;
+    if (w === 'N') { sea = j < band + wob; beach = j === band + wob || j === band + wob + 1; }
+    if (w === 'S') { sea = j >= GRID - band + wob; beach = j === GRID - band + wob - 1 || j === GRID - band + wob - 2; }
+    if (w === 'W') { sea = i < band + wob; beach = i === band + wob || i === band + wob + 1; }
+    if (w === 'E') { sea = i >= GRID - band + wob; beach = i === GRID - band + wob - 1 || i === GRID - band + wob - 2; }
+    if (sea) set(i, j, GROUND.water);
+    else if (beach && city.biome !== 'cold') set(i, j, GROUND.sand);
+  }
+  if (w === 'river') {
+    // a river along one edge-ish, curving (kept off the middle so there is room to build)
+    for (let i = 0; i < GRID; i++) {
+      const c = Math.round(GRID * 0.88 + Math.sin(i * 0.12) * 3);
+      for (let d = -2; d <= 2; d++) set(i, c + d, GROUND.water);
+    }
+  }
+  if (w === 'bay') {
+    const cx = GRID * 0.92, cy = GRID * 0.92;
+    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
+      const d = Math.hypot(i - cx, j - cy);
+      if (d < 16) set(i, j, GROUND.water);
+      else if (d < 17.2 && city.biome !== 'cold') set(i, j, GROUND.sand);
+    }
+  }
+  if (w === 'lake') {
+    const cx = GRID * 0.1, cy = GRID * 0.15;
+    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) if (Math.hypot((i - cx) * 0.8, j - cy) < 9) set(i, j, GROUND.water);
+  }
+  return g;
+}
+
+function treeFor(city) { return (BIOMES[city?.biome] || BIOMES.temperate).tree === 'round' ? 'tree' : (BIOMES[city?.biome] || BIOMES.temperate).tree; }
+
+// the city's landmarks, buildings and trees around the edge of the plot – all
+// ordinary props, so the player can move or remove any of them
+export function cityProps(city, ground, seed = 1) {
+  const R = rng(seed);
+  const props = [];
+  const free = (x, y, r) => props.every((p) => Math.hypot(p.x - x, p.y - y) > r + footprint(p)) && groundAt(ground, x, y) !== GROUND.water;
+  // landmarks on a ring well outside the usual track
+  const lms = city ? city.lm : [];
+  const shore = [];
+  for (let j = 1; j < GRID - 1; j++) for (let i = 1; i < GRID - 1; i++) {
+    if (ground[j * GRID + i] !== GROUND.water) continue;
+    // the direction towards land, if land is within a few cells
+    let dx = 0, dy = 0, land = 0;
+    for (let b = -4; b <= 4; b++) for (let a = -4; a <= 4; a++) {
+      const ii = i + a, jj = j + b;
+      if (ii < 0 || jj < 0 || ii >= GRID || jj >= GRID) continue;
+      if (ground[jj * GRID + ii] !== GROUND.water) { dx += a; dy += b; land++; }
+    }
+    if (land > 4) shore.push({ x: (i + 0.5) * CELL - HALF, y: (j + 0.5) * CELL - HALF, a: Math.atan2(-dy, dx) });
+  }
+  lms.forEach((id, k) => {
+    if (WATER_LM.has(id) && shore.length) {
+      for (let tries = 0; tries < 30; tries++) {
+        const c = shore[Math.floor(R() * shore.length)];
+        if (Math.hypot(c.x, c.y) < 200 || props.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < 60)) continue;
+        props.push({ t: 'lm:' + id, x: r1(c.x), y: r1(c.y), r: r3(c.a), s: 1 });
+        return;
+      }
+    }
+    for (let tries = 0; tries < 40; tries++) {
+      const a = -Math.PI * 0.75 + (k / Math.max(1, lms.length)) * Math.PI * 1.5 + (R() - 0.5) * 0.3 + tries * 0.4;
+      const rad = 330 + R() * 60;
+      const x = Math.cos(a) * rad, y = Math.sin(a) * rad;
+      if (Math.abs(x) > HALF - 30 || Math.abs(y) > HALF - 30) continue;
+      if (free(x, y, LANDMARK_R)) { props.push({ t: 'lm:' + id, x: r1(x), y: r1(y), r: r3(-a - Math.PI / 2), s: 1 }); break; }
+    }
+  });
+  // buildings in a loose band near the edges
+  const kinds = city && (city.lm.includes('skyline') || ['newyork', 'hongkong', 'chicago', 'dubai', 'shanghai', 'tokyo', 'singapore'].includes(city.id)) ? ['skyscraper', 'block', 'block', 'house'] : ['house', 'house', 'block', 'block', 'skyscraper'];
+  for (let n = 0; n < 70; n++) {
+    const side = Math.floor(R() * 4), along = (R() * 2 - 1) * (HALF - 25), depth = HALF - 20 - R() * 70;
+    const x = side === 0 ? along : side === 1 ? along : side === 2 ? -depth : depth;
+    const y = side === 0 ? -depth : side === 1 ? depth : along;
+    const t = kinds[Math.floor(R() * kinds.length)];
+    if (free(x, y, PROPS[t].r + 3)) props.push({ t, x: r1(x), y: r1(y), r: r3(Math.floor(R() * 4) * Math.PI / 2), s: r3(0.8 + R() * 0.5) });
+  }
+  // trees everywhere else, sparse
+  const tree = treeFor(city);
+  for (let n = 0; n < 90; n++) {
+    const x = (R() * 2 - 1) * (HALF - 15), y = (R() * 2 - 1) * (HALF - 15);
+    if (Math.hypot(x, y) < 280 && R() < 0.75) continue; // keep the middle open for the track
+    if (free(x, y, 5)) props.push({ t: tree, x: r1(x), y: r1(y), r: r3(R() * 6.28), s: r3(0.8 + R() * 0.6) });
+  }
+  return props;
+}
+
+export function footprint(p) {
+  if (p.t.startsWith('lm:')) return LANDMARK_R * (p.s || 1);
+  return (PROPS[p.t]?.r || 3) * (p.s || 1);
+}
+
+export function newCircuit(cityId = 'istanbul', opts = {}) {
+  const city = CITY[cityId] || CITY.istanbul;
+  const seed = opts.seed ?? Math.floor(Math.random() * 1e9);
+  const g = cityGround(city);
+  return {
+    v: 1,
+    name: opts.name || '',
+    city: city.id,
+    track: { pts: opts.pts || [], width: 14, reverse: false, pitSide: 'in', hills: [] },
+    ground: encodeGround(g),
+    props: cityProps(city, g, seed),
+    kerbs: [], autoKerbs: true,
+    zones: [], gantries: [],
+    pitU: null, startU: null,
+    sponsor: { shape: 'circle', bg: '#ff3b3b', fg: '#ffffff', text: '', icon: '⭐' },
+    rules: makeRules('fun'),
+    seed,
+  };
+}
+
+// ---- cleaning what arrives (share links, a room's host) ----------------------
+
+const str = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').slice(0, max) : '');
+const fin = (v, a, b, d = 0) => (Number.isFinite(+v) ? clamp(+v, a, b) : d);
+const color = (v, d) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : d);
+const LM_OK = /^lm:[a-zA-Z]{2,20}$/;
+
+export function sanitizeCircuit(c) {
+  c = c && typeof c === 'object' ? c : {};
+  const city = CITY[c.city] ? c.city : 'istanbul';
+  const t = c.track && typeof c.track === 'object' ? c.track : {};
+  const pts = (Array.isArray(t.pts) ? t.pts : []).slice(0, 400)
+    .filter((p) => Array.isArray(p) && Number.isFinite(+p[0]) && Number.isFinite(+p[1]))
+    .map((p) => [r1(clamp(+p[0], -HALF, HALF)), r1(clamp(+p[1], -HALF, HALF))]);
+  const props = (Array.isArray(c.props) ? c.props : []).slice(0, 900).filter((p) => p && typeof p.t === 'string' && (Object.hasOwn(PROPS, p.t) || LM_OK.test(p.t))).map((p) => {
+    const o = { t: p.t, x: r1(fin(p.x, -HALF, HALF)), y: r1(fin(p.y, -HALF, HALF)), r: r3(fin(p.r, -100, 100)), s: r3(fin(p.s, 0.3, 4, 1)) };
+    if (p.t === 'wall') { o.x2 = r1(fin(p.x2, -HALF, HALF, o.x)); o.y2 = r1(fin(p.y2, -HALF, HALF, o.y)); }
+    return o;
+  });
+  const us = (a, extra) => (Array.isArray(a) ? a : []).slice(0, 40).filter((z) => z && Number.isFinite(+z.u)).map((z) => ({ u: r3(fin(z.u, 0, 1)), ...extra(z) }));
+  const sp = c.sponsor && typeof c.sponsor === 'object' ? c.sponsor : {};
+  let ground = typeof c.ground === 'string' ? c.ground.slice(0, 20000) : '';
+  if (!ground) ground = encodeGround(cityGround(CITY[city]));
+  return {
+    v: 1,
+    name: cleanRoomName(str(c.name, 40)),
+    city,
+    track: {
+      pts,
+      width: fin(t.width, 10, 22, 14),
+      reverse: !!t.reverse,
+      pitSide: t.pitSide === 'out' ? 'out' : 'in',
+      hills: (Array.isArray(t.hills) ? t.hills : []).slice(0, 12).filter((h) => Array.isArray(h)).map((h) => [r3(fin(h[0], 0, 1)), r1(fin(h[1], -6, 12))]),
+    },
+    ground: encodeGround(decodeGround(ground)),
+    props,
+    kerbs: us(c.kerbs, (z) => ({ side: z.side === -1 ? -1 : 1, len: r1(fin(z.len, 10, 120, 40)) })),
+    autoKerbs: c.autoKerbs !== false,
+    zones: us(c.zones, () => ({})).slice(0, 4),
+    gantries: us(c.gantries, () => ({})).slice(0, 8),
+    pitU: c.pitU == null ? null : r3(fin(c.pitU, 0, 1)),
+    startU: c.startU == null ? null : r3(fin(c.startU, 0, 1)),
+    sponsor: {
+      shape: SHAPES.includes(sp.shape) ? sp.shape : 'circle',
+      bg: color(sp.bg, '#ff3b3b'), fg: color(sp.fg, '#ffffff'),
+      text: cleanPlayerName(str(sp.text, 16)).slice(0, 10), icon: str(sp.icon, 8),
+    },
+    rules: sanitizeRules(c.rules),
+    seed: Math.floor(fin(c.seed, 0, 4294967295, 1)),
+  };
+}
+
+// ---- the share code: JSON → deflate → base64url -------------------------------
+
+const b64url = (bytes) => {
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+const unb64url = (s) => {
+  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
+  const out = new Uint8Array(b.length);
+  for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+  return out;
+};
+async function pipe(bytes, stream) {
+  const res = new Response(new Blob([bytes]).stream().pipeThrough(stream));
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+export async function encodeCircuit(c) {
+  const json = JSON.stringify(sanitizeCircuit(c));
+  const z = await pipe(new TextEncoder().encode(json), new CompressionStream('deflate-raw'));
+  return b64url(z);
+}
+
+export async function decodeCircuit(code) {
+  if (typeof code !== 'string' || code.length > 200000) throw new Error('bad code');
+  const bytes = await pipe(unb64url(code), new DecompressionStream('deflate-raw'));
+  if (bytes.length > 2e6) throw new Error('too big');
+  return sanitizeCircuit(JSON.parse(new TextDecoder().decode(bytes)));
+}
