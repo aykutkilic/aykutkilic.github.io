@@ -254,6 +254,179 @@ export function fitToPlot(ctrl, minLen = 0) {
   return pts.map((p) => [Math.round((p[0] + dx) * 10) / 10, Math.round((p[1] + dy) * 10) / 10]);
 }
 
+// ---- a road built a part at a time ---------------------------------------------------------
+// A track need not be made in one go. While track.open is set its control points are an open
+// run: parts are added at either end (a drawing, or a piece), any part can be drawn again, and
+// the loop is closed when an end reaches the other, or on request. Nothing here moves or scales
+// what is already there: a part stays where the child put it.
+
+const ROOM = HALF - 30;             // m from the middle of the plot that a road may reach
+export const MAX_PTS = 400;         // control points in a track (the circuit document's limit)
+const tidy = (p) => [Math.round(clamp(p[0], -ROOM, ROOM) * 10) / 10 + 0, Math.round(clamp(p[1], -ROOM, ROOM) * 10) / 10 + 0]; // (+ 0: no minus zero)
+const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+export const inRoom = (p) => Math.abs(p[0]) <= ROOM && Math.abs(p[1]) <= ROOM;
+
+// open Catmull–Rom through control points (each end is its own neighbour), the last point included
+export function catmullOpen(ctrl, perSeg = 12) {
+  const n = ctrl.length, out = [];
+  if (n < 2) return ctrl.map((p) => [p[0], p[1]]);
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i], p2 = ctrl[i + 1], p3 = ctrl[Math.min(n - 1, i + 2)];
+    for (let k = 0; k < perSeg; k++) {
+      const t = k / perSeg, t2 = t * t, t3 = t2 * t;
+      const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  out.push([ctrl[n - 1][0], ctrl[n - 1][1]]);
+  return out;
+}
+
+// An unfinished road as it will look once it is a track: the spline, evenly stepped and eased the
+// way build() eases a loop (the bends of straight mode are corners until then). The ends stay put.
+export function openLine(pts, step = 4) {
+  if (pts.length < 2) return pts.map((p) => [p[0], p[1]]);
+  let s = resample(catmullOpen(pts, 10), step, false);
+  const last = pts[pts.length - 1];
+  if (gap(s[s.length - 1], last) > 0.3) s.push([last[0], last[1]]);
+  for (let k = 0; k < 8; k++) s = s.map((p, i) => (i === 0 || i === s.length - 1 ? p : [(s[i - 1][0] + 2 * p[0] + s[i + 1][0]) / 4, (s[i - 1][1] + 2 * p[1] + s[i + 1][1]) / 4]));
+  return s;
+}
+
+// The road's middle as the control points make it, open or closed: samples, perSeg to each stretch
+// between two control points (so sample k lies after control point floor(k / perSeg)).
+export function centreline(pts, open, perSeg = 10) {
+  return { xy: open ? catmullOpen(pts, perSeg) : catmull(pts, perSeg), perSeg, open: !!open };
+}
+// the sample of it nearest a point: { k, d }
+export function nearestOnLine(line, x, y) {
+  let k = 0, best = Infinity;
+  for (let i = 0; i < line.xy.length; i++) { const d = (line.xy[i][0] - x) ** 2 + (line.xy[i][1] - y) ** 2; if (d < best) { best = d; k = i; } }
+  return { k, d: Math.sqrt(best) };
+}
+// where an open road ends, and which way it is heading there: { x, y, dir }
+export function endPose(pts) {
+  const s = catmullOpen(pts, 8), b = s[s.length - 1];
+  let a = s[s.length - 2];
+  for (let i = s.length - 2; i >= 0 && gap(s[i], b) < 2; i--) a = s[i];
+  return { x: b[0], y: b[1], dir: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+}
+
+// points along long gaps, so the spline through them stays straight-ish
+function densify(c, every) {
+  const out = [];
+  for (let i = 0; i < c.length; i++) {
+    out.push(c[i]);
+    if (i === c.length - 1) break;
+    const a = c[i], b = c[i + 1], k = Math.floor(gap(a, b) / every);
+    for (let j = 1; j <= k; j++) out.push([lerp(a[0], b[0], j / (k + 1)), lerp(a[1], b[1], j / (k + 1))]);
+  }
+  return out;
+}
+// straight mode for a part: its corners, the ends kept (what the pencil shows while it draws)
+export function partCorners(pts) {
+  const L0 = polyLength(pts, false);
+  if (pts.length < 3 || L0 < 20) return pts.map((p) => [p[0], p[1]]);
+  let c = simplify(pts, clamp(L0 * 0.012, 8, 22));
+  // corners closer than a car length or two are one corner
+  for (let i = 1; i < c.length - 2;) { if (gap(c[i], c[i + 1]) < 22) c.splice(i, 2, [(c[i][0] + c[i + 1][0]) / 2, (c[i][1] + c[i + 1][1]) / 2]); else i++; }
+  // and a corner that hardly turns is no corner
+  c = c.filter((p, i) => {
+    if (i === 0 || i === c.length - 1) return true;
+    const a = c[i - 1], b = c[i + 1], t1 = Math.atan2(p[1] - a[1], p[0] - a[0]), t2 = Math.atan2(b[1] - p[1], b[0] - p[0]);
+    return Math.abs(Math.atan2(Math.sin(t2 - t1), Math.cos(t2 - t1))) > 0.18;
+  });
+  return c;
+}
+// and each corner cut into a short bend
+function straightPart(pts) {
+  const c = partCorners(pts);
+  const out = [[c[0], true]];
+  for (let i = 1; i < c.length - 1; i++) {
+    const a = c[i - 1], p = c[i], b = c[i + 1], da = gap(p, a), db = gap(p, b);
+    const r = Math.min(30, da / 3, db / 3), g = Math.min(4, r / 4);
+    const at = (q, d, t) => [p[0] + ((q[0] - p[0]) / d) * t, p[1] + ((q[1] - p[1]) / d) * t];
+    // (a guide point just outside each end of the bend keeps the spline from bending the straights)
+    out.push([at(a, da, r + g), false], [at(a, da, r), false], [at(b, db, r), false], [at(b, db, r + g), true]);
+  }
+  out.push([c[c.length - 1], false]);
+  const dense = [];
+  out.forEach(([q, straightAfter], i) => {
+    dense.push(q);
+    if (!straightAfter || i === out.length - 1) return;
+    const b = out[i + 1][0], k = Math.floor(gap(q, b) / 30);
+    for (let j = 1; j <= k; j++) dense.push([lerp(q[0], b[0], j / (k + 1)), lerp(q[1], b[1], j / (k + 1))]);
+  });
+  return dense;
+}
+
+// A finger stroke → one part of a road: control points where it was drawn (null if too short to be one).
+export function strokeToPart(stroke, straight = false) {
+  let pts = stroke.filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => [p[0], p[1]]);
+  if (pts.length < 2 || polyLength(pts, false) < 20) return null;
+  const tip = pts[pts.length - 1];
+  pts = resample(pts, 3, false);
+  // (it ends where the finger lifted, not at the last whole step before it)
+  if (gap(pts[pts.length - 1], tip) > 0.3) pts.push(tip);
+  const c = (straight ? straightPart(pts) : densify(simplify(pts, 3.5), 90)).map(tidy);
+  return c.length >= 2 ? c : null;
+}
+
+// Add a part at an end of an open road ('last', or 'first': the part is then drawn away from the
+// start). With `close` the part's far end has reached the road's other end: the loop is closed.
+// Returns { pts, open }, or null if the part adds nothing or the road would have too many points.
+export function extendTrack(pts, part, end = 'last', close = false) {
+  if (end === 'first') {
+    const r = extendTrack(pts.slice().reverse(), part, 'last', close);
+    return r && { pts: r.pts.reverse(), open: r.open };
+  }
+  const last = pts[pts.length - 1], add = part.map((p) => [p[0], p[1]]);
+  // (it starts at the end: what was drawn on top of the end is the end)
+  while (add.length && gap(add[0], last) < 8) add.shift();
+  if (!add.length) return null;
+  const out = pts.map((p) => [p[0], p[1]]).concat(add);
+  if (close) while (out.length > 3 && gap(out[out.length - 1], out[0]) < 12) out.pop();
+  if (out.length > MAX_PTS) return null;
+  return { pts: out, open: !(close && out.length >= 3) };
+}
+
+// Draw a part again: `part` starts on the road and ends on the road, and takes the place of the
+// road between those two places (on a loop, the shorter way round). The rest keeps its control
+// points, so it stays as it was. Returns { pts } or null.
+export function spliceTrack(pts, open, part) {
+  if (pts.length < 2 || part.length < 2) return null;
+  const line = centreline(pts, open), N = line.xy.length, per = line.perSeg;
+  let run = part.map((p) => [p[0], p[1]]);
+  let a = nearestOnLine(line, run[0][0], run[0][1]).k, b = nearestOnLine(line, run[run.length - 1][0], run[run.length - 1][1]).k;
+  const span = open ? b - a : (b - a + N) % N;
+  // (drawn against the road's direction, or the long way round a loop: the same part, the other way)
+  if (open ? span < 0 : span > N - span) { run.reverse(); [a, b] = [b, a]; }
+  const A = line.xy[a], B = line.xy[b], len = open ? b - a : (b - a + N) % N;
+  // the new stretch: from A on the old road, along the drawing, to B on the old road
+  const inner = run.filter((p) => gap(p, A) > 7 && gap(p, B) > 7);
+  if (!inner.length && len < 2) return null;
+  const fresh = [tidy(A), ...inner];
+  if (gap(A, B) > 7 || inner.length) fresh.push(tidy(B));
+  // the control points that stay: those not on the replaced stretch (and not on top of its ends)
+  const clear = (p) => gap(p, A) > 7 && gap(p, B) > 7;
+  let out;
+  if (open) {
+    const head = pts.filter((p, j) => j * per < a && clear(p)), tail = pts.filter((p, j) => j * per > b && clear(p));
+    out = [...head, ...fresh, ...tail];
+  } else {
+    const rest = pts.map((p, j) => [(j * per - a + N) % N, p]).filter(([o, p]) => o > len && clear(p)).sort((x, y) => x[0] - y[0]).map(([, p]) => p);
+    out = [...fresh, ...rest];
+  }
+  if (out.length < (open ? 2 : 3) || out.length > MAX_PTS) return null;
+  return { pts: out.map((p) => [p[0], p[1]]) };
+}
+
+// One piece of the toy set as a part, laid from (x, y) heading dir: its control points (the first is the start).
+export function piecePart(id, x, y, dir) {
+  if (!PIECES[id]) return null;
+  return simplify(resample(piecesPath([id], x, y, dir).pts, 3, false), 1.5).map((p) => [Math.round(p[0] * 10) / 10 + 0, Math.round(p[1] * 10) / 10 + 0]);
+}
+
 // Pieces, like a toy track set, laid one after another from the start.
 export const PIECES = {
   straight: { len: 80, turn: 0 },
@@ -350,7 +523,8 @@ function smoothArr(arr, passes, closed = true) {
 // circuit.track → the built track (or null when there is no loop yet)
 export function build(track, opts = {}) {
   const ctrl = track && track.pts;
-  if (!ctrl || ctrl.length < 3) return null;
+  // (a road still being laid, its ends not yet joined, is not a track yet: the editor shows it)
+  if (!ctrl || ctrl.length < 3 || track.open) return null;
   const width = clamp(track.width || DEFAULT_WIDTH, 10, 22);
   let pts = catmull(ctrl, 10);
   pts = resample(pts, STEP);

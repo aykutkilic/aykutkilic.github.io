@@ -2,7 +2,7 @@
 // a child would draw them. Each builder returns a group standing on y = 0,
 // centred, about LANDMARK_R (28 m) across unless it is a bridge or a
 // mountain. landmark(id) gives a fresh group (outlined).
-import { THREE, box, cyl, cone, sphere, dome, torus, group, at, mat, outlineAll } from './gfx.js?v=8dc8f3e.12131944';
+import { THREE, box, cyl, cone, sphere, dome, torus, group, at, mat, outlineAll } from './gfx.js?v=c9ce789.12132217';
 
 const W = '#ffffff', CREAM = '#f3e6c4', STONE = '#d9c9a3', GREY = '#9aa3ad', DARK = '#3b3f4a', RED = '#e04848', GOLD = '#ffcc33', GREEN = '#4caf50', BLUE = '#4f8de0', BROWN = '#8b5a3c', COPPER = '#5fb8a0', ROSE = '#f2a7a0';
 

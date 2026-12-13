@@ -4,7 +4,8 @@
 //
 // {
 //   v: 1, name, city,                     the city's id (cities.js)
-//   track: { pts: [[x, y]...], width, reverse, pitSide, hills: [[u, h]] },
+//   track: { pts: [[x, y]...], width, reverse, pitSide, hills: [[u, h]],
+//            open? },                     open: the road is still being laid, its ends not joined (no track yet)
 //   ground: 'rle',                        what the plot is painted with (GRID × GRID cells)
 //   props: [{ t, x, y, r, s, x2?, y2? }], everything standing on the plot – landmarks too,
 //                                         so they can be moved like anything else
@@ -16,10 +17,10 @@
 //   rules,                                rules.js
 //   seed,
 // }
-import { PLOT, HALF } from './track.js?v=8dc8f3e.12131944';
-import { CITY, BIOMES } from './cities.js?v=8dc8f3e.12131944';
-import { makeRules, sanitizeRules } from './rules.js?v=8dc8f3e.12131944';
-import { cleanRoomName, cleanPlayerName } from './names.js?v=8dc8f3e.12131944';
+import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=c9ce789.12132217';
+import { CITY, BIOMES } from './cities.js?v=c9ce789.12132217';
+import { makeRules, sanitizeRules } from './rules.js?v=c9ce789.12132217';
+import { cleanRoomName, cleanPlayerName } from './names.js?v=c9ce789.12132217';
 
 export const GRID = 60;               // ground cells per side
 export const CELL = PLOT / GRID;      // 15 m
@@ -252,6 +253,7 @@ export function sanitizeCircuit(c) {
       reverse: !!t.reverse,
       pitSide: t.pitSide === 'out' ? 'out' : 'in',
       hills: (Array.isArray(t.hills) ? t.hills : []).slice(0, 12).filter((h) => Array.isArray(h)).map((h) => [r3(fin(h[0], 0, 1)), r1(fin(h[1], -6, 12))]),
+      ...(t.open === true && pts.length >= 2 ? { open: true } : {}),
     },
     ground: encodeGround(decodeGround(ground)),
     props,
@@ -275,6 +277,35 @@ export function sanitizeCircuit(c) {
     rules: sanitizeRules(c.rules),
     seed: Math.floor(fin(c.seed, 0, 4294967295, 1)),
   };
+}
+
+// ---- the road changed shape ------------------------------------------------------------------
+// What stands along the track is kept by how far round the lap it is (u). After a part of a closed
+// track is drawn again (Told: the track as it was), each of those is put back where it stood: the
+// start line, the pits, kerbs, activation points, gantries, hills. One that stood on the part that
+// went is dropped. The track keeps running the way it did. Returns the new track (null: no loop).
+export function retrack(c, Told) {
+  let T = build(c.track);
+  if (!T || !Told) return T;
+  // the same way round: at the control points that stayed, the road still heads the way it did
+  let same = 0;
+  for (const p of c.track.pts) {
+    const o = nearest(Told, p[0], p[1]);
+    if (o.d > 3) continue;
+    const q = nearest(T, p[0], p[1]);
+    same += Told.tx[o.i] * T.tx[q.i] + Told.ty[o.i] * T.ty[q.i];
+  }
+  if (same < 0) { c.track.reverse = !c.track.reverse; T = build(c.track); if (!T) return null; }
+  const move = (u) => {
+    const p = pointAt(Told, clamp(+u || 0, 0, 1) * Told.n), q = nearest(T, p.x, p.y);
+    return q.d <= 6 ? r3(((q.i + q.t) / T.n) % 1) : null;
+  };
+  const list = (a) => (Array.isArray(a) ? a : []).map((z) => ({ ...z, u: move(z.u) })).filter((z) => z.u !== null);
+  if (c.startU != null) c.startU = move(c.startU);
+  if (c.pitU != null) c.pitU = move(c.pitU);
+  c.kerbs = list(c.kerbs); c.zones = list(c.zones); c.gantries = list(c.gantries);
+  c.track.hills = (c.track.hills || []).map(([u, h]) => [move(u), h]).filter((h) => h[0] !== null);
+  return build(c.track, { pitU: c.pitU, startU: c.startU });
 }
 
 // ---- the share code: JSON → deflate → base64url -------------------------------

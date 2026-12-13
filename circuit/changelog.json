@@ -1,7 +1,24 @@
 {
   "app": "Circuit Maker",
-  "upTo": "9e97d9bc42aa9cd5992cd5a058c52ef8b04ecd2c",
+  "upTo": "d4a72aa291003fe7efa016e8679556d35a16dcf5",
   "entries": [
+    {
+      "date": "2026-12-13",
+      "at": "2026-12-13T22:16:57.982Z",
+      "commit": "d4a72aa291003fe7efa016e8679556d35a16dcf5",
+      "features": [
+        "You can now build a track one part at a time, by drawing or adding pieces at its open ends, and change parts of it later."
+      ],
+      "changes": [
+        "A drawing no longer has to be a whole track, and open ends of the road are marked with a plus.",
+        "The track loop closes when one end reaches the other, when you use the Close loop button, or when you press Race.",
+        "Drawing from the road back to the road replaces only the stretch in between, leaving the rest of the track and its surroundings in place.",
+        "A drawing that touches neither the road nor an open end now changes nothing.",
+        "An unfinished road is now saved with your circuit."
+      ],
+      "improvements": [],
+      "fixes": []
+    },
     {
       "date": "2026-12-13",
       "at": "2026-12-13T19:43:59.757Z",

@@ -1,17 +1,17 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=8dc8f3e.12131944';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu } from './sim.js?v=8dc8f3e.12131944';
-import { carModel, updateCar, setTyreColor } from './car.js?v=8dc8f3e.12131944';
-import { Particles } from './fx.js?v=8dc8f3e.12131944';
-import { COMPOUNDS, aidsOf } from './rules.js?v=8dc8f3e.12131944';
-import { racingLine, speedProfile } from './line.js?v=8dc8f3e.12131944';
-import { t, applyDom } from './i18n.js?v=8dc8f3e.12131944';
-import { CAR } from './vehicle.js?v=8dc8f3e.12131944';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=8dc8f3e.12131944';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=8dc8f3e.12131944';
-import { safetyCarModel } from './safetycar.js?v=8dc8f3e.12131944';
+import { THREE } from './gfx.js?v=c9ce789.12132217';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu } from './sim.js?v=c9ce789.12132217';
+import { carModel, updateCar, setTyreColor } from './car.js?v=c9ce789.12132217';
+import { Particles } from './fx.js?v=c9ce789.12132217';
+import { COMPOUNDS, aidsOf } from './rules.js?v=c9ce789.12132217';
+import { racingLine, speedProfile } from './line.js?v=c9ce789.12132217';
+import { t, applyDom } from './i18n.js?v=c9ce789.12132217';
+import { CAR } from './vehicle.js?v=c9ce789.12132217';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=c9ce789.12132217';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=c9ce789.12132217';
+import { safetyCarModel } from './safetycar.js?v=c9ce789.12132217';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names

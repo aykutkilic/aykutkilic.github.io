@@ -1,24 +1,24 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=8dc8f3e.12131944';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=8dc8f3e.12131944';
-import { Globe } from './globe.js?v=8dc8f3e.12131944';
-import { World } from './world.js?v=8dc8f3e.12131944';
-import { Editor } from './editor.js?v=8dc8f3e.12131944';
-import { Racer } from './racer.js?v=8dc8f3e.12131944';
-import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=8dc8f3e.12131944';
-import { XR } from './xr.js?v=8dc8f3e.12131944';
-import { CITIES, CITY, flagOf } from './cities.js?v=8dc8f3e.12131944';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=8dc8f3e.12131944';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=8dc8f3e.12131944';
-import { PIECES, build } from './track.js?v=8dc8f3e.12131944';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS } from './rules.js?v=8dc8f3e.12131944';
-import { PROP_ICONS } from './props.js?v=8dc8f3e.12131944';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=8dc8f3e.12131944';
-import { startLights, COLORS, AI_NAMES } from './sim.js?v=8dc8f3e.12131944';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=8dc8f3e.12131944';
-import { initAppInfo } from './appinfo.js?v=8dc8f3e.12131944';
-import { LogoPad } from './logo.js?v=8dc8f3e.12131944';
+import { THREE, drawLogo } from './gfx.js?v=c9ce789.12132217';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=c9ce789.12132217';
+import { Globe } from './globe.js?v=c9ce789.12132217';
+import { World } from './world.js?v=c9ce789.12132217';
+import { Editor } from './editor.js?v=c9ce789.12132217';
+import { Racer } from './racer.js?v=c9ce789.12132217';
+import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=c9ce789.12132217';
+import { XR } from './xr.js?v=c9ce789.12132217';
+import { CITIES, CITY, flagOf } from './cities.js?v=c9ce789.12132217';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=c9ce789.12132217';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=c9ce789.12132217';
+import { PIECES, build } from './track.js?v=c9ce789.12132217';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS } from './rules.js?v=c9ce789.12132217';
+import { PROP_ICONS } from './props.js?v=c9ce789.12132217';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=c9ce789.12132217';
+import { startLights, COLORS, AI_NAMES } from './sim.js?v=c9ce789.12132217';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=c9ce789.12132217';
+import { initAppInfo } from './appinfo.js?v=c9ce789.12132217';
+import { LogoPad } from './logo.js?v=c9ce789.12132217';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -294,6 +294,20 @@ function openEditor(c, id, readOnly = false) {
   if (!readOnly && !id) autosave();
 }
 
+// the road's own buttons: join the ends of a road still being laid, and start it again
+function roadButtons() {
+  const tr = editor.circuit && editor.circuit.track;
+  $('#ed-close').hidden = editor.readOnly || !(tr && tr.open && tr.pts.length >= 3);
+  $('#ed-clear').hidden = editor.readOnly || !(tr && tr.pts.length);
+}
+$('#ed-close').addEventListener('click', () => { sfx.click(); if (editor.closeTrack()) hint('loopClosed'); });
+$('#ed-clear').addEventListener('click', () => { sfx.click(); editor.clearTrack(); setTool('draw'); });
+// (a road with open ends is not a track yet: going racing joins them, as a drawing's ends always were)
+function finishRoad() {
+  const c = current.circuit;
+  if (c.track.open && c.track.pts.length) { if (!editor.closeTrack()) return false; toast(t('closedForYou')); }
+  return true;
+}
 editor.onChange = (c) => {
   autosave();
   fillEditorUi(true);
@@ -378,13 +392,15 @@ $$('#ed-select [data-sel]').forEach((b) => b.addEventListener('click', () => {
   box.innerHTML = Object.keys(PIECES).map((id) => `<button class="tool" data-piece="${id}">${svg(id)}<small data-t="piece_${id}"></small></button>`).join('') + `<button class="tool" data-piece="undo">↩️<small data-t="undo"></small></button>`;
   $$('[data-piece]', box).forEach((b) => b.addEventListener('click', () => {
     sfx.click();
-    if (b.dataset.piece === 'undo') editor.undoPiece(); else editor.addPiece(b.dataset.piece);
+    // (a piece is a change like any other: the one undo takes it back)
+    if (b.dataset.piece === 'undo') editor.undo(); else editor.addPiece(b.dataset.piece);
   }));
 })();
 
 function fillEditorUi(light = false) {
   const c = current?.circuit;
   if (!c) return;
+  roadButtons();
   const city = CITY[c.city];
   $('#ed-name').value = c.name;
   $('#ed-city').textContent = `${flagOf(city.cc)} ${city.name}`;
@@ -575,6 +591,7 @@ async function shareCircuit() {
 
 function startRace(net = null) {
   const c = current.circuit;
+  if (!finishRoad()) return;
   if (!c.track.pts.length || !build(c.track)) { hint('needTrack'); setTool('draw'); return; }
   unlock();
   saveCurrent(true);
@@ -617,6 +634,7 @@ function setupRoom(r) {
   if (!r.isHost) {
     r.on.circuit = (c) => { current.circuit = c; if (screen === 'editor') { editor.load(c); fillEditorUi(); } };
     r.on.start = (m) => {
+      if (!build(current.circuit.track)) return;
       const players = (Array.isArray(m.players) ? m.players : []).slice(0, 12).filter((p) => p && typeof p.id === 'string')
         .map((p) => ({ id: p.id.slice(0, 12), name: cleanPlayerName(p.name) || 'Racer', team: cleanTeamName(p.team), color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : null, number: cleanNumber(p.number), human: p.human === true, local: p.id === r.id }));
       $('#modal').hidden = true;
@@ -729,6 +747,7 @@ function showLobby() {
 
 function roomStart() {
   const c = current.circuit;
+  if (!finishRoad()) return;
   if (!c.track.pts.length || !build(c.track)) { hint('needTrack'); return; }
   const seed = (Math.random() * 1e9) | 0;
   const players = room.members.map((m) => ({ id: m.id, name: m.name, team: m.team, number: m.number, color: m.color }));

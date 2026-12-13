@@ -12,11 +12,11 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, surfaceReach, isSpan, RAIL, build, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=8dc8f3e.12131944';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS } from './rules.js?v=8dc8f3e.12131944';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=8dc8f3e.12131944';
-import { racingLine, lineLat, speedProfile } from './line.js?v=8dc8f3e.12131944';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=8dc8f3e.12131944';
+import { bankLift, surfaceH, surfaceReach, isSpan, RAIL, build, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=c9ce789.12132217';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS } from './rules.js?v=c9ce789.12132217';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=c9ce789.12132217';
+import { racingLine, lineLat, speedProfile } from './line.js?v=c9ce789.12132217';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=c9ce789.12132217';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
