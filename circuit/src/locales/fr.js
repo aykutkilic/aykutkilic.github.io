@@ -145,6 +145,7 @@ export default {
   race: 'Course !',
   save: 'Enregistrer',
   saved: 'Enregistré !',
+  savesFull: 'Ta liste est pleine : « {name} » a été retiré',
   share: 'Partager',
   linkCopied: 'Lien copié !',
   sharedCircuit: 'Un circuit que quelqu’un a partagé avec toi',

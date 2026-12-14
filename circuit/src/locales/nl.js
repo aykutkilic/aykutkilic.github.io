@@ -145,6 +145,7 @@ export default {
   race: 'Race!',
   save: 'Opslaan',
   saved: 'Opgeslagen!',
+  savesFull: 'Je lijst is vol, dus “{name}” is verwijderd',
   share: 'Delen',
   linkCopied: 'Link gekopieerd!',
   sharedCircuit: 'Een circuit dat iemand met je deelde',

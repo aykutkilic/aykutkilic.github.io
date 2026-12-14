@@ -13,9 +13,9 @@
 //   guest → host  hello {name, color}   car {s}            emoji {e}
 //   host → guest  welcome {id, members, circuit}  members {list}  circuit {code}
 //                 start {seed, players}  lights  cars {list, phase}  done  emoji {id, e}
-import { cleanPlayerName, cleanTeamName, cleanNumber } from './names.js?v=aac1935.12141126';
-import { encodeCircuit, decodeCircuit } from './circuit.js?v=aac1935.12141126';
-import { COMPOUNDS } from './rules.js?v=aac1935.12141126';
+import { cleanPlayerName, cleanTeamName, cleanNumber } from './names.js?v=53c9ffb.12141241';
+import { encodeCircuit, decodeCircuit } from './circuit.js?v=53c9ffb.12141241';
+import { COMPOUNDS } from './rules.js?v=53c9ffb.12141241';
 
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';

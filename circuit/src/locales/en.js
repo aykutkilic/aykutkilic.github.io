@@ -146,6 +146,7 @@ export default {
   race: 'Race!',
   save: 'Save',
   saved: 'Saved!',
+  savesFull: 'Your list is full, so “{name}” was removed',
   share: 'Share',
   linkCopied: 'Link copied!',
   sharedCircuit: 'A circuit someone shared with you',

@@ -145,6 +145,7 @@ export default {
   race: 'Yarış!',
   save: 'Kaydet',
   saved: 'Kaydedildi!',
+  savesFull: 'Listen doldu, bu yüzden “{name}” silindi',
   share: 'Paylaş',
   linkCopied: 'Bağlantı kopyalandı!',
   sharedCircuit: 'Birinin seninle paylaştığı bir pist',

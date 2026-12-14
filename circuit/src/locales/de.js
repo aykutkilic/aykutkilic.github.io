@@ -145,6 +145,7 @@ export default {
   race: 'Rennen!',
   save: 'Speichern',
   saved: 'Gespeichert!',
+  savesFull: 'Deine Liste ist voll, deshalb wurde „{name}“ entfernt',
   share: 'Teilen',
   linkCopied: 'Link kopiert!',
   sharedCircuit: 'Eine Strecke, die dir jemand geschickt hat',

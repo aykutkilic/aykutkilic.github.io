@@ -1,7 +1,25 @@
 {
   "app": "Circuit Maker",
-  "upTo": "0e67bc5cbb96a9a9a0bfab2d81eb7ab1fefc4a76",
+  "upTo": "98641d534415f6df27af6ddd1946c8e94f1a13a8",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "at": "2026-12-14T12:41:17.951Z",
+      "commit": "98641d534415f6df27af6ddd1946c8e94f1a13a8",
+      "features": [
+        "Your circuits are now kept in a list, and the city card shows the ones you made in that city so you can open them again, above the button for a new one."
+      ],
+      "changes": [
+        "Just opening a city no longer saves it as a circuit.",
+        "Up to 100 circuits are kept, with those without a road removed first, and a notice names any circuit that has to make room."
+      ],
+      "improvements": [],
+      "fixes": [
+        "Circuits you built in a city can now be reopened from its card, which before only offered an empty one.",
+        "Real circuits are no longer pushed out of the list by cities you only opened.",
+        "Circuits are now saved in browsers where nothing was saved before."
+      ]
+    },
     {
       "date": "2026-12-14",
       "at": "2026-12-14T11:26:24.538Z",

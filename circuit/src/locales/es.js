@@ -145,6 +145,7 @@ export default {
   race: '¡Carrera!',
   save: 'Guardar',
   saved: '¡Guardado!',
+  savesFull: 'Tu lista está llena: se quitó «{name}»',
   share: 'Compartir',
   linkCopied: '¡Enlace copiado!',
   sharedCircuit: 'Un circuito que alguien compartió contigo',

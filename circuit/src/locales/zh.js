@@ -145,6 +145,7 @@ export default {
   race: '比赛！',
   save: '保存',
   saved: '已保存！',
+  savesFull: '列表已满，“{name}”已被移除',
   share: '分享',
   linkCopied: '链接已复制！',
   sharedCircuit: '有人分享给你的赛道',

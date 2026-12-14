@@ -1,26 +1,26 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=aac1935.12141126';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=aac1935.12141126';
-import { Globe } from './globe.js?v=aac1935.12141126';
-import { World } from './world.js?v=aac1935.12141126';
-import { Post } from './post.js?v=aac1935.12141126';
-import { Editor } from './editor.js?v=aac1935.12141126';
-import { Racer } from './racer.js?v=aac1935.12141126';
-import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=aac1935.12141126';
-import { XR } from './xr.js?v=aac1935.12141126';
-import { CITIES, CITY, flagOf } from './cities.js?v=aac1935.12141126';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=aac1935.12141126';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=aac1935.12141126';
-import { PIECES, build } from './track.js?v=aac1935.12141126';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, TIMES } from './rules.js?v=aac1935.12141126';
+import { THREE, drawLogo } from './gfx.js?v=53c9ffb.12141241';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=53c9ffb.12141241';
+import { Globe } from './globe.js?v=53c9ffb.12141241';
+import { World } from './world.js?v=53c9ffb.12141241';
+import { Post } from './post.js?v=53c9ffb.12141241';
+import { Editor } from './editor.js?v=53c9ffb.12141241';
+import { Racer } from './racer.js?v=53c9ffb.12141241';
+import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=53c9ffb.12141241';
+import { XR } from './xr.js?v=53c9ffb.12141241';
+import { CITIES, CITY, flagOf } from './cities.js?v=53c9ffb.12141241';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=53c9ffb.12141241';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=53c9ffb.12141241';
+import { PIECES, build } from './track.js?v=53c9ffb.12141241';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, TIMES } from './rules.js?v=53c9ffb.12141241';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=aac1935.12141126';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=aac1935.12141126';
-import { startLights, COLORS, AI_NAMES } from './sim.js?v=aac1935.12141126';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=aac1935.12141126';
-import { initAppInfo } from './appinfo.js?v=aac1935.12141126';
-import { LogoPad } from './logo.js?v=aac1935.12141126';
+import { PROP_ICONS } from './props.js?v=53c9ffb.12141241';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=53c9ffb.12141241';
+import { startLights, COLORS, AI_NAMES } from './sim.js?v=53c9ffb.12141241';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=53c9ffb.12141241';
+import { initAppInfo } from './appinfo.js?v=53c9ffb.12141241';
+import { LogoPad } from './logo.js?v=53c9ffb.12141241';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -52,6 +52,12 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
+// (where the title and its buttons end: on a narrow screen they take two or three rows, and the box for
+// finding a city goes below them, wherever that is)
+{
+  const head = $('.home-top'), mark = () => document.documentElement.style.setProperty('--head-end', Math.round(head.getBoundingClientRect().bottom + 8) + 'px');
+  if (head && typeof ResizeObserver === 'function') new ResizeObserver(mark).observe(head);
+}
 
 // Graphics quality: phones and tablets start in the middle, computers at the
 // top; a race that runs slowly steps down by itself.
@@ -209,28 +215,105 @@ function askRivals(then = () => {}) {
 
 const SAVES = 'circuit.saves';
 const readSaves = () => { try { return JSON.parse(localStorage.getItem(SAVES) || '[]'); } catch { return []; } };
-const writeSaves = (s) => { try { localStorage.setItem(SAVES, JSON.stringify(s)); } catch { toast('💾 ✗'); } };
+const writeSaves = (s) => { try { localStorage.setItem(SAVES, JSON.stringify(s)); return true; } catch { toast('💾 ✗'); return false; } };
 let current = null;   // { id, circuit }
 
-// The cities one has made a circuit in, for the globe: a saved circuit with a road in it (a city only looked
-// at is not one). Saves from before this was noted are opened once to see, and the answer is kept with them.
+// A save: { id, name, city, updated, road, code } (code: the circuit as its share code; where the browser
+// cannot pack one, json: the circuit as it is). road: it has a road in it.
+const packSave = async (c) => { try { return { code: await encodeCircuit(c) }; } catch { return { json: JSON.stringify(sanitizeCircuit(c)) }; } };
+const openSave = async (s) => { try { return s.code ? await decodeCircuit(s.code) : sanitizeCircuit(JSON.parse(s.json)); } catch { return null; } };
+// As many as are kept. When there are more, the ones without a road go first (oldest first), and only then
+// the oldest of the others: a city that was only looked at never pushes a circuit out.
+const MAX_SAVES = 100;
+function trimSaves(list) {
+  list = [...list].sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  while (list.length > MAX_SAVES) {
+    let k = list.length - 1;
+    for (let n = list.length - 1; n >= 0; n--) if (!list[n].road) { k = n; break; }
+    list = list.filter((_, n) => n !== k);
+  }
+  return list;
+}
+// The cities one has made a circuit in, for the globe: a saved circuit with a road in it.
 const madeIn = () => { const n = {}; for (const s of readSaves()) if (s.road) n[s.city] = (n[s.city] || 0) + 1; return n; };
+// At the start. Saves from before it was noted whether they have a road are opened to see. And, one time
+// only: older versions saved a city as a circuit the moment it was opened, and those filled the list. The
+// ones that are in every part what opening the city gives (no road, the city's own name, the first rules,
+// nothing planted, painted or drawn) are taken out. Anything with a change in it stays.
+const sameBut = (c) => JSON.stringify({ ...c, rules: { ...c.rules, weather: 0, time: 0 } });
 async function markMade() {
-  const list = readSaves();
-  let changed = false;
-  for (const s of list) if (typeof s.road !== 'boolean') { const c = await decodeCircuit(s.code).catch(() => null); s.road = !!c && c.track.pts.length >= 2; changed = true; }
-  // (only what was learnt is written, into the list as it is now: a save made meanwhile is not lost)
-  if (changed) writeSaves(readSaves().map((s) => (typeof s.road === 'boolean' ? s : { ...s, road: !!list.find((q) => q.id === s.id)?.road })));
+  const tidy = !keep.get('cm-tidy'), learnt = new Map(), empty = new Set(), packed = new Map();
+  const canPack = typeof CompressionStream === 'function';
+  for (const s of readSaves()) {
+    if (!(s.json && canPack) && (s.road === true || (typeof s.road === 'boolean' && !tidy))) continue;
+    const c = await openSave(s);
+    if (!c) continue;
+    // (a save written in a hurry, as the page was going, is packed now)
+    if (s.json && canPack) { try { packed.set(s.id, { json: s.json, code: await encodeCircuit(c) }); } catch { /* stays as it is */ } }
+    const road = c.track.pts.length >= 2;
+    if (typeof s.road !== 'boolean') learnt.set(s.id, road);
+    if (tidy && !road && (!current || current.id !== s.id)) {
+      const fresh = sanitizeCircuit({ ...newCircuit(c.city, { seed: c.seed }), name: cleanRoomName(`${CITY[c.city]?.name || ''} GP`) || '' });
+      if (sameBut(c) === sameBut(fresh)) empty.add(s.id);
+    }
+  }
+  // (written into the list as it is now: a save made meanwhile is not lost)
+  if (learnt.size || empty.size || packed.size) {
+    writeSaves(readSaves().filter((s) => !empty.has(s.id)).map((s) => {
+      if (learnt.has(s.id) && typeof s.road !== 'boolean') s = { ...s, road: learnt.get(s.id) };
+      const p = packed.get(s.id);
+      if (p && s.json === p.json) { s = { ...s, code: p.code }; delete s.json; }
+      return s;
+    }));
+  }
+  keep.set('cm-tidy', '1');
   globe.setMade(Object.keys(madeIn()));
 }
-async function saveCurrent(quiet = true) {
-  if (!current || editor.readOnly) return;
-  const code = await encodeCircuit(current.circuit);
-  const list = readSaves().filter((s) => s.id !== current.id);
-  list.unshift({ id: current.id, name: current.circuit.name, city: current.circuit.city, updated: Date.now(), code, road: current.circuit.track.pts.length >= 2 });
-  writeSaves(list.slice(0, 50));
+// The save of the circuit in hand, without the circuit itself; null while there is nothing of one's own in
+// it. A city that was only opened is not saved (it used to be, and enough of those pushed circuits out).
+function saveHead() {
+  if (!current || editor.readOnly) return null;
+  const c = current.circuit, road = c.track.pts.length >= 2;
+  if (!road && current.pristine && JSON.stringify(sanitizeCircuit(c)) === current.pristine) {
+    // (back to the city as it was opened, by undoing or starting again: a save made of it meanwhile goes too)
+    const list = readSaves();
+    if (list.some((q) => q.id === current.id)) {
+      writeSaves(list.filter((q) => q.id !== current.id));
+      globe.setMade(Object.keys(madeIn()));
+      if (screen === 'home') fillCard();
+    }
+    return null;
+  }
+  return { id: current.id, name: c.name, city: c.city, updated: Date.now(), road };
+}
+// Into the list, at the top. Says so when the list is full and a circuit with a road has to make room.
+let askedToKeep = false;
+function putSave(entry) {
+  const before = readSaves();
+  const list = trimSaves([entry, ...before.filter((s) => s.id !== entry.id)]);
+  if (!writeSaves(list)) return false;
+  const lost = before.find((s) => s.road && s.id !== entry.id && !list.some((q) => q.id === s.id));
+  if (lost) toast('📂 ' + t('savesFull', { name: lost.name || t('untitled') }), 4500);
   globe.setMade(Object.keys(madeIn()));
-  if (!quiet) toast(t('saved') + ' 💾');
+  if (screen === 'home') fillCard();
+  // (the browser is asked, once, not to clear what is stored here when it tidies up by itself)
+  if (entry.road && !askedToKeep) { askedToKeep = true; try { navigator.storage.persisted().then((p) => p || navigator.storage.persist()).catch(() => {}); } catch { /* not offered */ } }
+  return true;
+}
+async function saveCurrent(quiet = true) {
+  const head = saveHead();
+  if (!head) return;
+  const packed = await packSave(current.circuit);
+  if (putSave({ ...head, ...packed }) && !quiet) toast(t('saved') + ' 💾');
+}
+// The same at once, with no waiting, for when the page is going: the circuit as it is, not packed. (It is
+// packed by the next save if the page lives on, and otherwise at the next start.)
+function saveNow() {
+  if (screen !== 'editor') return;
+  const head = saveHead();
+  if (!head) return;
+  clearTimeout(saveTimer);
+  try { putSave({ ...head, json: JSON.stringify(sanitizeCircuit(current.circuit)) }); } catch { /* nothing more can be done now */ }
 }
 let saveTimer = null;
 const autosave = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => saveCurrent(true), 800); };
@@ -243,7 +326,7 @@ function showSaves() {
     $$('[data-open]', b).forEach((x) => x.addEventListener('click', async () => {
       const s = readSaves().find((q) => q.id === x.dataset.open);
       if (!s) return;
-      const c = await decodeCircuit(s.code).catch(() => null);
+      const c = await openSave(s);
       if (c) { close(); busy('busy_build', () => openEditor(c, s.id)); }
     }));
     $$('[data-del]', b).forEach((x) => x.addEventListener('click', () => confirmBox(t('confirmDelete'), () => { writeSaves(readSaves().filter((q) => q.id !== x.dataset.del)); globe.setMade(Object.keys(madeIn())); showSaves(); })));
@@ -258,6 +341,7 @@ function show(name) {
   $('#editor').hidden = name !== 'editor';
   $('#race').hidden = name !== 'race';
   globe.setActive(name === 'home');
+  if (name === 'home') fillCard();
   editor.active = name === 'editor';
   world.setLook(name === 'race' ? 'race' : 'build');
   renderer.toneMapping = name === 'home' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
@@ -268,6 +352,24 @@ function show(name) {
 // ---- home: the globe -------------------------------------------------------------------------
 
 let pickedCity = null;
+// One's own circuits in the chosen city, to open again (those with a road first, then the newest), and then
+// the button below makes a new one. Before, a city one had built in only ever offered an empty new circuit.
+function fillCard() {
+  const c = pickedCity, card = $('#city-card');
+  if (!c) return;
+  const mine = readSaves().filter((s) => s.city === c.id).sort((a, b) => (b.road === true) - (a.road === true) || (b.updated || 0) - (a.updated || 0)).slice(0, 4);
+  const box = $('.cc-mine', card);
+  box.innerHTML = mine.map((s) => `<button class="mine" data-open="${esc(s.id)}">${s.road ? '🏁' : '📂'} <span>${esc(s.name || t('untitled'))}</span></button>`).join('');
+  box.hidden = !mine.length;
+  $$('[data-open]', box).forEach((x) => x.addEventListener('click', async () => {
+    const s = readSaves().find((q) => q.id === x.dataset.open), saved = s && (await openSave(s));
+    if (saved) busy('busy_build', () => openEditor(saved, s.id));
+  }));
+  const build = $('#btn-build');
+  build.dataset.t = mine.length ? 'newCircuit' : 'buildHere';
+  build.textContent = (mine.length ? '➕ ' : '') + t(build.dataset.t);
+  build.classList.toggle('go', !mine.length);
+}
 globe.onPick = (c) => {
   unlock(); sfx.click();
   pickedCity = c;
@@ -276,10 +378,7 @@ globe.onPick = (c) => {
   $('.cc-flag', card).textContent = flagOf(c.cc);
   $('.cc-name', card).textContent = c.name;
   $('.cc-lms', card).textContent = c.lm.map((id) => LM_ICON[id] || '🏛️').join('');
-  // (how many circuits of one's own are there already)
-  const mine = madeIn()[c.id] || 0;
-  $('.cc-made', card).textContent = mine ? `🏁 × ${mine}` : '';
-  $('.cc-made', card).hidden = !mine;
+  fillCard();
   card.hidden = false;
   $('#city-results').innerHTML = '';
 };
@@ -346,7 +445,8 @@ const LM_NAME = {
 // ---- the editor --------------------------------------------------------------------------------
 
 function openEditor(c, id, readOnly = false) {
-  current = { id: id || 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), circuit: c };
+  // (pristine: a new circuit as it was made, to tell whether anything of one's own is in it yet)
+  current = { id: id || 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), circuit: c, pristine: id || readOnly ? null : JSON.stringify(sanitizeCircuit(c)) };
   editor.readOnly = readOnly;
   editor.load(c);
   show('editor');
@@ -973,7 +1073,10 @@ appInfo.bind($('#ver-tag'), { label: true });
 addEventListener('pointerdown', () => unlock(), { once: true });
 // back in the game (after sending an invite, say): a host whose phone dropped the matchmaker rejoins it at once
 document.addEventListener('visibilitychange', () => { if (!document.hidden && room?.isHost && room.peer?.disconnected) try { room.peer.reconnect(); } catch { /* closed */ } });
-addEventListener('beforeunload', () => { if (current && screen === 'editor') saveCurrent(true); });
+// (a phone seldom says a page is being closed: the circuit is saved when the page goes out of sight, too)
+addEventListener('beforeunload', saveNow);
+addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 export { newCircuit };
 // for automated checks: ?debug exposes the parts
 if (new URLSearchParams(location.search).has('debug')) window.__cm = { post, editor, racer, world, globe, xr, appInfo, get room() { return room; }, get current() { return current; }, startRace, setTool, showRules, renderer, perf, get tier() { return tier; }, set tier(v) { tier = v; applyTier(); } };

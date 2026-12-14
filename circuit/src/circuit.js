@@ -18,10 +18,10 @@
 //   rules,                                rules.js
 //   seed,
 // }
-import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=aac1935.12141126';
-import { CITY, BIOMES } from './cities.js?v=aac1935.12141126';
-import { makeRules, sanitizeRules } from './rules.js?v=aac1935.12141126';
-import { cleanRoomName, cleanPlayerName } from './names.js?v=aac1935.12141126';
+import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=53c9ffb.12141241';
+import { CITY, BIOMES } from './cities.js?v=53c9ffb.12141241';
+import { makeRules, sanitizeRules } from './rules.js?v=53c9ffb.12141241';
+import { cleanRoomName, cleanPlayerName } from './names.js?v=53c9ffb.12141241';
 
 export const GRID = 60;               // ground cells per side
 export const CELL = PLOT / GRID;      // 15 m

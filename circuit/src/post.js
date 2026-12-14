@@ -9,7 +9,7 @@
 // (The passes and their shaders after nanoprix's client/realism.js, less its tilt-shift, its
 // automatic exposure and its mist; lengths here are metres. Its picture keeps lights brighter than
 // white, which this game's see-through things, painted to be blended on the screen, do not suit.)
-import { THREE } from './gfx.js?v=aac1935.12141126';
+import { THREE } from './gfx.js?v=53c9ffb.12141241';
 
 const QUAD_VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const AO_FS = `
