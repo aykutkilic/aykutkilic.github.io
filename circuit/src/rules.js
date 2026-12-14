@@ -1,7 +1,7 @@
 // Race rules: data, not code. A preset fills every field; the player (or the
 // room's host) can change any of them afterwards. The sim reads only these.
 
-import { SEASONS } from './weather.js?v=9c001bf.12142056';
+import { SEASONS } from './weather.js?v=0a79d32.12142214';
 
 export const COMPOUNDS = {
   soft: { grip: 1.07, wear: 1.6, color: '#ff3b3b', top: 1.0 },

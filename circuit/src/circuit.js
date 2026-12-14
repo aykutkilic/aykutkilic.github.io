@@ -20,10 +20,10 @@
 //   rules,                                rules.js
 //   seed,
 // }
-import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=9c001bf.12142056';
-import { CITY, BIOMES } from './cities.js?v=9c001bf.12142056';
-import { makeRules, sanitizeRules } from './rules.js?v=9c001bf.12142056';
-import { cleanRoomName, cleanPlayerName } from './names.js?v=9c001bf.12142056';
+import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=0a79d32.12142214';
+import { CITY, BIOMES } from './cities.js?v=0a79d32.12142214';
+import { makeRules, sanitizeRules } from './rules.js?v=0a79d32.12142214';
+import { cleanRoomName, cleanPlayerName } from './names.js?v=0a79d32.12142214';
 
 export const GRID = 60;               // ground cells per side
 export const CELL = PLOT / GRID;      // 15 m
@@ -211,7 +211,7 @@ export function boatsOffRoad(c, T) {
   // how near the road (and the pit lane and its garages beside it) comes to a boat of reach r here
   const room = (x, y, r) => {
     let d = nearest(T, x, y).d - T.width / 2 - r;
-    for (const i of pit) d = Math.min(d, Math.hypot(T.x[i] - x, T.y[i] - y) - r - 38);
+    for (const i of pit) d = Math.min(d, Math.hypot(T.x[i] - x, T.y[i] - y) - r - 44);
     return d;
   };
   const afloat = (x, y, r) => {

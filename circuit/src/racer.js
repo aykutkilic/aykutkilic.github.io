@@ -1,24 +1,25 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=9c001bf.12142056';
-import { boatsOffRoad } from './circuit.js?v=9c001bf.12142056';
-import { landOf } from './terrain.js?v=9c001bf.12142056';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose } from './sim.js?v=9c001bf.12142056';
-import { RaceStats } from './stats.js?v=9c001bf.12142056';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=9c001bf.12142056';
-import { Particles, SkidMarks } from './fx.js?v=9c001bf.12142056';
-import { Mirrors } from './mirror.js?v=9c001bf.12142056';
-import { PEAK_SLIP } from './vehicle.js?v=9c001bf.12142056';
+import { THREE } from './gfx.js?v=0a79d32.12142214';
+import { boatsOffRoad } from './circuit.js?v=0a79d32.12142214';
+import { landOf } from './terrain.js?v=0a79d32.12142214';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose } from './sim.js?v=0a79d32.12142214';
+import { RaceStats } from './stats.js?v=0a79d32.12142214';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=0a79d32.12142214';
+import { PitCrew } from './pitcrew.js?v=0a79d32.12142214';
+import { Particles, SkidMarks } from './fx.js?v=0a79d32.12142214';
+import { Mirrors } from './mirror.js?v=0a79d32.12142214';
+import { PEAK_SLIP } from './vehicle.js?v=0a79d32.12142214';
 const WX_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' };
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=9c001bf.12142056';
-import { racingLine, speedProfile } from './line.js?v=9c001bf.12142056';
-import { t, applyDom } from './i18n.js?v=9c001bf.12142056';
-import { CAR } from './vehicle.js?v=9c001bf.12142056';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=9c001bf.12142056';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=9c001bf.12142056';
-import { safetyCarModel } from './safetycar.js?v=9c001bf.12142056';
+import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=0a79d32.12142214';
+import { racingLine, speedProfile } from './line.js?v=0a79d32.12142214';
+import { t, applyDom } from './i18n.js?v=0a79d32.12142214';
+import { CAR } from './vehicle.js?v=0a79d32.12142214';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=0a79d32.12142214';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=0a79d32.12142214';
+import { safetyCarModel } from './safetycar.js?v=0a79d32.12142214';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -109,6 +110,9 @@ export class Racer {
       car.remote = null;
     });
     this.me = this.race.cars.find((c) => c.id === this.localId) || this.race.cars[0];
+    // the pits: each garage in its car's colours, and its crew
+    this.world.dressPits(this.race.cars);
+    this.crew = new PitCrew(this.world.layers.cars, this.race, { shadows: this.world.quality.shadows >= 1024 });
     this.buildLine();
     this.mirrors.fit(this.models.get(this.me.id));
     this.mirrors.show(false);
@@ -137,6 +141,8 @@ export class Racer {
     this.skid.mesh.visible = false;
     this.world.clear('cars');
     this.models.clear();
+    this.crew = null;
+    this.world.dressPits(null);
   }
 
   // ---- the racing line on the road -------------------------------------------------
@@ -438,6 +444,7 @@ export class Racer {
     // remote cars: glide towards what the network last said
     for (const car of race.cars) {
       if (car.local || !car.remote) continue;
+      if (car.pit.state && !this.paused) car.pit.t += dt;      // (its stop's clock runs on between what the network says)
       const r = car.remote, k = Math.min(1, dt * 12);
       // extrapolate a little from the last report
       const age = Math.min(0.25, (performance.now() - r.at) / 1000);
@@ -458,6 +465,8 @@ export class Racer {
       updateCar(m, car, dt);
       if (m.tyreC !== car.tyre.c) { m.tyreC = car.tyre.c; setTyreColor(m, COMPOUNDS[car.tyre.c]?.color || '#fff'); }
     }
+    // the pit crews (after the cars: a car on the jacks is lifted, and its wheels come off)
+    if (this.crew) this.crew.update(this.paused ? 0 : dt, this.models, this.world.air ? this.world.air.lamps : 0, (kind, car) => { if (car === this.me) (kind === 'gun' ? sfx.gun : kind === 'drop' ? sfx.drop : () => {})(); }, this.world.renderer.xr.isPresenting ? null : this.world.camera.position);
     this.world.focus = this.me;
     // (the dark under each car: all there is of a shadow when the sun casts none, a little of it when it does)
     shadowMat().opacity = this.world.sun.castShadow ? 0.6 : 0.9;
@@ -555,7 +564,6 @@ export class Racer {
         break;
       }
       case 'pitIn': if (mine) { this.toast(t('boxBox'), 1400); } break;
-      case 'pitStop': if (mine) sfx.pit(); break;
       // the pit wall: why to come in (with full or high help the car comes in by itself)
       case 'crew': if (mine && e.why) { sfx.ready(); this.toast(t('crew_' + e.why), 2600, 'crew'); } break;
       case 'fuelOut': if (mine) this.toast(t('fuelOut'), 2600, 'crew'); break;
@@ -817,14 +825,22 @@ export class Racer {
     const c = this.me, fx = Math.cos(c.yaw), fy = Math.sin(c.yaw);
     // chase, high chase, onboard (the driver's eyes, the halo in view)
     const modes = [[-7.2, 2.15, 9, 1.0], [-15, 5, 16, 1.2], [-0.32, 1.16, 30, 0.75]];
-    const [back, up, lookAhead, lookUp] = modes[this.camMode];
+    let [back, up, lookAhead, lookUp] = modes[this.camMode], across = 0;
+    // (at its pit stop the camera comes round and up over the fast lane, to watch the crew at work)
+    const p = this.camMode === 2 ? 0 : this.pitView || 0;
+    if (p > 0) {
+      const e = p * p * (3 - 2 * p);
+      back += (-6.2 - back) * e; up += (4.3 - up) * e; lookAhead += (0.4 - lookAhead) * e; lookUp += (0.5 - lookUp) * e; across = -this.race.T.pit.side * 5.2 * e;
+    }
     return {
-      pos: new THREE.Vector3(c.x + fx * back, c.h + up, c.y + fy * back),
+      pos: new THREE.Vector3(c.x + fx * back - fy * across, c.h + up, c.y + fy * back + fx * across),
       look: new THREE.Vector3(c.x + fx * lookAhead, c.h + lookUp, c.y + fy * lookAhead),
     };
   }
   snapCamera() { const { pos, look } = this.camTarget(); this.camPos.copy(pos); this.camLook.copy(look); }
   updateCamera(dt) {
+    const st = this.me.pit, watch = st.state === 'stop' || (st.state === 'in' && this.me.v < 14) || (st.state === 'out' && st.t < 0.35);
+    this.pitView = clamp((this.pitView || 0) + (watch ? dt / 0.9 : -dt / 1.2), 0, 1);
     const { pos, look } = this.camTarget();
     const k = this.camMode === 2 ? 1 : Math.min(1, dt * 6);
     this.camPos.lerp(pos, k);

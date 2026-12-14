@@ -3,7 +3,7 @@
 // are nanoprix's (client/flora.js), in its units: a tree there is about two units tall, and is
 // scaled to metres here. Its far-off pictures of trees are left out: a circuit has a few hundred
 // trees at most, all drawn as they are, joined into one mesh by the world.
-import { THREE } from './gfx.js?v=9c001bf.12142056';
+import { THREE } from './gfx.js?v=0a79d32.12142214';
 
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0);
 const CS = 256, CELLS = 4; // the cards' texture: 4 × 4 cells of 256

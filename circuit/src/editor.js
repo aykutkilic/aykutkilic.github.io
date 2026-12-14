@@ -4,13 +4,13 @@
 // The editor changes the circuit object and asks the world to rebuild only
 // what changed; every finished change goes on the undo list and is reported
 // through onChange (autosave, the room's guests).
-import { THREE, basic, mat } from './gfx.js?v=9c001bf.12142056';
-import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=9c001bf.12142056';
-import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=9c001bf.12142056';
-import { propModel } from './props.js?v=9c001bf.12142056';
-import { TEMPLATES } from './templates.js?v=9c001bf.12142056';
-import { CITY, BIOMES } from './cities.js?v=9c001bf.12142056';
-import { speedMarks, straightZones } from './line.js?v=9c001bf.12142056';
+import { THREE, basic, mat } from './gfx.js?v=0a79d32.12142214';
+import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, PITS, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=0a79d32.12142214';
+import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=0a79d32.12142214';
+import { propModel } from './props.js?v=0a79d32.12142214';
+import { TEMPLATES } from './templates.js?v=0a79d32.12142214';
+import { CITY, BIOMES } from './cities.js?v=0a79d32.12142214';
+import { speedMarks, straightZones } from './line.js?v=0a79d32.12142214';
 
 const ROAD_TOOLS = new Set(['pitbox', 'kerb', 'bridge', 'start', 'hill', 'zone']);
 const FACE_ROAD = new Set(['grandstand', 'marshal', 'tyres', 'waterfront', 'hotel']);
@@ -829,7 +829,7 @@ export class Editor {
             const side = [...lats].sort((a, b) => a - b)[lats.length >> 1] >= 0 ? 1 : -1;
             // (the pits stand on the ground and need room: of the stretch drawn, the longest part that is not a
             // bridge, the way up to one, a hill, under a bridge, or the inside of a corner too tight for the garages)
-            const room = T.width / 2 + 23;
+            const room = T.pit.offset + PITS.front + PITS.depth + 0.5;
             const n = Math.round(len / STEP), ok = (i) => T.h[i] < 0.5 && !(side * T.k[i] > 0 && Math.abs(T.k[i]) * room > 0.8)
               && !T.crossings.some((x) => Math.abs(((i - x.under + T.n * 1.5) % T.n) - T.n / 2) <= x.span + 6);
             let best = 0, bestAt = from, run = 0;

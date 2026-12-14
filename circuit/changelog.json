@@ -1,7 +1,27 @@
 {
   "app": "Circuit Maker",
-  "upTo": "e5603d9bab3f8e4a960627d7ea49213c3a453c8f",
+  "upTo": "a068e5a4f815fa452f161e20620b6e868abfa087",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "at": "2026-12-14T22:14:14.202Z",
+      "commit": "a068e5a4f815fa452f161e20620b6e868abfa087",
+      "features": [
+        "Pit stops now have a real pit building, with a marked box and a crew for every car."
+      ],
+      "changes": [
+        "The pit lane now has a separate working lane beside the fast lane, with a box in front of each garage.",
+        "Each garage door shows the car's colour, number and driver, and unused garages are shuttered.",
+        "Lights over each box, stands on the pit wall and a line and sign at the start of the speed limit now appear in the pits."
+      ],
+      "improvements": [
+        "Pit lane traffic is better managed when many cars share a few garages, even if all are called in at once."
+      ],
+      "fixes": [
+        "Cars are no longer released from their box into a car still coming in from the road or about to turn in.",
+        "A car waiting for a shared box now stays back until the car ahead has cleared it."
+      ]
+    },
     {
       "date": "2026-12-14",
       "at": "2026-12-14T20:56:53.869Z",

@@ -12,14 +12,14 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=9c001bf.12142056';
-import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=9c001bf.12142056';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=9c001bf.12142056';
-import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=9c001bf.12142056';
-import { CITY } from './cities.js?v=9c001bf.12142056';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=9c001bf.12142056';
-import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=9c001bf.12142056';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=9c001bf.12142056';
+import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=0a79d32.12142214';
+import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=0a79d32.12142214';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=0a79d32.12142214';
+import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=0a79d32.12142214';
+import { CITY } from './cities.js?v=0a79d32.12142214';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=0a79d32.12142214';
+import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=0a79d32.12142214';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=0a79d32.12142214';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
@@ -274,7 +274,15 @@ export function makeRace(circuit, players = [], opts = {}) {
     car.power = p.human ? 1 : 0.6 + 0.4 * Math.min(1, car.skill);
     race.cars.push(car);
   });
+  boxCars(race);
   return race;
+}
+
+// Each car's box in the pits (and its garage behind it): in the order of the numbers, from the way in.
+// With more cars than garages two share one, and the second waits behind the first (pitDrive).
+export function boxCars(race) {
+  const n = pitBays(race.T).length;
+  [...race.cars].sort((a, b) => (a.number || 0) - (b.number || 0)).forEach((c, k) => { c.pit.box = n ? k % n : 0; });
 }
 
 function newCar(race, p, slot) {
@@ -292,7 +300,7 @@ function newCar(race, p, slot) {
     surface: 'road', finished: false, finishT: 0, place: slot + 1, lapStart: 0, lapTimes: [], best: 0,
     tyre: { c: compound, wear: 0, next: rules.compounds.find((c) => c !== compound) || compound },
     energy: 1, boosting: false, ot: { ready: false, active: false, left: 0 }, drs: false, aero: 0,
-    pit: { want: false, state: '', t: 0, stops: 0 }, spin: 0, respawn: 0, ghost: 0, stuck: 0, wrong: 0,
+    pit: { want: false, state: '', t: 0, stops: 0, box: 0, work: 0, quick: 0, fuelling: false, hold: false }, spin: 0, respawn: 0, ghost: 0, stuck: 0, wrong: 0,
     // (fuel: 1 a full tank. A race shorter than a tank starts with what it needs and a little over.)
     fuel: rules.fuel ? Math.min(1, (rules.laps * 1.06 + 0.1) / tankLaps(rules)) : 1, burnK: 0.92, crew: '',
     damage: 0, flag: '', offT: 0, aiWobble: 0, aiSide: 0, lastHit: 0,
@@ -472,7 +480,7 @@ function surfaceAt(race, car, q, x, y, lat) {
   if (a <= half + 2.2) return 'kerb';
   // the pit lane is road
   const pr = pitRange(T);
-  if (Math.sign(lat) === T.pit.side && a < T.pit.offset + 4 && ahead(T, pr.entry, q.i) <= ahead(T, pr.entry, pr.exit)) return 'road';
+  if (Math.sign(lat) === T.pit.side && a < T.pit.offset + PITS.front && ahead(T, pr.entry, q.i) <= ahead(T, pr.entry, pr.exit)) return 'road';
   const g = groundAt(race.ground, x, y);
   // (water where it stands: a bank or a pier in a painted lake is dry land)
   if (g === GROUND.water) return waterAt(race.terrain, x, y) === null ? 'grass' : 'water';
@@ -867,28 +875,60 @@ function pitDrive(race, car, dt) {
   const side = T.pit.side, off = T.pit.offset;
   const st = car.pit;
   st.t += dt;
-  // how far into the pit lane, and the lateral position along it
-  const into = ahead(T, pr.entry, car.i), len = ahead(T, pr.entry, pr.exit), box = ahead(T, pr.entry, pr.centre);
+  // how far into the pit lane, and the lateral position along it: down the fast lane, and across into its
+  // own box in front of its garage for the stop (track.js: pitBays)
+  const into = ahead(T, pr.entry, car.i) + (car.fracI || 0) * STEP, len = ahead(T, pr.entry, pr.exit);
+  const bays = pitBays(T), box = bays.length ? bays[st.box % bays.length].into : ahead(T, pr.entry, pr.centre);
   let speed = T.pit.speed, lat;
-  const ramp = 40;
-  if (into < ramp) lat = side * (T.width * 0.2 + (off - T.width * 0.2) * (into / ramp));
-  else if (into > len - ramp) lat = side * (off - (off - T.width * 0.2) * ((into - (len - ramp)) / ramp));
-  else lat = side * off;
+  const ramp = PITS.ramp;
+  if (into < ramp) lat = T.width * 0.2 + (off - T.width * 0.2) * (into / ramp);
+  else if (into > len - ramp) lat = off - (off - T.width * 0.2) * ((into - (len - ramp)) / ramp);
+  else lat = off;
+  if (bays.length) lat += PITS.box * pitSwing(box - into);
+  lat *= side;
+  // (the fuel for the rest of the race and a little over)
+  const r = race.rules, fillFor = () => (r.fuel ? Math.max(car.fuel, Math.min(1, ((Math.max(0, r.laps - car.prog / T.length) * Math.max(0.9, car.burnK)) / tankLaps(r)) * 1.05 + 0.04)) : car.fuel);
+  // the others in the lane: never into the tail of the one ahead in its own lane
+  const along = (o) => ahead(T, pr.entry, o.i) + (o.fracI || 0) * STEP;
+  if (st.state !== 'stop') for (const o of race.cars) {
+    if (o === car || !o.pit.state) continue;
+    // (two that came in together: the one with the lower number is the one ahead; nearer than two lengths
+    // nose to nose, it drops back)
+    const gap = along(o) - into, first = gap > 0 || (gap === 0 && (o.number || 0) < (car.number || 0));
+    if (first && gap < 40 && Math.abs(Math.abs(o.lat) - Math.abs(lat)) < 2.6) speed = Math.min(speed, gap > 10 ? Math.sqrt(Math.max(0, o.v) ** 2 + 10 * (gap - 10)) : Math.max(0, Math.max(0, o.v) - (10 - gap) * 2.5));
+  }
   if (st.state === 'in') {
-    if (into >= box - 1) {
+    // (its crew is told what is coming; the box may still be taken by the car it shares it with: it waits
+    // in the fast lane, where it would turn in)
+    st.fuelling = fillFor() - car.fuel > 0.02;
+    const held = race.cars.some((o) => o !== car && o.pit.box === st.box && (o.pit.state === 'stop' || (o.pit.state === 'in' && along(o) > into) || (o.pit.state === 'out' && along(o) < box + 12)));
+    if (held) speed = clamp((box - 10 - into) * 1.5, 0, speed);
+    else if (into >= box - 0.45) {
       st.state = 'stop'; st.t = 0;
-      // (the wheels take a moment; the fuel for the rest of the race and a little over goes in meanwhile,
-      // and takes longer than the wheels when the tank was low)
-      const r = race.rules, quick = r.preset === 'fun' ? 1.6 : 2.4, toGo = Math.max(0, r.laps - car.prog / T.length);
-      st.fill = r.fuel ? Math.max(car.fuel, Math.min(1, ((toGo * Math.max(0.9, car.burnK)) / tankLaps(r)) * 1.05 + 0.04)) : car.fuel;
-      st.work = Math.max(quick, (st.fill - car.fuel) * (r.preset === 'fun' ? 3 : 5));
+      // (the wheels take a moment; the fuel goes in meanwhile, and takes longer than the wheels when the
+      // tank was low)
+      st.quick = r.preset === 'fun' ? 1.6 : 2.4;
+      st.fill = fillFor();
+      st.fuelling = st.fill - car.fuel > 0.02;        // (the hose for more than a splash)
+      st.work = Math.max(st.quick, (st.fill - car.fuel) * (r.preset === 'fun' ? 3 : 5));
       race.events.push({ type: 'pitStop', car: car.id });
     }
     else speed = Math.min(speed, 4 + (box - into) * 0.9);
   }
   if (st.state === 'stop') {
     speed = 0;
-    if (st.t > (st.work || 1.6)) {
+    // (the work done, it is let go when the fast lane beside it is clear: not into the path of a car coming
+    // down it, nor onto the tail of one just gone by. Those waiting clear from the way out backwards, so it
+    // is never long; twenty seconds at the very most.)
+    const work = st.work || 1.6;
+    st.hold = st.t > work - 0.15 && st.t < work + 20 && race.cars.some((o) => {
+      if (o === car) return false;
+      // (one about to turn in off the road counts too, and one still on the way in; not those in the working lane)
+      if (!o.pit.state) return o.pit.want && ahead(T, o.i, pr.entry) < 30;
+      if (o.pit.state === 'stop' || Math.abs(o.lat) > off + 3) return false;
+      const g = along(o) - into; return g < 10 && (g > -8 || -g - 8 < Math.max(0, o.v) * 1.3);
+    });
+    if (st.t > work && !st.hold) {
       car.tyre.c = car.tyre.next || car.tyre.c; car.tyre.wear = 0; car.damage = 0; st.stops++;
       car.fuel = st.fill ?? car.fuel; car.crew = ''; car.tyre.at = car.prog; car.tyre.own = false;
       const cs = race.rules.compounds;
@@ -898,13 +938,15 @@ function pitDrive(race, car, dt) {
     }
   }
   if (st.state === 'out' && into >= len - 2) { st.state = ''; st.want = false; }
-  car.v += (speed - car.v) * Math.min(1, dt * 3);
+  // (on the brakes into its box: it stands still while the crew works; and away no harder than its tyres can)
+  car.v += Math.min(13 * dt, (speed - car.v) * Math.min(1, dt * (st.state === 'stop' ? 12 : 3)));
   const f = car.i + (car.v * dt) / STEP + (car.fracI || 0);
   car.fracI = f - Math.floor(f);
   const ni = wrap(T, Math.floor(f));
   const p = pointAt(T, ni + car.fracI, lat);
   const yaw = Math.atan2(p.y - car.y, p.x - car.x);
-  if (car.v > 0.5) car.yaw += angDiff(yaw, car.yaw) * Math.min(1, dt * 8);
+  if (st.state === 'stop') car.yaw += angDiff(Math.atan2(T.ty[ni], T.tx[ni]), car.yaw) * Math.min(1, dt * 8);   // (square in its box)
+  else if (car.v > 0.5) car.yaw += angDiff(yaw, car.yaw) * Math.min(1, dt * 8);
   let d = T.s[ni] + car.fracI * STEP - (car.lastDist ?? T.s[ni]);
   if (d > T.length / 2) d -= T.length; else if (d < -T.length / 2) d += T.length;
   car.prog += d; car.lastDist = T.s[ni] + car.fracI * STEP;

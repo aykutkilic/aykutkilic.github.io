@@ -984,6 +984,32 @@ export function ahead(T, a, b) {
   return d < 0 ? d + T.length : d;
 }
 
+// The pits, across the lane (metres from the middle of the fast lane, away from the road) and along it:
+// the fast lane is `lane` to each side; beside it the working lane, where each car has a box of its own
+// (`box`: its middle) in front of its garage (`front`: the doors, `depth`: how far back the building goes);
+// `ramp`: the way in and the way out; a garage is `bay` samples wide.
+export const PITS = { lane: 3.5, box: 5.4, front: 10.4, depth: 9, height: 4.3, ramp: 40, bay: 3 };
+// The garages, from the way in: [{ k (samples from the entry to where it begins), f (the sample its middle is
+// at, with a fraction), into (metres from the entry to its middle: where its car stops) }]. Three at least.
+export function pitBays(T) {
+  if (!T || !T.pit) return [];
+  if (T.pit.bays) return T.pit.bays;
+  const pr = pitRange(T), n = T.pit.half * 2, ramp = Math.round(PITS.ramp / STEP), flat = n - 2 * ramp;
+  const count = Math.floor(flat / PITS.bay), k0 = ramp + Math.floor((flat - count * PITS.bay) / 2), bays = [];
+  for (let b = 0; b < count; b++) {
+    const k = k0 + b * PITS.bay, f = wrap(T, pr.entry + k) + PITS.bay / 2;
+    const a = wrap(T, pr.entry + k + Math.floor(PITS.bay / 2)), into = ahead(T, pr.entry, a) + (PITS.bay / 2 - Math.floor(PITS.bay / 2)) * STEP;
+    bays.push({ k, f: f >= T.n ? f - T.n : f, into });
+  }
+  Object.defineProperty(T.pit, 'bays', { value: bays, enumerable: false });
+  return bays;
+}
+// How far across into the working lane a car is `d` metres before its stop (d < 0: after it, on its way
+// out): 0 in the fast lane, 1 in its box. The boxes are a garage apart and the next one may be at work: a
+// car turns in late, behind the jack at the nose of the car before its box, and is straight for the last
+// metre; and it turns out early, across the front of its own crew and clear of the tail in the box ahead.
+export function pitSwing(d) { const t = d >= 0 ? clamp((d - 1) / 9, 0, 1) : clamp((-d - 2) / 8, 0, 1); return 1 - t * t * (3 - 2 * t); }
+
 // is sample i on the pit straight (between pit entry and exit)?
 export function pitRange(T) {
   const { centre, half } = T.pit;

@@ -104,7 +104,9 @@ export const sfx = {
   go: () => beep(880, 0.6),
   bump: (p = 10) => noise(0.18, 180, Math.min(0.5, p / 40), 0.7),
   splash: () => { noise(0.7, 1200, 0.4, 0.4); noise(0.4, 400, 0.3, 0.6); },
-  pit: () => { for (let i = 0; i < 4; i++) setTimeout(() => noise(0.08, 3000, 0.25, 3), i * 120); },
+  // the pit stop: four wheel guns nearly at once, and the car coming down off the jacks
+  gun: () => { for (let i = 0; i < 4; i++) setTimeout(() => { noise(0.2, 2500 + i * 260, 0.2, 5); noise(0.16, 900, 0.1, 2); }, i * 35 + Math.random() * 25); },
+  drop: () => noise(0.14, 170, 0.35, 0.8),
   lap: () => { beep(660, 0.12, 'triangle'); setTimeout(() => beep(990, 0.18, 'triangle'), 120); },
   ready: () => beep(1200, 0.15, 'triangle', 0.15),
   cheer: () => { noise(2.2, 1500, 0.35, 0.3); noise(2.0, 700, 0.25, 0.4); },

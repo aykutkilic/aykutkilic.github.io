@@ -9,8 +9,8 @@
 // once and shared by every car (merged by part, so a car is a handful of draw
 // calls); only its materials differ. carModel() returns the same pieces as
 // before ({ group, body, wheels, flap, glow, shadow, helm }) for updateCar().
-import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=9c001bf.12142056';
-import { carbon, rim } from './textures.js?v=9c001bf.12142056';
+import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=0a79d32.12142214';
+import { carbon, rim } from './textures.js?v=0a79d32.12142214';
 
 export const WHEEL_R = 0.36;
 
@@ -373,6 +373,11 @@ export function shadowMat() {
   return shadowM;
 }
 
+// a wheel's shapes and materials, for the wheels the pit crews carry (pitcrew.js)
+export function wheelParts(front) {
+  const W = front ? shape().wheel.front : shape().wheel.rear, M = sharedMats();
+  return { tyre: W.tyre, face: W.face, stripe: W.stripe, tyreMat: M.tyre, rimMat: M.rim, stripeMat: (color) => mat(color, { roughness: 0.6 }) };
+}
 // the compound's colour on the tyre's sidewall stripe
 export function setTyreColor(m, color) { const mm = mat(color, { roughness: 0.6 }); for (const w of m.wheels) w.hub.material = mm; }
 

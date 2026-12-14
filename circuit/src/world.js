@@ -3,18 +3,18 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=9c001bf.12142056';
-import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=9c001bf.12142056';
-import { airOf } from './weather.js?v=9c001bf.12142056';
-import { makeSky, setSky } from './sky.js?v=9c001bf.12142056';
-import { crowdSpots, crowdMeshes } from './crowd.js?v=9c001bf.12142056';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=9c001bf.12142056';
-import { pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=9c001bf.12142056';
-import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=9c001bf.12142056';
-import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=9c001bf.12142056';
-import { CITY, BIOMES } from './cities.js?v=9c001bf.12142056';
-import { propModel } from './props.js?v=9c001bf.12142056';
-import { zonesOf, barrierRuns, standsOf, STAND } from './sim.js?v=9c001bf.12142056';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=0a79d32.12142214';
+import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=0a79d32.12142214';
+import { airOf } from './weather.js?v=0a79d32.12142214';
+import { makeSky, setSky } from './sky.js?v=0a79d32.12142214';
+import { crowdSpots, crowdMeshes } from './crowd.js?v=0a79d32.12142214';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=0a79d32.12142214';
+import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=0a79d32.12142214';
+import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=0a79d32.12142214';
+import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=0a79d32.12142214';
+import { CITY, BIOMES } from './cities.js?v=0a79d32.12142214';
+import { propModel } from './props.js?v=0a79d32.12142214';
+import { zonesOf, barrierRuns, standsOf, STAND } from './sim.js?v=0a79d32.12142214';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
@@ -771,54 +771,169 @@ export class World {
     L.add(m);
   }
 
+  // The pits: the fast lane with its way in and out, beside it the working lane with a marked box for each
+  // garage, and the pit building: open garages (tools, tyres, screens, lamps) under a floor of glass and a
+  // roof, a board over each door. (track.js: PITS and pitBays say where; the race stops each car in its box
+  // and pitcrew.js puts its crew there.)
   buildPits(L, T) {
-    const pr = pitRange(T), side = T.pit.side, off = T.pit.offset;
+    const pr = pitRange(T), side = T.pit.side, off = T.pit.offset, half = T.width / 2;
     const idx = [];
     for (let i = pr.entry, n = 0; n < T.n; i = wrap(T, i + 1), n++) { idx.push(i); if (i === pr.exit) break; }
+    this.pitBays = []; this.pitIdx = idx;
     if (idx.length < 10) return;
-    const len = idx.length, ramp = Math.round(40 / STEP);
-    const latAt = (k) => (k < ramp ? side * (T.width * 0.2 + (off - T.width * 0.2) * (k / ramp)) : k > len - 1 - ramp ? side * (off - (off - T.width * 0.2) * ((k - (len - 1 - ramp)) / ramp)) : side * off);
-    // pit lane surface
-    const pos = [], uv = [], ind = [];
-    idx.forEach((i, k) => {
-      const lat = latAt(k);
-      for (const s of [-3.5, 3.5]) {
-        pos.push(T.x[i] + T.nx[i] * (lat + s), T.h[i] + ROAD_Y - 0.02, T.y[i] + T.ny[i] * (lat + s));
-        uv.push(s > 0 ? 1 : 0, k / 6);
+    const len = idx.length, ramp = Math.round(PITS.ramp / STEP), bays = pitBays(T), M = pitMats();
+    const latAt = (k) => (k < ramp ? T.width * 0.2 + (off - T.width * 0.2) * (k / ramp) : k > len - 1 - ramp ? off - (off - T.width * 0.2) * ((k - (len - 1 - ramp)) / ramp) : off);
+    // a band along the lane from sample k0 to k1 of it, between two edges: each (k) → [metres from the road's middle, height]
+    const band = (k0, k1, fa, fb, material, flat = false) => {
+      const pos = [], uv = [], ind = [];
+      for (let k = k0; k <= k1; k++) {
+        const i = idx[k], A = fa(k), B = fb(k), w = Math.hypot(B[0] - A[0], B[1] - A[1]);
+        pos.push(T.x[i] + T.nx[i] * side * A[0], T.h[i] + A[1], T.y[i] + T.ny[i] * side * A[0], T.x[i] + T.nx[i] * side * B[0], T.h[i] + B[1], T.y[i] + T.ny[i] * side * B[0]);
+        uv.push(0, k * 0.5, w / 8, k * 0.5);
+        if (k > k0) { const a = (k - 1 - k0) * 2; ind.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
       }
-      if (k) { const a = (k - 1) * 2; ind.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    });
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    geo.setIndex(ind);
-    geo.computeVertexNormals();
-    const C = concrete();
-    const pm = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: C.map, normalMap: C.normalMap, roughness: 0.85, side: THREE.DoubleSide }));
-    pm.userData.flat = true;
-    pm.userData.own = true;
-    L.add(pm);
-    // the pit wall between the track and the lane
-    const wallIdx = idx.slice(ramp + 2, len - ramp - 2);
-    if (wallIdx.length > 2) {
-      const half = T.width / 2;
-      L.add(ribbon(T, side > 0 ? half + 2.2 : -half - 3, side > 0 ? half + 3 : -half - 2.2, ROAD_Y + 1.1, mat('#f4f4f4', { side: THREE.DoubleSide }), 1, wallIdx, true));
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setIndex(ind);
+      geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, material);
+      m.userData.own = true; m.userData.flat = flat;
+      L.add(m);
+      return m;
+    };
+    const at = (lat, y) => () => [lat, y];
+    // the fast lane, all the way; lines along both its edges
+    band(0, len - 1, (k) => [latAt(k) - PITS.lane, ROAD_Y - 0.02], (k) => [latAt(k) + PITS.lane, ROAD_Y - 0.02], M.lane, true);
+    for (const s of [-1, 1]) band(2, len - 3, (k) => [latAt(k) + s * (PITS.lane - 0.35), ROAD_Y], (k) => [latAt(k) + s * (PITS.lane - 0.2), ROAD_Y], M.paint, true);
+    // the pit wall between the track and the lane, and the ground from it to the lane
+    const w0 = ramp + 2, w1 = len - ramp - 3;
+    if (w1 - w0 > 1) {
+      L.add(ribbon(T, side > 0 ? half + 2.2 : -half - 3, side > 0 ? half + 3 : -half - 2.2, ROAD_Y + 1.1, mat('#f4f4f4', { side: THREE.DoubleSide }), 1, idx.slice(w0, w1 + 1), true));
+      band(w0, w1, at(half + 3, ROAD_Y - 0.03), at(off - PITS.lane, ROAD_Y - 0.03), M.apron, true);
     }
-    // garages: a row of boxes behind the lane, one per team colour
+    if (!bays.length) return;
+    // the working lane and the building, as long as the garages
+    const k0 = bays[0].k, k1 = bays[bays.length - 1].k + PITS.bay, F = off + PITS.front, B = F + PITS.depth, H = PITS.height, TOP = 8.1;
+    band(Math.max(0, k0 - 1), Math.min(len - 1, k1 + 1), at(off + PITS.lane, ROAD_Y - 0.03), at(F, ROAD_Y - 0.03), M.apron, true);
+    band(k0, k1, at(F, ROAD_Y - 0.01), at(B, ROAD_Y - 0.01), M.floor, true);
+    band(k0, k1, at(B - 0.06, 0), at(B - 0.06, H), M.inside);
+    band(k0, k1, at(F + 0.3, H), at(B, H), M.ceiling);
+    band(k0, k1, at(F, 3.6), at(F, 5.9), M.shell);               // (over the doors: the boards hang on it)
+    band(k0, k1, at(F, 5.9), at(F, 7.45), M.glass);
+    band(k0, k1, at(F, 7.45), at(F, TOP), M.shell);
+    band(k0, k1, at(F - 1.5, 5.42), at(F, 5.5), M.trim);         // (a canopy over the doors)
+    band(k0, k1, at(F - 1.5, 5.3), at(F - 1.5, 5.42), M.trim);
+    band(k0, k1, at(F - 0.5, TOP), at(B + 0.3, TOP), M.roof);
+    band(k0, k1, at(F - 0.5, TOP - 0.25), at(F - 0.5, TOP), M.trim);
+    band(k0, k1, at(B, -2.5), at(B, TOP), M.shell);
+    // its two ends, and the walls between the garages
+    const cross = (k, a, b, y0, y1, material) => {
+      const i = idx[k], P = (lat, y) => [T.x[i] + T.nx[i] * side * lat, T.h[i] + y, T.y[i] + T.ny[i] * side * lat];
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute([...P(a, y0), ...P(b, y0), ...P(a, y1), ...P(b, y1)], 3));
+      geo.setIndex([0, 1, 2, 1, 3, 2]);
+      geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, material);
+      m.userData.own = true;
+      L.add(m);
+    };
+    for (const k of [k0, k1]) cross(k, F, B, -2.5, TOP, M.shell);
+    for (let k = k0 + PITS.bay; k < k1; k += PITS.bay) cross(k, F + 0.4, B, 0, H, M.inside);
+    // each garage: what stands in it, the marks of its box on the lane, the board over its door, its shutter
+    const fixed = new THREE.Group(), paint = new THREE.Group(), zf = PITS.front - PITS.box, zb = zf + PITS.depth;
     const cols = ['#ff3b3b', '#2f7bff', '#ffd23b', '#22c55e', '#ff8a00', '#a855f7', '#00d1d1', '#ff5fb7', '#ffffff', '#1f2937'];
-    let gi = 0;
-    for (let k = ramp + 3; k < len - ramp - 3; k += 3) {
-      const i = idx[k];
-      const lat = side * (off + 8.5);
-      const b = box(11, 6, 10, '#e7e9ee', 0, 0, 0);
-      b.position.set(T.x[i] + T.nx[i] * lat, T.h[i], T.y[i] + T.ny[i] * lat);
-      b.rotation.y = -Math.atan2(T.ty[i], T.tx[i]);
-      const door = box(11.2, 4.4, 0.4, cols[gi++ % cols.length], 0, 0, 0);
-      door.position.copy(b.position).add(new THREE.Vector3(-T.nx[i] * side * 5.1, 0, -T.ny[i] * side * 5.1));
-      door.rotation.y = b.rotation.y;
-      L.add(b, door);
+    bays.forEach((bay, b) => {
+      const q = pointAt(T, bay.f, side * (off + PITS.box)), yaw = Math.atan2(q.ty, q.tx);
+      const frame = (to) => { const g = new THREE.Group(); g.position.set(q.x, q.h, q.y); g.rotation.y = -yaw; to.add(g); return g; };
+      const put = (g, m, x, y, z, ry = 0) => { m.position.set(x, y, side * z); m.rotation.y = ry; g.add(m); return m; };
+      const G = frame(fixed), Pn = frame(paint);
+      // the pillars each side of the door, and the shutter's housing over it
+      put(G, box(0.5, 3.6, 0.6, '#2a2d33'), -6, 0, zf + 0.3);
+      if (b === bays.length - 1) put(G, box(0.5, 3.6, 0.6, '#2a2d33'), 6, 0, zf + 0.3);
+      put(G, box(11.6, 0.4, 0.5, '#3a3e46'), 0, 3.25, zf + 0.35);
+      for (const x of [-6, -3, 0, 3]) put(G, box(0.14, 1.6, 0.12, '#2a2d33'), x, 5.88, zf - 0.02);       // (the bars of the windows upstairs)
+      // tool chests, a bench along the back with screens over it, tyres in their stacks, lamps under the ceiling
+      put(G, box(1.5, 1.05, 0.65, '#c8362e'), 4.6, 0.1, zf + 3.4, Math.PI / 2); put(G, box(1.5, 0.08, 0.7, '#22252b'), 4.6, 1.15, zf + 3.4, Math.PI / 2);
+      put(G, box(1.5, 1.05, 0.65, '#3d4652'), -4.9, 0.1, zf + 6.4, Math.PI / 2); put(G, box(1.5, 0.08, 0.7, '#22252b'), -4.9, 1.15, zf + 6.4, Math.PI / 2);
+      put(G, box(5.4, 0.9, 0.75, '#7b818a'), 0, 0.1, zb - 0.55); put(G, box(5.5, 0.07, 0.8, '#22252b'), 0, 1.0, zb - 0.55);
+      put(G, box(4.2, 1.25, 0.12, '#101318'), 0, 1.75, zb - 0.2);
+      for (const x of [-1.35, 0, 1.35]) put(G, new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.7, 0.03), M.screen), x, 2.4, zb - 0.28);
+      for (const [x, z] of [[5.1, 5.6], [5.1, 6.5], [4.2, 7.3], [-5.1, 3.2], [-5.1, 4.1]]) {
+        // (four tyres one on another, in their blankets)
+        for (let n = 0; n < 4; n++) { put(G, cyl(0.37, 0.37, 0.24, n % 2 ? '#2b2d33' : '#1b1c1f', 14), x, 0.1 + n * 0.31, z); put(G, cyl(0.31, 0.31, 0.07, '#0d0e10', 12), x, 0.34 + n * 0.31, z); }
+        put(G, cyl(0.24, 0.24, 0.02, '#9aa0a8', 12), x, 0.1 + 4 * 0.31 - 0.06, z);
+      }
+      for (const z of [zf + 2.4, zf + 6]) put(G, new THREE.Mesh(new THREE.BoxGeometry(6, 0.06, 0.34), M.lamp), 0, H - 0.1, z);
+      // a stand at the pit wall for every other garage: a roof on two posts, a desk with its screens
+      if (b % 2 === 0) {
+        const zw = -(PITS.box + off - half - 3.9);
+        put(G, box(3.4, 0.1, 1.7, '#2a2d33'), 0, 2.75, zw); for (const x of [-1.6, 1.6]) put(G, cyl(0.05, 0.05, 2.65, '#5b6068', 6), x, 0.1, zw - 0.7);
+        put(G, box(3.2, 1.0, 0.5, '#e7e9ee'), 0, 0.1, zw - 0.5); put(G, box(3.0, 0.5, 0.06, '#101318'), 0, 1.2, zw - 0.6);
+        for (const x of [-0.8, 0.8]) put(G, box(0.45, 0.5, 0.45, '#3d4652'), x, 0.1, zw + 0.3);
+      }
+      // the box on the lane: its outline, the line the front wheels stop on, a mark for each wheel
+      const y = ROAD_Y + 0.004, ln = (w, d, x, z, c = '#f5f5f5') => put(Pn, box(w, 0.008, d, c), x, y, z);
+      ln(7.6, 0.12, 0, -1.85); ln(7.6, 0.12, 0, 1.85); ln(0.12, 3.82, -3.8, 0); ln(0.12, 3.82, 3.8, 0);
+      ln(0.14, 2.6, 2.22, 0, '#ffd23b');
+      for (const [x, z] of [[1.8, 0.8], [1.8, -0.8], [-1.75, 0.78], [-1.75, -0.78]]) { ln(0.5, 0.08, x, z + Math.sign(z) * 0.32, '#ffd23b'); ln(0.08, 0.3, x - 0.25, z + Math.sign(z) * 0.2, '#ffd23b'); }
+      // (what the race dresses: dressPits)
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 1.25), new THREE.MeshStandardMaterial({ color: cols[b % cols.length], roughness: 0.55 }));
+      sign.position.set(0, 4.55, side * (zf - 0.07)); sign.rotation.y = side > 0 ? Math.PI : 0;
+      const shutter = new THREE.Mesh(new THREE.BoxGeometry(11.5, 3.3, 0.1), M.shutter);
+      shutter.position.set(0, 1.75, side * (zf + 0.35)); shutter.visible = false;
+      const D = new THREE.Group(); D.position.set(q.x, q.h, q.y); D.rotation.y = -yaw; D.add(sign, shutter);
+      sign.userData.own = shutter.userData.own = true; sign.userData.ownMat = true;
+      L.add(D);
+      this.pitBays.push({ sign, shutter, x: q.x, y: q.y, h: q.h, color: cols[b % cols.length] });
+    });
+    // the lines across the lane where the speed limit begins and ends, and its sign on the way in
+    for (const k of [ramp, len - 1 - ramp]) {
+      const q = pointAt(T, idx[k], side * off), g = new THREE.Group();
+      g.position.set(q.x, q.h, q.y); g.rotation.y = -Math.atan2(q.ty, q.tx); g.add(box(0.35, 0.008, PITS.lane * 2, '#f5f5f5', 0, ROAD_Y + 0.004, 0)); paint.add(g);
     }
-    this.pitIdx = idx;
+    {
+      const q = pointAt(T, idx[Math.max(1, ramp - 1)], side * (off + PITS.lane + 1.2)), g = new THREE.Group();
+      g.position.set(q.x, q.h, q.y); g.rotation.y = -Math.atan2(q.ty, q.tx);
+      g.add(cyl(0.05, 0.05, 2.9, '#5b6068', 6));
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.55, 24).rotateY(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: speedSign(Math.round(T.pit.speed * 3.6 / 10) * 10), roughness: 0.5 }));
+      disc.position.set(-0.06, 2.6, 0); disc.userData.own = true; disc.userData.ownMat = true;
+      const back = cyl(0.56, 0.56, 0.04, '#8d939c', 24); back.rotation.z = Math.PI / 2; back.position.set(0.02, 2.6, 0);
+      g.add(disc, back);
+      L.add(g);
+    }
+    for (const [grp, flat] of [[fixed, false], [paint, true]]) for (const m of [...mergeByMaterial(grp).children]) { m.userData.own = true; m.userData.flat = flat; L.add(m); }
+    this.dressPits(this.pitCars || null);
+  }
+
+  // The garages as the race has them: over each door its car's colour, number and driver, and a shutter down
+  // on a garage nobody has. cars: the race's (each with pit.box), or null for the plain colours of the editor.
+  dressPits(cars = null) {
+    this.pitCars = cars;
+    for (const [b, bay] of (this.pitBays || []).entries()) {
+      const mine = cars ? cars.filter((c) => c.pit.box % this.pitBays.length === b).sort((p, q) => p.number - q.number) : null;
+      const m = bay.sign.material;
+      if (m.map) { m.map.dispose(); m.map = null; }
+      bay.shutter.visible = !!mine && !mine.length;
+      m.color.set(!mine ? bay.color : '#ffffff');
+      if (mine && !mine.length) m.color.set('#c9cdd3');
+      if (mine && mine.length) {
+        m.map = canvasTex(1024, 128, (g) => {
+          const w = 1024 / mine.length;
+          mine.forEach((c, k) => {
+            const col = new THREE.Color(c.color), dark = col.r * 0.3 + col.g * 0.6 + col.b * 0.1 < 0.4;
+            g.fillStyle = c.color; g.fillRect(k * w, 0, w, 128);
+            g.fillStyle = dark ? '#ffffff' : '#14161a';
+            g.textBaseline = 'middle';
+            g.font = '900 96px system-ui, sans-serif'; g.textAlign = 'left'; g.fillText(String(c.number), k * w + 36, 68);
+            const nw = g.measureText(String(c.number)).width;
+            g.font = '800 60px system-ui, sans-serif'; g.fillText(String(c.name || '').toUpperCase().slice(0, mine.length > 1 ? 9 : 18), k * w + 36 + nw + 30, 70, w - nw - 90);
+            g.fillStyle = dark ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.75)'; g.fillRect(k * w, 116, w, 12);
+          });
+        });
+      }
+      m.needsUpdate = true;
+    }
   }
 
   // ---- props -----------------------------------------------------------------------------
@@ -893,6 +1008,7 @@ export class World {
     const changing = w === 'changing', k = nightOf(time);
     const A = this.air = skyOf(w, time, {});
     setWindowGlow(A.windows);
+    setPitGlow(A.lamps);
     // rain and snow: both there when the weather may turn (how much of each is shown is the look's)
     const fall = (n, map, color, size) => {
       const pos = new Float32Array(n * 3);
@@ -929,6 +1045,12 @@ export class World {
         this.layers.fx.add(lamp);
         const pool = new THREE.Mesh(new THREE.PlaneGeometry(36, 36).rotateX(-Math.PI / 2), poolMat);
         pool.position.set(T.x[i] + T.nx[i] * out * 2, T.h[i] + ROAD_Y + 0.08, T.y[i] + T.ny[i] * out * 2);
+        this.layers.fx.add(pool);
+      }
+      // (and the garages' own light out over each box)
+      for (const b of this.pitBays || []) {
+        const pool = new THREE.Mesh(new THREE.PlaneGeometry(22, 22).rotateX(-Math.PI / 2), poolMat);
+        pool.position.set(b.x, b.h + ROAD_Y - 0.012, b.y);
         this.layers.fx.add(pool);
       }
     }
@@ -1077,6 +1199,46 @@ const HAZE = [0, 0, 0];
 
 // a strip along the track between lateral offsets a..b; `only` limits it to
 // some samples (runs of consecutive ones), `wall` makes it stand up
+// The pits' own materials: made once. Those of the garages' insides, and the glass over them, have a
+// light of their own after dark (setPitGlow).
+let PIT = null;
+function pitMats() {
+  if (PIT) return PIT;
+  const C = concrete(), D = { side: THREE.DoubleSide };
+  const inside = (color, o = {}) => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0, roughness: 0.8, ...D, ...o });
+  PIT = {
+    lane: new THREE.MeshStandardMaterial({ map: C.map, normalMap: C.normalMap, roughness: 0.85, ...D }),
+    apron: new THREE.MeshStandardMaterial({ map: C.map, normalMap: C.normalMap, color: '#c9ccd2', roughness: 0.8, ...D }),
+    paint: new THREE.MeshStandardMaterial({ color: '#f5f5f5', roughness: 0.6, ...D, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    floor: inside('#aeb4bd', { roughness: 0.3, metalness: 0.1 }), inside: inside('#e3e6ea'), ceiling: inside('#565a63'),
+    shell: new THREE.MeshStandardMaterial({ color: '#e6e8ec', roughness: 0.7, ...D }),
+    trim: new THREE.MeshStandardMaterial({ color: '#2a2d33', roughness: 0.6, ...D }),
+    roof: new THREE.MeshStandardMaterial({ color: '#d3d6db', roughness: 0.9, ...D }),
+    glass: new THREE.MeshStandardMaterial({ color: '#8fb6d8', emissive: '#ffcf7a', emissiveIntensity: 0, roughness: 0.12, metalness: 0.5, ...D }),
+    shutter: new THREE.MeshStandardMaterial({ color: '#aab0b8', roughness: 0.5, metalness: 0.5 }),
+    screen: new THREE.MeshBasicMaterial({ color: '#3f9be8', toneMapped: false }),
+    lamp: new THREE.MeshBasicMaterial({ color: '#fff8e8', toneMapped: false }),
+  };
+  PIT.glow = [PIT.floor, PIT.inside, PIT.ceiling];
+  return PIT;
+}
+function setPitGlow(k) {
+  const M = pitMats();
+  // (the garages are lit by their own lamps by day too)
+  for (const m of M.glow) m.emissiveIntensity = 0.28 + 0.1 * k;
+  M.glass.emissiveIntensity = 0.5 * k; M.glass.color.set('#8fb6d8').lerp(new THREE.Color('#ffe2a8'), k * 0.6);
+}
+// the round sign of a speed limit
+const speedSigns = new Map();
+function speedSign(n) {
+  if (!speedSigns.has(n)) speedSigns.set(n, canvasTex(128, 128, (g) => {
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(64, 64, 62, 0, 7); g.fill();
+    g.strokeStyle = '#d0202a'; g.lineWidth = 14; g.beginPath(); g.arc(64, 64, 54, 0, 7); g.stroke();
+    g.fillStyle = '#14161a'; g.font = '900 56px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), 64, 68);
+  }));
+  return speedSigns.get(n);
+}
+
 function ribbon(T, a, b, y, material, vScale, only = null, wall = false) {
   const idx = only || Array.from({ length: T.n + 1 }, (_, i) => i % T.n);
   const pos = [], uv = [], ind = [];

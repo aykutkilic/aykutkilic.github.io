@@ -13,9 +13,9 @@
 //   guest → host  hello {name, color}   car {s}            emoji {e}
 //   host → guest  welcome {id, members, circuit}  members {list}  circuit {code}
 //                 start {seed, players}  lights  cars {list, phase}  done  emoji {id, e}
-import { cleanPlayerName, cleanTeamName, cleanNumber } from './names.js?v=9c001bf.12142056';
-import { encodeCircuit, decodeCircuit } from './circuit.js?v=9c001bf.12142056';
-import { COMPOUNDS } from './rules.js?v=9c001bf.12142056';
+import { cleanPlayerName, cleanTeamName, cleanNumber } from './names.js?v=0a79d32.12142214';
+import { encodeCircuit, decodeCircuit } from './circuit.js?v=0a79d32.12142214';
+import { COMPOUNDS } from './rules.js?v=0a79d32.12142214';
 
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
@@ -59,10 +59,14 @@ export function packCar(c) {
     // (added with the tyre model: sideways speed, turning rate, gear, engine speed, throttle; a game from before reads past them)
     r(c.vl || 0), r(c.yr || 0), c.gear | 0, Math.round((c.rpm || 0) / 50), r(c.thr || 0, 10),
     // (added with the fuel: how full the tank is)
-    r(c.fuel ?? 1)];
+    r(c.fuel ?? 1),
+    // (added with the pit crews: where in its stop it is – 1 coming in, 2 standing, 3 leaving, 4 more when it
+    // is called in –, how long it has stood, how long the wheels and the whole stop take, whether fuel goes in,
+    // and the tyres that go on)
+    ({ in: 1, stop: 2, out: 3 }[c.pit.state] || 0) + (c.pit.want ? 4 : 0), c.pit.state === 'stop' ? r(c.pit.t) : 0, r(c.pit.quick || 0, 10), r(c.pit.work || 0, 10), c.pit.fuelling ? 1 : 0, TYRES.indexOf(c.tyre.next)];
 }
 export function unpackCar(car, a) {
-  const [, x, y, h, yaw, v, steer, prog, lap, flags, finishT, tyre, best, stops, wear, vl, yr, gear, rpm, thr, fuel] = a;
+  const [, x, y, h, yaw, v, steer, prog, lap, flags, finishT, tyre, best, stops, wear, vl, yr, gear, rpm, thr, fuel, pit, pitT, quick, work, fuelling, next] = a;
   if (![x, y, h, yaw, v, prog].every(Number.isFinite)) return;
   const num = (n, d = 0) => (Number.isFinite(n) ? n : d);
   car.remote = { x, y, h, yaw, v, vl: num(vl), at: performance.now() };
@@ -71,7 +75,17 @@ export function unpackCar(car, a) {
   car.gear = Number.isFinite(gear) ? Math.min(8, Math.max(0, gear | 0)) : Math.min(8, 1 + Math.floor(Math.abs(v) / 11)); car.rpm = Number.isFinite(rpm) ? Math.min(14000, Math.max(0, rpm * 50)) : 6000 + ((Math.abs(v) % 11) / 11) * 6000;
   car.v = v; car.steer = steer; car.prog = prog; car.lap = lap | 0;
   car.finished = !!(flags & 1); car.boosting = !!(flags & 2); car.drs = !!(flags & 4); car.ot.active = !!(flags & 8); car.aero = flags & 128 ? 1 : 0;
-  car.pit.state = flags & 16 ? 'x' : ''; car.respawn = flags & 32 ? 0.3 : 0; car.ghost = flags & 64 ? 0.5 : 0;
+  // (a game from before the pit crews says only that it is in the pits)
+  const was = car.pit.state;
+  car.pit.state = flags & 16 ? ['x', 'in', 'stop', 'out'][pit & 3] || 'x' : '';
+  if (Number.isFinite(pit)) {
+    car.pit.want = !!(pit & 4); car.pit.quick = num(quick); car.pit.work = num(work); car.pit.fuelling = !!fuelling;
+    // (how long it has stood: the sender's clock when the stop begins or the two are far apart, this screen's in between)
+    if (car.pit.state === 'stop' && (was !== 'stop' || Math.abs(num(pitT) - car.pit.t) > 0.4)) car.pit.t = num(pitT);
+    else if (car.pit.state !== was) car.pit.t = 0;
+    if (TYRES[next]) car.tyre.next = TYRES[next];
+  }
+  car.respawn = flags & 32 ? 0.3 : 0; car.ghost = flags & 64 ? 0.5 : 0;
   car.finishT = finishT || 0; car.tyre.c = TYRES[tyre] || car.tyre.c; car.best = best || 0; car.pit.stops = stops | 0; car.tyre.wear = wear || 0;
   if (Number.isFinite(fuel)) car.fuel = clamp01(fuel);
 }
