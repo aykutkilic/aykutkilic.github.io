@@ -14,50 +14,94 @@
 // what a perfect lap does under it with the engine the car has.
 // The computer drivers aim for lim, the brake assist brakes for it, and the
 // line painted on the road is coloured by it: one model, three users.
-import { STEP, wrap, curvature3, BANK_TILT } from './track.js?v=0a79d32.12142214';
-import { CAR, G, gripAccel, driveForceAt, dragForce, downForce } from './vehicle.js?v=0a79d32.12142214';
+import { STEP, wrap, curvature3xy, BANK_TILT } from './track.js?v=f37d0e4.12142343';
+import { CAR, G, gripAccel, driveForceAt, dragForce, downForce } from './vehicle.js?v=f37d0e4.12142343';
 
 const MARGIN = 1.35; // m kept between the line and the road's edge (half a car and a bit)
+const INV6 = 1 / 6;
+
+// Precomputed LUT for driveForceAt(v, 0, 1) at 0.5 m/s steps (0..125 m/s)
+const DF_STEP = 0.5, DF_INV = 1 / DF_STEP, DF_MAX = 125;
+const DF_LUT = new Float32Array(Math.round(DF_MAX * DF_INV) + 2);
+for (let i = 0; i < DF_LUT.length; i++) DF_LUT[i] = driveForceAt(i * DF_STEP, 0, 1);
+function driveForceFast(v, powerK) {
+  if (v <= 0) return DF_LUT[0] * powerK;
+  const f = v * DF_INV;
+  const i = f | 0;
+  if (i >= DF_LUT.length - 1) return DF_LUT[DF_LUT.length - 1] * powerK;
+  const t = f - i;
+  return (DF_LUT[i] + (DF_LUT[i + 1] - DF_LUT[i]) * t) * powerK;
+}
 
 export function racingLine(T) {
   if (T.line) return T.line;
   const n = T.n, half = Math.max(0.5, T.width / 2 - MARGIN);
   const lat = new Float32Array(n);
-  const px = (i) => T.x[i] + T.nx[i] * lat[i], py = (i) => T.y[i] + T.ny[i] * lat[i];
+  const tx = T.x, ty = T.y, tnx = T.nx, tny = T.ny;
+  const px = new Float64Array(n), py = new Float64Array(n), base = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    px[i] = tx[i]; py[i] = ty[i];
+    base[i] = 6 * (tnx[i] * tx[i] + tny[i] * ty[i]);
+  }
   // One point at a time, put it where the bending of the path through it and its neighbours (s
   // samples away on each side) is least, within the road; round and round until it settles.
   // Far-apart neighbours first: they shape whole corners; then closer ones for the detail.
   for (const [s, sweeps] of [[32, 200], [16, 250], [8, 300], [4, 300], [2, 300], [1, 500]]) {
     if (s * 8 > n) continue;
+    const s2 = s + s;
     for (let p = 0; p < sweeps; p++) {
+      let a = n - s2, b = n - s, c = s, d = s2;
+      let maxDiff = 0;
       for (let i = 0; i < n; i++) {
-        const a = wrap(T, i - 2 * s), b = wrap(T, i - s), c = wrap(T, i + s), d = wrap(T, i + 2 * s);
         // the sum of the three squared second differences that involve point i is least where…
-        const gx = px(a) - 4 * px(b) - 4 * px(c) + px(d), gy = py(a) - 4 * py(b) - 4 * py(c) + py(d);
-        const l = -(T.nx[i] * (gx + 6 * T.x[i]) + T.ny[i] * (gy + 6 * T.y[i])) / 6;
-        lat[i] = Math.max(-half, Math.min(half, l));
+        const gx = px[a] - 4 * px[b] - 4 * px[c] + px[d];
+        const gy = py[a] - 4 * py[b] - 4 * py[c] + py[d];
+        let l = -(tnx[i] * gx + tny[i] * gy + base[i]) * INV6;
+        if (l < -half) l = -half; else if (l > half) l = half;
+        const prev = lat[i];
+        lat[i] = l;
+        const nl = lat[i];
+        if (nl !== prev) {
+          const diff = nl > prev ? nl - prev : prev - nl;
+          if (diff > maxDiff) maxDiff = diff;
+          px[i] = tx[i] + tnx[i] * nl;
+          py[i] = ty[i] + tny[i] * nl;
+        }
+        if (++a === n) a = 0;
+        if (++b === n) b = 0;
+        if (++c === n) c = 0;
+        if (++d === n) d = 0;
       }
+      if (maxDiff === 0) break;
     }
   }
   // the line as built: its points, the length of each piece, its curvature
   const x = new Float32Array(n), y = new Float32Array(n), ds = new Float32Array(n), k = new Float32Array(n);
-  for (let i = 0; i < n; i++) { x[i] = px(i); y[i] = py(i); }
+  for (let i = 0; i < n; i++) { x[i] = px[i]; y[i] = py[i]; }
   let length = 0;
   for (let i = 0; i < n; i++) {
-    const a = wrap(T, i - 1), b = wrap(T, i + 1);
-    ds[i] = Math.hypot(x[b] - x[i], y[b] - y[i]) || 1;
+    const a = i === 0 ? n - 1 : i - 1, b = i + 1 < n ? i + 1 : 0;
+    const dx = x[b] - x[i], dy = y[b] - y[i];
+    ds[i] = Math.sqrt(dx * dx + dy * dy) || 1;
     length += ds[i];
-    k[i] = curvature3([x[a], y[a]], [x[i], y[i]], [x[b], y[b]]);
+    k[i] = curvature3xy(x[a], y[a], x[i], y[i], x[b], y[b]);
   }
   // (a light smoothing: three points on a 4 m spacing make a noisy curvature)
-  let ks = k;
-  for (let p = 0; p < 3; p++) { const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = (ks[wrap(T, i - 1)] + 2 * ks[i] + ks[wrap(T, i + 1)]) / 4; ks = o; }
+  let ks = k, tmp = new Float32Array(n);
+  const last = n - 1;
+  for (let p = 0; p < 3; p++) {
+    tmp[0] = (ks[last] + 2 * ks[0] + ks[1]) * 0.25;
+    for (let i = 1; i < last; i++) tmp[i] = (ks[i - 1] + 2 * ks[i] + ks[i + 1]) * 0.25;
+    tmp[last] = (ks[last - 1] + 2 * ks[last] + ks[0]) * 0.25;
+    const sw = ks; ks = tmp; tmp = sw;
+  }
   // the lap's own up and down: its slope, and how sharply it crests (+) or dips (-)
   const slope = new Float32Array(n), crest = new Float32Array(n);
+  const th = T.h, tds = T.ds;
   for (let i = 0; i < n; i++) {
-    const a = wrap(T, i - 1), b = wrap(T, i + 1);
-    slope[i] = (T.h[b] - T.h[a]) / (T.ds[a] + T.ds[i]);
-    crest[i] = -(T.h[b] - 2 * T.h[i] + T.h[a]) / (T.ds[i] * T.ds[i]);
+    const a = i === 0 ? n - 1 : i - 1, b = i + 1 < n ? i + 1 : 0;
+    slope[i] = (th[b] - th[a]) / (tds[a] + tds[i]);
+    crest[i] = -(th[b] - 2 * th[i] + th[a]) / (tds[i] * tds[i]);
   }
   // apexes: where the line bends most within each corner
   const apex = [];
@@ -73,57 +117,98 @@ export function racingLine(T) {
 }
 // the line's lateral position at a fractional sample position
 export function lineLat(T, f) {
-  const L = racingLine(T), i = Math.floor(f), t = f - i;
-  return L.lat[wrap(T, i)] * (1 - t) + L.lat[wrap(T, i + 1)] * t;
+  const L = T.line || racingLine(T), n = T.n, lat = L.lat;
+  const i = Math.floor(f), t = f - i;
+  let a = i;
+  if (a < 0) a = a >= -n ? a + n : ((a % n) + n) % n;
+  else if (a >= n) a = a < n + n ? a - n : a % n;
+  if (t === 0) return lat[a];
+  const b = a + 1 < n ? a + 1 : 0;
+  return lat[a] * (1 - t) + lat[b] * t;
 }
 
 // The speed profile for a car in a given state: { lim, ideal, time } (m/s per sample; the ideal lap's time).
 //   mu: the tyres' grip as a share of a fresh slick's on dry road; downK, dragK: the wings' state; powerK, extraPower
 export function speedProfile(T, mu = 1, downK = 1, dragK = 1, powerK = 1) {
-  const L = racingLine(T);
-  const key = `${Math.round(mu * 50)}|${Math.round(downK * 20)}|${Math.round(dragK * 20)}|${Math.round(powerK * 20)}`;
+  const L = T.line || racingLine(T);
+  const mi = Math.round(mu * 50), dni = Math.round(downK * 20), dri = Math.round(dragK * 20), pki = Math.round(powerK * 20);
+  const key = mi * 16777216 + dni * 65536 + dri * 256 + pki;
   const hit = L.profiles.get(key);
   if (hit) return hit;
-  mu = Math.round(mu * 50) / 50; downK = Math.round(downK * 20) / 20; dragK = Math.round(dragK * 20) / 20; powerK = Math.round(powerK * 20) / 20;
-  const n = T.n, M = CAR.mass, VMAX = 110;
+  mu = mi / 50; downK = dni / 20; dragK = dri / 20; powerK = pki / 20;
+  const n = T.n, M = CAR.mass, invM = 1 / M, VMAX = 110;
   const lim = new Float32Array(n);
-  // what pushes the car onto the road here, at speed v (a crest lightens it, a dip presses it)
-  const gn = (i, v) => Math.max(1.5, G - v * v * L.crest[i]);
-  const grip = (i, v) => gripAccel(v, mu, downK, gn(i, v)) * 0.97;
+  const Lk = L.k, Lcrest = L.crest, Lslope = L.slope, Lds = L.ds, Tbank = T.bank;
+  const halfRhoClA = 0.5 * CAR.rho * CAR.clA * downK;
+  const halfRhoCdAM = 0.5 * CAR.rho * CAR.cdA * dragK * invM;
+  const muEff = CAR.mu * mu * 0.93 * 0.97 * invM;
+  const invWheelLoad = 1 / CAR.wheelLoad, loadSens = CAR.loadSens;
+  const brakeCap = CAR.brakeForce * invM;
+  const rollRes = 0.015 * G;
+  // inlined gripAccel(v, mu, downK, gn) * 0.97
+  const grip = (i, v) => {
+    const v2 = v * v;
+    let gn = G - v2 * Lcrest[i];
+    if (gn < 1.5) gn = 1.5;
+    const fz = M * gn + halfRhoClA * v2;
+    const w = fz * 0.225;
+    let sens = 1 - loadSens * (w * invWheelLoad - 1);
+    if (sens > 1.12) sens = 1.12; else if (sens < 0.55) sens = 0.55;
+    return fz * muEff * sens;
+  };
   // 1. round the corner: the speed at which the curve asks for all the grip (the camber leans the car in: it helps)
+  const downPerV2M = halfRhoClA * invM;
   for (let i = 0; i < n; i++) {
-    const c = Math.abs(L.k[i]), camber = G * BANK_TILT * Math.abs(T.bank[i]);
+    const c = Math.abs(Lk[i]), camber = G * BANK_TILT * Math.abs(Tbank[i]);
     // over a crest: no faster than leaves the car four tenths of its weight on the road (above
     // that it is too light to steer, and soon in the air); the wings push down with the speed too
-    const lift = L.crest[i] - downForce(10, downK) / 100 / M, crestV = lift > 1e-6 ? Math.min(VMAX, Math.sqrt((0.6 * G) / lift)) : VMAX;
+    const lift = Lcrest[i] - downPerV2M, crestV = lift > 1e-6 ? Math.min(VMAX, Math.sqrt((0.6 * G) / lift)) : VMAX;
     if (c < 1e-5) { lim[i] = crestV; continue; }
     let v = 40;
-    for (let it = 0; it < 8; it++) v = Math.min(crestV, Math.sqrt((grip(i, v) + camber) / c));
+    for (let it = 0; it < 8; it++) {
+      const nv = Math.sqrt((grip(i, v) + camber) / c);
+      v = nv < crestV ? nv : crestV;
+    }
     lim[i] = v;
   }
   // what's left of the grip for braking or driving, while turning at speed v on this curve
-  const left = (i, v) => { const g = grip(i, v), a = v * v * Math.abs(L.k[i]); return g * Math.sqrt(Math.max(0, 1 - Math.min(1, a / g) ** 2)); };
+  const left = (i, v) => {
+    const g = grip(i, v), a = v * v * Math.abs(Lk[i]);
+    if (a >= g) return 0;
+    const r = a / g;
+    return g * Math.sqrt(1 - r * r);
+  };
   // 2. backwards: no faster than the brakes can take off before the next point
   for (let pass = 0; pass < 2; pass++) {
     for (let i = n - 1; i >= 0; i--) {
-      const j = wrap(T, i + 1), v = lim[j];
+      const j = i + 1 < n ? i + 1 : 0, v = lim[j];
       // (0.85: the rear brakes ease off in a corner to keep the car steady, so not all of what's left is used)
-      const brake = Math.min(left(j, v) * 0.85, CAR.brakeForce / M) + dragForce(v, dragK) / M + G * L.slope[i];
-      lim[i] = Math.min(lim[i], Math.sqrt(v * v + 2 * Math.max(1, brake) * L.ds[i]));
+      const lb = left(j, v) * 0.85;
+      const brake = (lb < brakeCap ? lb : brakeCap) + halfRhoCdAM * v * v + G * Lslope[i];
+      const nv = Math.sqrt(v * v + 2 * (brake > 1 ? brake : 1) * Lds[i]);
+      if (nv < lim[i]) lim[i] = nv;
     }
   }
   // 3. forwards: what the engine and the rear tyres add between corners
   const ideal = Float32Array.from(lim);
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < n; i++) {
-      const j = wrap(T, i + 1), v = ideal[i];
-      const push = Math.min(driveForceAt(v, 0, powerK) / M, left(i, v) * 0.58) - dragForce(v, dragK) / M - 0.015 * G - G * L.slope[i];
-      ideal[j] = Math.min(ideal[j], Math.sqrt(Math.max(1, v * v + 2 * push * L.ds[i])));
+      const j = i + 1 < n ? i + 1 : 0, v = ideal[i];
+      const df = driveForceFast(v, powerK) * invM, lf = left(i, v) * 0.58;
+      const push = (df < lf ? df : lf) - halfRhoCdAM * v * v - rollRes - G * Lslope[i];
+      const v2 = v * v + 2 * push * Lds[i];
+      const nv = Math.sqrt(v2 > 1 ? v2 : 1);
+      if (nv < ideal[j]) ideal[j] = nv;
     }
   }
   let time = 0;
-  for (let i = 0; i < n; i++) time += L.ds[i] / Math.max(1, (ideal[i] + ideal[wrap(T, i + 1)]) / 2);
+  for (let i = 0; i < n; i++) {
+    const j = i + 1 < n ? i + 1 : 0;
+    const avg = (ideal[i] + ideal[j]) * 0.5;
+    time += Lds[i] / (avg > 1 ? avg : 1);
+  }
   const out = { lim, ideal, time };
+  if (L.profiles.size >= 256) L.profiles.delete(L.profiles.keys().next().value);
   L.profiles.set(key, out);
   return out;
 }

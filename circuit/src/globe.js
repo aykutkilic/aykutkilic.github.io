@@ -1,8 +1,8 @@
 // The globe on the home screen: a cartoon Earth with a pin on every city.
 // Drag to spin it, pinch or scroll to zoom, tap a pin (or its label).
-import { THREE, mat } from './gfx.js?v=0a79d32.12142214';
-import { LAND } from './land.js?v=0a79d32.12142214';
-import { CITIES, flagOf } from './cities.js?v=0a79d32.12142214';
+import { THREE, mat } from './gfx.js?v=f37d0e4.12142343';
+import { LAND } from './land.js?v=f37d0e4.12142343';
+import { CITIES, flagOf } from './cities.js?v=f37d0e4.12142343';
 
 const R = 100;
 
@@ -34,22 +34,20 @@ function earthTexture() {
   }
   const X = (lon) => ((lon + 180) / 360) * W, Y = (lat) => ((90 - lat) / 180) * H;
   const rings = LAND.split('|').map((r) => r.split(' ').map((p) => p.split(',').map(Number)));
-  const path = () => {
-    g.beginPath();
-    for (const r of rings) r.forEach(([lon, lat], i) => (i ? g.lineTo(X(lon), Y(lat)) : g.moveTo(X(lon), Y(lat))));
-  };
-  // a sandy beach, then the land, then a dark outline
-  path(); g.lineJoin = 'round'; g.strokeStyle = '#f2dc9b'; g.lineWidth = 9; g.stroke();
-  path(); g.fillStyle = '#6cc65a'; g.fill('evenodd');
+  const landPath = new Path2D();
+  for (const r of rings) r.forEach(([lon, lat], i) => (i ? landPath.lineTo(X(lon), Y(lat)) : landPath.moveTo(X(lon), Y(lat))));
+  // a sandy beach, then the land, then a dark outline (reuses 1 Path2D instead of rebuilding 4×)
+  g.lineJoin = 'round'; g.strokeStyle = '#f2dc9b'; g.lineWidth = 9; g.stroke(landPath);
+  g.fillStyle = '#6cc65a'; g.fill(landPath, 'evenodd');
   // deserts and snow, painted loosely by latitude
-  g.save(); path(); g.clip('evenodd');
+  g.save(); g.clip(landPath, 'evenodd');
   g.fillStyle = 'rgba(240, 210, 130, 0.75)';
   for (const [lon, lat, rx, ry] of [[15, 23, 300, 70], [45, 24, 130, 50], [133, -25, 150, 60], [-112, 33, 60, 30], [100, 42, 160, 30]]) { g.beginPath(); g.ellipse(X(lon), Y(lat), rx, ry, 0, 0, 7); g.fill(); }
   g.fillStyle = 'rgba(40, 140, 60, 0.6)';
   for (const [lon, lat, rx, ry] of [[-60, -5, 130, 70], [22, 0, 90, 50], [110, 0, 100, 40]]) { g.beginPath(); g.ellipse(X(lon), Y(lat), rx, ry, 0, 0, 7); g.fill(); }
   g.fillStyle = '#ffffff'; g.fillRect(0, Y(-62), W, H); g.fillRect(0, 0, W, Y(72));
   g.restore();
-  path(); g.strokeStyle = 'rgba(30, 60, 30, 0.6)'; g.lineWidth = 2.5; g.stroke();
+  g.strokeStyle = 'rgba(30, 60, 30, 0.6)'; g.lineWidth = 2.5; g.stroke(landPath);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
@@ -110,7 +108,7 @@ export class Globe {
       el.innerHTML = `<span class="flag">${flagOf(c.cc)}</span><span>${c.name}</span>`;
       el.addEventListener('click', (e) => { e.stopPropagation(); this.onPick && this.onPick(c); });
       this.labels.appendChild(el);
-      this.pins.push({ c, p, h, el, glow });
+      this.pins.push({ c, p, h, el, glow, shown: true, tx: -9999, ty: -9999, isSel: false });
     }
     // turn so Europe faces us first
     this.rot = { x: 0.5, y: -1.9 };
@@ -119,6 +117,11 @@ export class Globe {
     this.target = null;
     this.ray = new THREE.Raycaster();
     this.active = false;
+    this._v = new THREE.Vector3();
+    this._s = new THREE.Vector3();
+    this._topInset = 80;
+    this._shown = [];
+    this._placed = [];
   }
 
   attach(el) {
@@ -201,18 +204,24 @@ export class Globe {
     }
   }
 
+  setTopInset(bottomPx) { this._topInset = bottomPx; }
   resize(w, h) {
     this.w = w; this.h = h;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    const head = document.querySelector('.home-top');
+    if (head && this.labels) this._topInset = head.getBoundingClientRect().bottom - this.labels.getBoundingClientRect().top;
   }
 
   update(dt) {
     // (the light breathes, mildly: a little larger and brighter, every three seconds)
     this.t += dt;
-    const breath = 0.5 + 0.5 * Math.sin(this.t * 2.1);
-    this.glowMat.opacity = 0.42 + 0.26 * breath;
-    for (const p of this.pins) if (p.glow.visible) p.glow.scale.setScalar(10 + 2.5 * breath);
+    if (this.made.size) {
+      const breath = 0.5 + 0.5 * Math.sin(this.t * 2.1);
+      this.glowMat.opacity = 0.42 + 0.26 * breath;
+      const sc = 10 + 2.5 * breath;
+      for (let i = 0; i < this.pins.length; i++) if (this.pins[i].glow.visible) this.pins[i].glow.scale.setScalar(sc);
+    }
     if (this.target) {
       let dy = this.target.y - this.rot.y;
       while (dy > Math.PI) dy -= 2 * Math.PI;
@@ -228,33 +237,55 @@ export class Globe {
     this.camera.position.set(0, 0, this.dist);
     this.camera.lookAt(0, 0, 0);
     this.earth.updateMatrixWorld(true);
-    // labels: only on the near side, and fewer when zoomed out
-    const v = new THREE.Vector3(), cam = this.camera.position;
-    const shown = [];
-    for (const p of this.pins) {
+    // labels: only on the near side, zero per-frame Vector3 allocs & zero forced synchronous reflow!
+    const v = this._v, s = this._s, shown = this._shown, placed = this._placed;
+    shown.length = 0; placed.length = 0;
+    const w = this.w, h = this.h;
+    for (let i = 0; i < this.pins.length; i++) {
+      const p = this.pins[i];
       p.h.getWorldPosition(v);
-      const facing = v.clone().normalize().dot(cam.clone().normalize());
-      const s = v.clone().project(this.camera);
-      const x = (s.x * 0.5 + 0.5) * this.w, y = (-s.y * 0.5 + 0.5) * this.h;
-      const ok = facing > 0.35;
-      if (ok) shown.push({ p, x, y, facing });
-      else p.el.style.display = 'none';
+      // Camera is on +Z axis looking at origin -> camDir = (0, 0, 1), so facing = v.z / |v|
+      const invL = 1 / (Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) || 1);
+      const facing = v.z * invL;
+      if (facing > 0.35) {
+        s.copy(v).project(this.camera);
+        shown.push({ p, x: (s.x * 0.5 + 0.5) * w, y: (-s.y * 0.5 + 0.5) * h, facing });
+      } else if (p.shown) {
+        p.shown = false;
+        p.el.style.visibility = 'hidden';
+        p.el.style.pointerEvents = 'none';
+      }
     }
     // hide labels that would overlap a nearer one
-    // (the chosen city first, then the ones with a circuit of one's own, then whatever faces us most)
-    const rank = (s) => (s.p.c === this.selected ? 2 : this.made.has(s.p.c.id) ? 1 : 0);
-    shown.sort((a, b) => rank(b) - rank(a) || b.facing - a.facing);
-    const placed = [];
-    // nothing under the title and the buttons
-    const head = document.querySelector('.home-top');
-    const top = head ? head.getBoundingClientRect().bottom - this.labels.getBoundingClientRect().top : 0;
-    for (const s of shown) {
-      const clash = placed.some((q) => Math.abs(q.x - s.x) < 92 && Math.abs(q.y - s.y) < 26) || s.y - 52 < top;
-      if (clash && s.p.c !== this.selected) { s.p.el.style.display = 'none'; continue; }
-      placed.push(s);
-      s.p.el.style.display = '';
-      s.p.el.style.transform = `translate(${s.x | 0}px, ${(s.y | 0) - 26}px) translate(-50%, -100%)`;
-      s.p.el.classList.toggle('sel', s.p.c === this.selected);
+    const sel = this.selected, made = this.made;
+    shown.sort((a, b) => {
+      const ra = a.p.c === sel ? 2 : made.has(a.p.c.id) ? 1 : 0;
+      const rb = b.p.c === sel ? 2 : made.has(b.p.c.id) ? 1 : 0;
+      return rb - ra || b.facing - a.facing;
+    });
+    const top = this._topInset;
+    for (let i = 0; i < shown.length; i++) {
+      const it = shown[i], p = it.p;
+      let clash = it.y - 52 < top;
+      if (!clash) {
+        for (let j = 0; j < placed.length; j++) {
+          const q = placed[j];
+          if (Math.abs(q.x - it.x) < 92 && Math.abs(q.y - it.y) < 26) { clash = true; break; }
+        }
+      }
+      if (clash && p.c !== sel) {
+        if (p.shown) { p.shown = false; p.el.style.visibility = 'hidden'; p.el.style.pointerEvents = 'none'; }
+        continue;
+      }
+      placed.push(it);
+      if (!p.shown) { p.shown = true; p.el.style.visibility = ''; p.el.style.pointerEvents = ''; }
+      const tx = it.x | 0, ty = (it.y | 0) - 26;
+      if (tx !== p.tx || ty !== p.ty) {
+        p.tx = tx; p.ty = ty;
+        p.el.style.transform = `translate3d(${tx}px, ${ty}px, 0) translate(-50%, -100%)`;
+      }
+      const isSel = p.c === sel;
+      if (isSel !== p.isSel) { p.isSel = isSel; p.el.classList.toggle('sel', isSel); }
     }
   }
 

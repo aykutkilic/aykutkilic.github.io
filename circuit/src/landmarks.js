@@ -2,7 +2,7 @@
 // a child would draw them. Each builder returns a group standing on y = 0,
 // centred, about LANDMARK_R (28 m) across unless it is a bridge or a
 // mountain. landmark(id) gives a fresh group (outlined).
-import { THREE, box, cyl, cone, sphere, dome, torus, group, at, mat, outlineAll } from './gfx.js?v=0a79d32.12142214';
+import { THREE, box, cyl, cone, sphere, dome, torus, group, at, mat, outlineAll, mergeByMaterial } from './gfx.js?v=f37d0e4.12142343';
 
 const W = '#ffffff', CREAM = '#f3e6c4', STONE = '#d9c9a3', GREY = '#9aa3ad', DARK = '#3b3f4a', RED = '#e04848', GOLD = '#ffcc33', GREEN = '#4caf50', BLUE = '#4f8de0', BROWN = '#8b5a3c', COPPER = '#5fb8a0', ROSE = '#f2a7a0';
 
@@ -318,8 +318,14 @@ export function landmark(id) {
   const make = B[id];
   if (!make) return box(20, 20, 20, '#cccccc');
   if (!cache.has(id)) {
-    const g = make();
+    let g = make();
     if (!BACKDROP.has(id)) outlineAll(g, 0.03);
+    // Merge static sub-meshes (and their locally-centered outlines) by material to collapse 25–81 draw calls into ~3–5 per landmark
+    if (id !== 'windmill') {
+      const merged = mergeByMaterial(g, { includeOutlines: true });
+      merged.traverse((o) => { if (o.isMesh) o.userData.own = false; });
+      g = merged;
+    }
     cache.set(id, g);
   }
   return cache.get(id).clone();

@@ -12,14 +12,14 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=0a79d32.12142214';
-import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=0a79d32.12142214';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=0a79d32.12142214';
-import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=0a79d32.12142214';
-import { CITY } from './cities.js?v=0a79d32.12142214';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=0a79d32.12142214';
-import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=0a79d32.12142214';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=0a79d32.12142214';
+import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=f37d0e4.12142343';
+import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=f37d0e4.12142343';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=f37d0e4.12142343';
+import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=f37d0e4.12142343';
+import { CITY } from './cities.js?v=f37d0e4.12142343';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=f37d0e4.12142343';
+import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=f37d0e4.12142343';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=f37d0e4.12142343';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
@@ -43,21 +43,45 @@ export const AI_NAMES = ['Zoom', 'Turbo', 'Flash', 'Rocket', 'Comet', 'Blaze', '
 // metres of run-off beyond the road's edge – not on bridges, in water, along
 // the pits, where another part of the track or a building is in the way.
 // Shared by the world (to draw them) and the colliders (to hit them).
+const NON_SOLID = new Set(['bush', 'flowers', 'marshal', 'balloon']);
+const BIG_PROPS = new Set(['hotel', 'block', 'skyscraper', 'waterfront', 'grandstand', 'house', 'ferris', 'fountain']);
+const EMPTY_ARR = Object.freeze([]);
+const _q0 = { i: 0, t: 0, lat: 0, dist: 0, d: 0 };
+const _q1 = { i: 0, t: 0, lat: 0, dist: 0, d: 0 };
+const _q2 = { i: 0, t: 0, lat: 0, dist: 0, d: 0 };
+const _ptXY = { x: 0, y: 0 };
+const _ctl = { delta: 0, thr: 0, brk: 0, reverse: false };
+const _env = { mu: 1, crr: 0.015, crrL: 0.015, crrR: 0.015, gn: G, slopeX: 0, slopeY: 0, dragK: 1, downK: 1, powerK: 1, extraPower: 0, tc: false, abs: false, esc: false };
+const _aiInp = { steer: 0, thr: 0, brk: 0, boost: false, ot: true };
+const _assistOut = { steer: 0, thr: 0, brk: 0, boost: false, ot: false, sm: false, modes: false };
+const _trafficOut = { vCap: Infinity, latT: 0 };
+const _pedalsOut = { thr: 0, brk: 0 };
+
 export const BARRIER_GAP = 13;
-export function barrierRuns(circuit, T) {
+export function barrierRuns(circuit, T, ground = null) {
   if (!T) return [];
-  const ground = decodeGround(circuit.ground);
+  ground = ground || decodeGround(circuit.ground);
   const off = T.width / 2 + BARRIER_GAP;
   const pr = pitRange(T);
   const inPit = new Uint8Array(T.n);
-  for (let i = wrap(T, pr.entry - 8), n = 0; n < T.n; i = wrap(T, i + 1), n++) { inPit[i] = 1; if (i === wrap(T, pr.exit + 8)) break; }
+  const endPit = wrap(T, pr.exit + 8);
+  for (let i = wrap(T, pr.entry - 8), n = 0; n < T.n; i = i + 1 < T.n ? i + 1 : 0, n++) { inPit[i] = 1; if (i === endPit) break; }
   const want = new Uint8Array(T.n * 2);
   for (let i = 0; i < T.n; i++) {
     if (Math.abs(T.k[i]) < 1 / 170) continue;
     const bit = T.k[i] > 0 ? 0 : 1; // the outside of the corner
     for (let o = -10; o <= 10; o++) want[wrap(T, i + o) * 2 + bit] = 1;
   }
-  const solid = circuit.props.filter((p) => !['bush', 'flowers', 'marshal', 'balloon'].includes(p.t));
+  const spx = [], spy = [], spr2 = [];
+  for (let k = 0; k < circuit.props.length; k++) {
+    const p = circuit.props[k];
+    if (NON_SOLID.has(p.t)) continue;
+    spx.push(p.t === 'wall' ? (p.x + (p.x2 ?? p.x)) * 0.5 : p.x);
+    spy.push(p.t === 'wall' ? (p.y + (p.y2 ?? p.y)) * 0.5 : p.y);
+    const r = footprint(p) + 3;
+    spr2.push(r * r);
+  }
+  const spN = spx.length;
   const runs = [];
   for (const bit of [0, 1]) {
     const side = bit ? 1 : -1;
@@ -68,8 +92,13 @@ export function barrierRuns(circuit, T) {
       const x = T.x[i] + T.nx[i] * side * off, y = T.y[i] + T.ny[i] * side * off;
       if (Math.abs(x) > HALF - 3 || Math.abs(y) > HALF - 3) continue;
       if (groundAt(ground, x, y) === GROUND.water) continue;
-      if (nearest(T, x, y).d < off - 1.5) continue;
-      if (solid.some((p) => (p.t === 'wall' ? Math.hypot((p.x + (p.x2 ?? p.x)) / 2 - x, (p.y + (p.y2 ?? p.y)) / 2 - y) : Math.hypot(p.x - x, p.y - y)) < footprint(p) + 3)) continue;
+      if (nearest(T, x, y, -1, 40, _q0).d < off - 1.5) continue;
+      let blocked = false;
+      for (let m = 0; m < spN; m++) {
+        const dx = spx[m] - x, dy = spy[m] - y;
+        if (dx * dx + dy * dy < spr2[m]) { blocked = true; break; }
+      }
+      if (blocked) continue;
       ok[i] = 1;
     }
     let start = ok.indexOf(0);
@@ -90,20 +119,32 @@ export function barrierRuns(circuit, T) {
 // Each: { side, lat (its front, from the centre line), rows, roof, idx (consecutive samples), base (the ground
 // under it at each) }. One function for the picture, the people on it and the walls a car hits.
 export const STAND = { rise: 0.55, depth: 1.05, wall: 0.9, rail: 1.0 };
-export function standsOf(circuit, T, terrain, runs = null) {
+export function standsOf(circuit, T, terrain, runs = null, ground = null) {
   if (!T || !terrain) return [];
-  runs = runs || barrierRuns(circuit, T);
+  runs = runs || barrierRuns(circuit, T, ground);
   const half = T.width / 2, out = [];
-  const solid = circuit.props.filter((p) => !['bush', 'flowers', 'marshal', 'balloon'].includes(p.t));
-  const segD = (x, y, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy || 1, u = clamp(((x - ax) * dx + (y - ay) * dy) / l, 0, 1); return Math.hypot(x - ax - dx * u, y - ay - dy * u); };
-  const at = (i, side, lat) => [T.x[i] + T.nx[i] * side * lat, T.y[i] + T.ny[i] * side * lat];
+  const wallX0 = [], wallY0 = [], wallX1 = [], wallY1 = [];
+  const cpx = [], cpy = [], cpr2 = [];
+  for (let k = 0; k < circuit.props.length; k++) {
+    const p = circuit.props[k];
+    if (NON_SOLID.has(p.t)) continue;
+    if (p.t === 'wall') { wallX0.push(p.x); wallY0.push(p.y); wallX1.push(p.x2 ?? p.x); wallY1.push(p.y2 ?? p.y); }
+    else { cpx.push(p.x); cpy.push(p.y); const r = footprint(p) + 2; cpr2.push(r * r); }
+  }
+  const wallN = wallX0.length, cpN = cpx.length;
   const clear = (i, side, lat) => {
-    const [x, y] = at(i, side, lat);
+    const x = T.x[i] + T.nx[i] * side * lat, y = T.y[i] + T.ny[i] * side * lat;
     if (Math.abs(x) > HALF - 3 || Math.abs(y) > HALF - 3 || waterAt(terrain, x, y) !== null) return false;
-    if (nearest(T, x, y).d < lat - 1.5) return false;          // (another piece of road is nearer than this one)
-    for (const p of solid) {
-      if (p.t === 'wall') { if (segD(x, y, p.x, p.y, p.x2 ?? p.x, p.y2 ?? p.y) < 3) return false; }
-      else if (Math.hypot(p.x - x, p.y - y) < footprint(p) + 2) return false;
+    if (nearest(T, x, y, -1, 40, _q0).d < lat - 1.5) return false;          // (another piece of road is nearer than this one)
+    for (let m = 0; m < wallN; m++) {
+      const ax = wallX0[m], ay = wallY0[m], dx = wallX1[m] - ax, dy = wallY1[m] - ay;
+      const l = dx * dx + dy * dy || 1, u = clamp(((x - ax) * dx + (y - ay) * dy) / l, 0, 1);
+      const ex = x - ax - dx * u, ey = y - ay - dy * u;
+      if (ex * ex + ey * ey < 9) return false;
+    }
+    for (let m = 0; m < cpN; m++) {
+      const dx = cpx[m] - x, dy = cpy[m] - y;
+      if (dx * dx + dy * dy < cpr2[m]) return false;
     }
     return true;
   };
@@ -111,17 +152,22 @@ export function standsOf(circuit, T, terrain, runs = null) {
     if (T.h[i] > 0.4 || isSpan(T, i)) return false;
     const back = lat + rows * STAND.depth + 1;
     if (side * T.k[i] > 0 && Math.abs(T.k[i]) * back > 0.45) return false;       // (the inside of a tight corner: no room to fan out)
-    for (const l of [lat, (lat + back) / 2, back]) if (!clear(i, side, l)) return false;
-    const [mx, my] = at(i, side, (lat + back) / 2);
+    const mid = (lat + back) * 0.5;
+    if (!clear(i, side, lat) || !clear(i, side, mid) || !clear(i, side, back)) return false;
+    const mx = T.x[i] + T.nx[i] * side * mid, my = T.y[i] + T.ny[i] * side * mid;
     return Math.abs(groundH(terrain, mx, my) - T.h[i]) < 1.5;
   };
   // of these samples (in order round the lap): the runs that fit, cut into stands with an aisle between
   const cut = (idx, side, lat, rows, roof, len, most) => {
     let run = [], made = 0;
+    const midLat = lat + (rows * STAND.depth) * 0.5;
     const flush = () => {
       while (run.length >= 5 && made < most) {
         const part = run.splice(0, len);
-        if (part.length >= 5) { out.push({ side, lat, rows, roof, idx: part, base: part.map((i) => { const [mx, my] = at(i, side, lat + rows * STAND.depth / 2); return groundH(terrain, mx, my); }) }); made++; }
+        if (part.length >= 5) {
+          out.push({ side, lat, rows, roof, idx: part, base: part.map((i) => groundH(terrain, T.x[i] + T.nx[i] * side * midLat, T.y[i] + T.ny[i] * side * midLat)) });
+          made++;
+        }
         run.shift();
       }
       run = [];
@@ -146,38 +192,41 @@ export function standsOf(circuit, T, terrain, runs = null) {
   return out;
 }
 
-export function buildColliders(circuit, T, terrain = null) {
+export function buildColliders(circuit, T, terrain = null, ground = null) {
   const circles = [], walls = [];
+  const runs = barrierRuns(circuit, T, ground);
   // the tribunes: their front and their two ends
-  for (const s of standsOf(circuit, T, terrain)) {
+  for (const s of standsOf(circuit, T, terrain, runs, ground)) {
     const back = s.lat + s.rows * STAND.depth + 0.4, P = (i, lat) => [T.x[i] + T.nx[i] * s.side * lat, T.y[i] + T.ny[i] * s.side * lat];
     for (let k = 1; k < s.idx.length; k++) walls.push([...P(s.idx[k - 1], s.lat - 0.2), ...P(s.idx[k], s.lat - 0.2)]);
     for (const i of [s.idx[0], s.idx[s.idx.length - 1]]) walls.push([...P(i, s.lat - 0.2), ...P(i, back)]);
   }
-  for (const p of circuit.props) {
+  for (let k = 0; k < circuit.props.length; k++) {
+    const p = circuit.props[k];
     if (p.t === 'wall') { walls.push([p.x, p.y, p.x2 ?? p.x, p.y2 ?? p.y]); continue; }
-    if (['marshal', 'balloon', 'bush', 'flowers'].includes(p.t)) continue;
-    const big = p.t.startsWith('lm:') || ['hotel', 'block', 'skyscraper', 'waterfront', 'grandstand', 'house', 'ferris', 'fountain'].includes(p.t);
+    if (NON_SOLID.has(p.t)) continue;
+    const big = p.t.startsWith('lm:') || BIG_PROPS.has(p.t);
     const r = big ? footprint(p) * 0.72 : Math.min(1.4, footprint(p) * 0.45);
     if (T) {
-      const q = nearest(T, p.x, p.y);
+      const q = nearest(T, p.x, p.y, -1, 40, _q0);
       if (q.d < r + T.width / 2 + 1) continue; // over the road: the road goes under it
     }
     circles.push([p.x, p.y, r]);
   }
-  // a coarse grid so a car checks only what's near it
-  const G = 60, cell = (2 * HALF) / G, grid = new Map();
-  const key = (i, j) => j * G + i;
+  // a coarse flat grid so a car checks only what's near it
+  const G = 60, cell = (2 * HALF) / G, invCell = 1 / cell, grid = new Array(G * G);
   const add = (x0, y0, x1, y1, item) => {
-    const i0 = clamp(Math.floor((Math.min(x0, x1) + HALF) / cell), 0, G - 1), i1 = clamp(Math.floor((Math.max(x0, x1) + HALF) / cell), 0, G - 1);
-    const j0 = clamp(Math.floor((Math.min(y0, y1) + HALF) / cell), 0, G - 1), j1 = clamp(Math.floor((Math.max(y0, y1) + HALF) / cell), 0, G - 1);
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const k = key(i, j);
-      if (!grid.has(k)) grid.set(k, []);
-      grid.get(k).push(item);
+    const i0 = clamp(Math.floor((Math.min(x0, x1) + HALF) * invCell), 0, G - 1), i1 = clamp(Math.floor((Math.max(x0, x1) + HALF) * invCell), 0, G - 1);
+    const j0 = clamp(Math.floor((Math.min(y0, y1) + HALF) * invCell), 0, G - 1), j1 = clamp(Math.floor((Math.max(y0, y1) + HALF) * invCell), 0, G - 1);
+    for (let j = j0; j <= j1; j++) {
+      const row = j * G;
+      for (let i = i0; i <= i1; i++) {
+        const k = row + i;
+        if (grid[k]) grid[k].push(item); else grid[k] = [item];
+      }
     }
   };
-  for (const r of barrierRuns(circuit, T)) {
+  for (const r of runs) {
     for (let k = 1; k < r.idx.length; k++) {
       const i = r.idx[k - 1], j = r.idx[k];
       walls.push([T.x[i] + T.nx[i] * r.side * r.off, T.y[i] + T.ny[i] * r.side * r.off, T.x[j] + T.nx[j] * r.side * r.off, T.y[j] + T.ny[j] * r.side * r.off]);
@@ -186,7 +235,15 @@ export function buildColliders(circuit, T, terrain = null) {
   // (padded by a car's length: a car is looked up by its centre)
   for (const c of circles) add(c[0] - c[2] - 4, c[1] - c[2] - 4, c[0] + c[2] + 4, c[1] + c[2] + 4, { c });
   for (const w of walls) add(Math.min(w[0], w[2]) - 4, Math.min(w[1], w[3]) - 4, Math.max(w[0], w[2]) + 4, Math.max(w[1], w[3]) + 4, { w });
-  return { circles, walls, near: (x, y) => grid.get(key(clamp(Math.floor((x + HALF) / cell), 0, G - 1), clamp(Math.floor((y + HALF) / cell), 0, G - 1))) || [] };
+  return {
+    circles, walls,
+    near(x, y) {
+      let i = Math.floor((x + HALF) * invCell), j = Math.floor((y + HALF) * invCell);
+      if (i < 0) i = 0; else if (i >= G) i = G - 1;
+      if (j < 0) j = 0; else if (j >= G) j = G - 1;
+      return grid[j * G + i] || EMPTY_ARR;
+    },
+  };
 }
 
 // Overtake / DRS activation points: the circuit's own, or one at the start of
@@ -234,7 +291,7 @@ export function makeRace(circuit, players = [], opts = {}) {
     t: 0, phase: 'grid', lightsT: 0, goAt: LIGHTS + 0.4 + R() * 0.8, doneT: 0,
     T, rules, circuit,
     ground, terrain,
-    col: buildColliders(circuit, T, terrain),
+    col: buildColliders(circuit, T, terrain, ground),
     zones: zonesOf(circuit, T),
     cars: [], events: [], yellows: [], finishOrder: [], leaderDone: false,
     // the safety car: '' racing, 'vsc' everyone slows, 'sc' the field queues behind it, 'in' it comes in this lap
@@ -243,6 +300,11 @@ export function makeRace(circuit, players = [], opts = {}) {
     // the weather as it is now (weather.js): a pure function of the rules, the city's climate, this seed and
     // the race's clock, so every player of a room has the same
     seed: opts.seed ?? circuit.seed ?? 1, biome: (CITY[circuit.city] || {}).biome || 'temperate',
+    _tyres: tyresOf(rules),
+    _dryOrder: ['soft', 'medium', 'hard'].filter((c) => rules.compounds.includes(c)),
+    _sorted: [],
+    _wxTurn: 999,
+    _leadHumanProg: -Infinity,
   };
   race.air = weatherAt(rules, race.biome, race.seed, 0);
   race.wx = race.air.kind;
@@ -331,27 +393,32 @@ export const shownAt = (clock) => Math.min(1, Math.max(0, (clock.acc || 0) / DT)
 // A car's pose for the picture: before a tick `keepPose` notes where it is; `showPose(car, a)` puts it a of
 // the way from there to where the tick left it (the shortest way round for the heading; not across a jump,
 // as when it is put back on the road) and notes the truth; `truePose` gives the truth back before the next tick.
-const POSE = ['x', 'y', 'h', 'pitch', 'roll'];
 export function keepPose(car) {
-  const p = car.pose0 || (car.pose0 = {});
-  for (const k of POSE) p[k] = car[k] || 0;
-  p.yaw = car.yaw;
+  const p = car.pose0 || (car.pose0 = { x: 0, y: 0, h: 0, pitch: 0, roll: 0, yaw: 0 });
+  p.x = car.x || 0; p.y = car.y || 0; p.h = car.h || 0; p.pitch = car.pitch || 0; p.roll = car.roll || 0; p.yaw = car.yaw;
 }
 export function showPose(car, a) {
   const p = car.pose0;
   if (!p || car.shown) return;
-  const t = car.pose1 || (car.pose1 = {});
-  for (const k of POSE) t[k] = car[k];
-  t.yaw = car.yaw;
+  const t = car.pose1 || (car.pose1 = { x: 0, y: 0, h: 0, pitch: 0, roll: 0, yaw: 0 });
+  t.x = car.x; t.y = car.y; t.h = car.h; t.pitch = car.pitch; t.roll = car.roll; t.yaw = car.yaw;
   car.shown = true;
-  if (a >= 1 || Math.hypot(car.x - p.x, car.y - p.y) > 6) return;
-  for (const k of POSE) if (t[k] !== undefined) car[k] = p[k] + (t[k] - p[k]) * a;
+  const dx = car.x - p.x, dy = car.y - p.y;
+  if (a >= 1 || dx * dx + dy * dy > 36) return;
+  car.x = p.x + (t.x - p.x) * a;
+  car.y = p.y + (t.y - p.y) * a;
+  if (t.h !== undefined) car.h = p.h + (t.h - p.h) * a;
+  if (t.pitch !== undefined) car.pitch = p.pitch + (t.pitch - p.pitch) * a;
+  if (t.roll !== undefined) car.roll = p.roll + (t.roll - p.roll) * a;
   car.yaw = p.yaw + Math.atan2(Math.sin(t.yaw - p.yaw), Math.cos(t.yaw - p.yaw)) * a;
 }
 export function truePose(car) {
   if (!car.shown) return;
   const t = car.pose1;
-  for (const k of POSE) if (t[k] !== undefined) car[k] = t[k];
+  car.x = t.x; car.y = t.y;
+  if (t.h !== undefined) car.h = t.h;
+  if (t.pitch !== undefined) car.pitch = t.pitch;
+  if (t.roll !== undefined) car.roll = t.roll;
   car.yaw = t.yaw;
   car.shown = false;
 }
@@ -375,10 +442,22 @@ export function step(race, inputs, dt = DT) {
   race.wxT = racing ? race.t - race.raceT0 : 0;
   weatherAt(race.rules, race.biome, race.seed, race.wxT, race.air);
   if (race.air.kind !== race.wx) { race.events.push({ type: 'weather', kind: race.air.kind, was: race.wx }); race.wx = race.air.kind; }
-  for (const car of race.cars) {
+  if (race.rules.weather === 'changing') race._wxTurn = turnsIn(race.rules, race.biome, race.seed, race.wxT);
+  const L = race.T.length, cars = race.cars;
+  let leadHuman = -Infinity;
+  for (let i = 0; i < cars.length; i++) {
+    const c = cars[i];
+    const m = c.prog % L;
+    c._lapProg = m < 0 ? m + L : m;
+    if (c.human && !c.finished && c.prog > leadHuman) leadHuman = c.prog;
+  }
+  race._leadHumanProg = leadHuman;
+  const humanAids = aidsOf(race.rules);
+  for (let i = 0; i < cars.length; i++) {
+    const car = cars[i];
     if (!car.local) continue;
     let inp = inputs.get(car.id) || NO_INPUT;
-    const robot = !car.human || car.finished, aids = robot ? AI_AIDS : aidsOf(race.rules);
+    const robot = !car.human || car.finished, aids = robot ? AI_AIDS : humanAids;
     pitWall(race, car, robot || !!aids.pit);
     if (robot) inp = aiInput(race, car);
     else inp = assisted(race, car, inp, aids);
@@ -451,13 +530,19 @@ export function scCap(race, car) {
   if (!sc.state || car.pit.state || car.finished) return Infinity;
   if (sc.state === 'vsc') return VSC_V;
   // queue behind whatever is next ahead on the road: a car or the safety car
-  const L = T.length, fwd = (p) => ((p - car.prog) % L + L) % L;
-  let d = fwd(sc.prog), v = sc.v;
-  for (const o of race.cars) {
+  const L = T.length, halfW = T.width / 2 + 2;
+  const cp = car._lapProg !== undefined ? car._lapProg : (((car.prog % L) + L) % L);
+  let sp = sc.prog % L; if (sp < 0) sp += L;
+  let d = sp - cp; if (d < 0) d += L;
+  let v = sc.v;
+  const cars = race.cars;
+  for (let i = 0; i < cars.length; i++) {
+    const o = cars[i];
     // (not behind a car that is off the road or stopped: the queue goes past a wreck)
-    if (o === car || o.pit.state || o.finished || o.respawn > 0 || Math.abs(o.lat) > T.width / 2 + 2 || (o.v < 3 && o.stuck > 0.3)) continue;
-    const g = fwd(o.prog);
-    if (g > 0.5 && g < d) { d = g; v = Math.max(0, o.v); }
+    if (o === car || o.pit.state || o.finished || o.respawn > 0 || Math.abs(o.lat) > halfW || (o.v < 3 && o.stuck > 0.3)) continue;
+    const op = o._lapProg !== undefined ? o._lapProg : (((o.prog % L) + L) % L);
+    let g = op - cp; if (g < 0) g += L;
+    if (g > 0.5 && g < d) { d = g; v = o.v > 0 ? o.v : 0; }
   }
   if (d > 260) return TOP * 0.75;              // (far back: catching up, but not racing)
   return Math.max(4, Math.min(TOP * 0.75, v + (d - SC_GAP) * 0.6));
@@ -506,9 +591,12 @@ export function tyreMu(race, car) {
 }
 // the wings as they are now: an open flap, wings laid flat (straight mode) and a tow cut drag (and some
 // downforce), damage costs both. (A car with its wings flat has less air to lose behind another: less of a tow.)
+const _aeroOut = { downK: 1, dragK: 1 };
 function aeroOf(car) {
   const d = car.damage || 0, a = car.drs ? 0 : car.aero || 0;
-  return { downK: (car.drs ? 0.82 : 1) * (1 - (1 - STRAIGHT.down) * a) * (car.tow ? 0.92 : 1) * (1 - 0.3 * d), dragK: (car.drs ? 0.75 : 1) * (1 - (1 - STRAIGHT.drag) * a) * (car.tow ? 0.8 + 0.08 * a : 1) * (1 + 0.3 * d) };
+  _aeroOut.downK = (car.drs ? 0.82 : 1) * (1 - (1 - STRAIGHT.down) * a) * (car.tow ? 0.92 : 1) * (1 - 0.3 * d);
+  _aeroOut.dragK = (car.drs ? 0.75 : 1) * (1 - (1 - STRAIGHT.drag) * a) * (car.tow ? 0.8 + 0.08 * a : 1) * (1 + 0.3 * d);
+  return _aeroOut;
 }
 // Straight mode and corner mode (the 2026 cars): in a zone (sZonesOf: the child's own, or line.js:
 // straightZones) the wings lie flat while the car is driven straight and hard on a dry road, and are up again
@@ -542,9 +630,15 @@ function wings(race, car, inp, dt, manual = false) {
   car.aero = open ? Math.min(1, (car.aero || 0) + dt * 5) : Math.max(0, (car.aero || 0) - dt * 12);
 }
 // the speed profile for this car as it is (its tyres, its wings' damage; `k` less grip used, for a slower driver)
-function profileOf(race, car, k = 1) {
+function profileOf(race, car, k = 1, muVal = -1) {
   const d = car.damage || 0;
-  return speedProfile(race.T, tyreMu(race, car) * k, 1 - 0.3 * d, 1 + 0.3 * d);
+  const mu = (muVal >= 0 ? muVal : tyreMu(race, car)) * k;
+  const dn = 1 - 0.3 * d, dr = 1 + 0.3 * d;
+  const pk = Math.round(mu * 50) * 16777216 + Math.round(dn * 20) * 65536 + Math.round(dr * 20) * 256 + 20;
+  if (car._profKey === pk && car._profT === race.T) return car._prof;
+  const P = speedProfile(race.T, mu, dn, dr);
+  car._profKey = pk; car._profT = race.T; car._prof = P;
+  return P;
 }
 
 // a hit of `hit` m/s against something solid: the noise, the damage, the marshals
@@ -572,8 +666,9 @@ function moveCar(race, car, inp, dt, aids) {
   if (car.pit.state) return pitDrive(race, car, dt);
 
   // what the wheels stand on: the left pair and the right pair each on their own ground
-  const q0 = nearest(T, car.x, car.y, car.i);
-  const sx = -Math.sin(car.yaw) * 0.8, sy = Math.cos(car.yaw) * 0.8, across = sx * T.nx[q0.i] + sy * T.ny[q0.i];
+  const q0 = nearest(T, car.x, car.y, car.i, 6, _q0);
+  const sy0 = Math.sin(car.yaw), cy0 = Math.cos(car.yaw);
+  const sx = -sy0 * 0.8, sy = cy0 * 0.8, across = sx * T.nx[q0.i] + sy * T.ny[q0.i];
   const surf = surfaceAt(race, car, q0, car.x, car.y, q0.lat);
   car.surface = surf;
   if (surf === 'water') {
@@ -584,7 +679,9 @@ function moveCar(race, car, inp, dt, aids) {
     return;
   }
   const S = SURFACE[rules.offTrack] || SURFACE.normal;
-  const [gL, rL] = S[surfaceAt(race, car, q0, car.x + sx, car.y + sy, q0.lat + across)], [gR, rR] = S[surfaceAt(race, car, q0, car.x - sx, car.y - sy, q0.lat - across)];
+  const sL = S[surfaceAt(race, car, q0, car.x + sx, car.y + sy, q0.lat + across)];
+  const sR = S[surfaceAt(race, car, q0, car.x - sx, car.y - sy, q0.lat - across)];
+  const gL = sL[0], rL = sL[1], gR = sR[0], rR = sR[1];
   const comp = COMPOUNDS[car.tyre.c] || COMPOUNDS.medium;
   const mu = tyreMu(race, car) * (gL + gR) * 0.5;
 
@@ -615,7 +712,7 @@ function moveCar(race, car, inp, dt, aids) {
 
   // the wheel: its reach shrinks with speed, as the corner the tyres can hold opens out
   // (without the steering aid it turns well past that, and the fronts scrub)
-  const { downK, dragK } = aeroOf(car);
+  const ae = aeroOf(car), downK = ae.downK, dragK = ae.dragK;
   // (hands: quick at walking pace, and nobody throws the wheel from lock to lock at 300 km/h)
   car.steer += (clamp(inp.steer, -1, 1) - car.steer) * Math.min(1, dt * (aids.steer ? 9 : 9 / (1 + Math.abs(car.v) / 25)));
   let delta = car.steer * steerReach(Math.abs(car.v), mu, downK, aids.steer ? 1 : 1.15);
@@ -627,23 +724,25 @@ function moveCar(race, car, inp, dt, aids) {
 
   // the car moves (vehicle.js)
   const px = car.x, py = car.y;
-  drive(car, { delta, thr: car.thr, brk: reverse ? 0 : car.brk, reverse }, {
-    mu, crr: (rL + rR) * 0.5, crrL: rL, crrR: rR,
-    gn: car.air ? 0 : car.gn, slopeX: GRAV * Math.sin(car.pitch || 0), slopeY: GRAV * Math.sin(car.roll || 0),
-    // (a full tank is weight to carry: a twentieth less go; an empty one leaves a car that crawls home)
-    dragK, downK, powerK: (car.human ? 1 : car.power * (rules.catchup ? catchup(race, car) ** 2.5 : 1)) * (rules.fuel ? (car.fuel > 0 ? 1 - 0.05 * car.fuel : 0.22) : 1),
-    extraPower: (boostOn ? 120e3 : 0) + (car.ot.active ? 90e3 : 0),
-    tc: aids.tc, abs: aids.abs, esc: aids.esc,
-  }, dt);
+  _ctl.delta = delta; _ctl.thr = car.thr; _ctl.brk = reverse ? 0 : car.brk; _ctl.reverse = reverse;
+  _env.mu = mu; _env.crr = (rL + rR) * 0.5; _env.crrL = rL; _env.crrR = rR;
+  _env.gn = car.air ? 0 : car.gn; _env.slopeX = GRAV * Math.sin(car.pitch || 0); _env.slopeY = GRAV * Math.sin(car.roll || 0);
+  _env.dragK = dragK; _env.downK = downK;
+  _env.powerK = (car.human ? 1 : car.power * (rules.catchup ? catchup(race, car) ** 2.5 : 1)) * (rules.fuel ? (car.fuel > 0 ? 1 - 0.05 * car.fuel : 0.22) : 1);
+  _env.extraPower = (boostOn ? 120e3 : 0) + (car.ot.active ? 90e3 : 0);
+  _env.tc = aids.tc; _env.abs = aids.abs; _env.esc = aids.esc;
+  drive(car, _ctl, _env, dt);
   // the plot's edge is a wall
-  for (const [over, nx, ny] of [[car.x - (HALF - 3), -1, 0], [-car.x - (HALF - 3), 1, 0], [car.y - (HALF - 3), 0, -1], [-car.y - (HALF - 3), 0, 1]]) {
-    if (over > 0) { car.x += nx * over; car.y += ny * over; hitWall(car, car.x - nx, car.y - ny, nx, ny); }
-  }
+  const edgeLim = HALF - 3;
+  if (car.x > edgeLim) { const o = car.x - edgeLim; car.x -= o; hitWall(car, car.x + 1, car.y, -1, 0); }
+  else if (car.x < -edgeLim) { const o = -car.x - edgeLim; car.x += o; hitWall(car, car.x - 1, car.y, 1, 0); }
+  if (car.y > edgeLim) { const o = car.y - edgeLim; car.y -= o; hitWall(car, car.x, car.y + 1, 0, -1); }
+  else if (car.y < -edgeLim) { const o = -car.y - edgeLim; car.y += o; hitWall(car, car.x, car.y - 1, 0, 1); }
 
   // where on the road now (a car that cut across the grass onto another piece of road is on that one)
-  let q = nearest(T, car.x, car.y, car.i);
+  let q = nearest(T, car.x, car.y, car.i, 6, _q1);
   if (Math.abs(q.lat) > T.width / 2 + 3) {
-    const g = nearest(T, car.x, car.y);
+    const g = nearest(T, car.x, car.y, -1, 40, _q2);
     if (Math.abs(g.lat) < T.width / 2 + 2 && Math.abs(T.h[g.i] - car.h) < 2) q = g;
   }
   // up on a bridge's deck (by the car's own height: a car on the grass below is not): its rails are walls.
@@ -658,20 +757,21 @@ function moveCar(race, car, inp, dt, aids) {
   let d = q.dist - (car.lastDist ?? q.dist);
   if (d > T.length / 2) d -= T.length; else if (d < -T.length / 2) d += T.length;
   car.prog += d;
+  const mp = car.prog % T.length; car._lapProg = mp < 0 ? mp + T.length : mp;
   car.lastDist = q.dist;
   car.i = q.i; car.lat = q.lat;
   // the ground under the car: a step too tall to drive up is a wall (the ground rising that much in one
   // step – a bridge's side, a deck's edge; a car that's somehow below the ground is lifted onto it instead)
   const ground = groundUnder(race, car.x, car.y, q.i, car.h);
   if (!car.air && ground > car.h + 0.7 && ground - groundUnder(race, px, py, q.i, car.h) > 0.7) {
-    const dx = px - car.x, dy = py - car.y, dl = Math.hypot(dx, dy) || 1, nx = dx / dl, ny = dy / dl;
+    const dx = px - car.x, dy = py - car.y, dl = Math.sqrt(dx * dx + dy * dy) || 1, nx = dx / dl, ny = dy / dl;
     car.x = px; car.y = py;
     crash(race, car, hitWall(car, car.x - nx * 0.95, car.y - ny * 0.95, nx, ny, 0.1, 0.3));
   } else verticalMotion(race, car, ground, dt, downK);
   attitude(race, car);
 
   // tyres wear: by how much of their grip is asked of them, far more when they slide
-  const speed = Math.hypot(car.v, car.vl);
+  const speed = Math.sqrt(car.v * car.v + car.vl * car.vl);
   // (a rain tyre on a road that has dried overheats, and is gone in a lap or two)
   const hot = car.tyre.c === 'wet' || car.tyre.c === 'inter' ? 1 + 2.2 * (1 - Math.min(1, Math.max(race.air.wet, race.air.snow) * 1.6)) : 1;
   if (rules.tyreWear > 0 && race.phase === 'race') car.tyre.wear = Math.min(1, car.tyre.wear + dt * rules.tyreWear * comp.wear * hot * (0.0019 + 0.0032 * car.use * car.use + 0.015 * (car.wheelspin + car.locked)));
@@ -707,45 +807,74 @@ function moveCar(race, car, inp, dt, aids) {
 // cuttings, lake beds; in water a car's wheels go only so deep), or a piece of road that passes there:
 // its deck and shoulder, as the world draws them. A bridge's deck only for a car up on it.
 export function groundUnder(race, x, y, hint, carH) {
-  const { T } = race, G = groundGrid(T);
+  const { T } = race, G = T._ground || groundGrid(T);
   let best = standH(race.terrain, x, y);
-  const list = G.cells.get(cellKey(Math.floor(x / G.C), Math.floor(y / G.C)));
+  const cx = Math.floor(x * G.invC) - G.minCx, cy = Math.floor(y * G.invC) - G.minCy;
+  if (cx < 0 || cy < 0 || cx >= G.gw || cy >= G.gh) return best;
+  const list = G.cells[cy * G.gw + cx];
   if (!list) return best;
-  for (const i of list) {
-    const dx = x - T.x[i], dy = y - T.y[i];
-    const lat = dx * T.nx[i] + dy * T.ny[i];
-    if (Math.abs(lat) > G.reach[i]) continue;
+  const Tx = T.x, Ty = T.y, Tnx = T.nx, Tny = T.ny, Ttx = T.tx, Tty = T.ty, Tk = T.k, Th = T.h;
+  const reach = G.reach, dsArr = G.ds, spanArr = G.span, n = T.n;
+  for (let m = 0; m < list.length; m++) {
+    const i = list[m];
+    const dx = x - Tx[i], dy = y - Ty[i];
+    const lat = dx * Tnx[i] + dy * Tny[i];
+    const alat = lat < 0 ? -lat : lat;
+    if (alat > reach[i]) continue;
     // along this sample's slice of road, to the next sample (widened on a bend's outside, where slices fan out)
-    const along = dx * T.tx[i] + dy * T.ty[i], ds = G.ds[i], tol = 0.5 * ds * Math.abs(lat * T.k[i]) + 0.25;
+    const along = dx * Ttx[i] + dy * Tty[i], ds = dsArr[i];
+    const ak = Tk[i] < 0 ? -Tk[i] : Tk[i];
+    const tol = 0.5 * ds * alat * ak + 0.25;
     if (along < -tol || along > ds + tol) continue;
-    const j = wrap(T, i + 1);
-    if (isSpan(T, i) && carH < T.h[i] - 1.5) continue;
-    const u = clamp(along / ds, 0, 1);
+    if (spanArr[i] && carH < Th[i] - 1.5) continue;
+    const j = i + 1 < n ? i + 1 : 0;
+    const u = along <= 0 ? 0 : along >= ds ? 1 : along / ds;
     const h = surfaceH(T, i, lat) * (1 - u) + surfaceH(T, j, lat) * u;
     if (h > best) best = h;
   }
   return best;
 }
-const cellKey = (cx, cy) => (cx + 4096) * 8192 + (cy + 4096);
 // which samples' road reaches each 8 m cell (made once per track)
 function groundGrid(T) {
   if (T._ground) return T._ground;
-  const C = 8, cells = new Map(), reach = new Float32Array(T.n), ds = new Float32Array(T.n);
-  for (let i = 0; i < T.n; i++) {
-    const j = wrap(T, i + 1);
-    reach[i] = T.width / 2 + (isSpan(T, i) ? RAIL : SHOULDER);
-    ds[i] = Math.hypot(T.x[j] - T.x[i], T.y[j] - T.y[i]) || STEP;
-    const r = reach[i] + ds[i] + 1, mx = (T.x[i] + T.x[j]) / 2, my = (T.y[i] + T.y[j]) / 2;
-    for (let cx = Math.floor((mx - r) / C); cx <= Math.floor((mx + r) / C); cx++) {
-      for (let cy = Math.floor((my - r) / C); cy <= Math.floor((my + r) / C); cy++) {
-        const k = cellKey(cx, cy);
-        let l = cells.get(k);
-        if (!l) cells.set(k, (l = []));
-        l.push(i);
+  const C = 8, invC = 1 / C, n = T.n;
+  const reach = new Float32Array(n), ds = new Float32Array(n), span = new Uint8Array(n);
+  const exArr = new Float32Array(n), eyArr = new Float32Array(n), mxArr = new Float32Array(n), myArr = new Float32Array(n);
+  let minCx = Infinity, minCy = Infinity, maxCx = -Infinity, maxCy = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const j = i + 1 < n ? i + 1 : 0;
+    const sp = isSpan(T, i) ? 1 : 0;
+    span[i] = sp;
+    const R = T.width / 2 + (sp ? RAIL : SHOULDER);
+    reach[i] = R;
+    const dx = T.x[j] - T.x[i], dy = T.y[j] - T.y[i];
+    const d = Math.sqrt(dx * dx + dy * dy) || STEP;
+    ds[i] = d;
+    const pad = 0.5 * d * R * Math.abs(T.k[i]) + 0.35;
+    const tx = Math.abs(T.tx[i]), ty = Math.abs(T.ty[i]), nx = Math.abs(T.nx[i]), ny = Math.abs(T.ny[i]);
+    const ex = tx * (d * 0.5 + pad) + nx * R + 0.5;
+    const ey = ty * (d * 0.5 + pad) + ny * R + 0.5;
+    const mx = (T.x[i] + T.x[j]) * 0.5, my = (T.y[i] + T.y[j]) * 0.5;
+    exArr[i] = ex; eyArr[i] = ey; mxArr[i] = mx; myArr[i] = my;
+    const x0 = Math.floor((mx - ex) * invC), x1 = Math.floor((mx + ex) * invC);
+    const y0 = Math.floor((my - ey) * invC), y1 = Math.floor((my + ey) * invC);
+    if (x0 < minCx) minCx = x0; if (x1 > maxCx) maxCx = x1;
+    if (y0 < minCy) minCy = y0; if (y1 > maxCy) maxCy = y1;
+  }
+  const gw = Math.max(1, maxCx - minCx + 1), gh = Math.max(1, maxCy - minCy + 1);
+  const cells = new Array(gw * gh);
+  for (let i = 0; i < n; i++) {
+    const x0 = Math.floor((mxArr[i] - exArr[i]) * invC) - minCx, x1 = Math.floor((mxArr[i] + exArr[i]) * invC) - minCx;
+    const y0 = Math.floor((myArr[i] - eyArr[i]) * invC) - minCy, y1 = Math.floor((myArr[i] + eyArr[i]) * invC) - minCy;
+    for (let cy = y0; cy <= y1; cy++) {
+      const row = cy * gw;
+      for (let cx = x0; cx <= x1; cx++) {
+        const k = row + cx;
+        if (cells[k]) cells[k].push(i); else cells[k] = [i];
       }
     }
   }
-  return (T._ground = { C, cells, reach, ds });
+  return (T._ground = { C, invC, minCx, minCy, gw, gh, cells, reach, ds, span });
 }
 
 // The car's height: it follows the ground while gravity and the wings hold it there, leaves it over a
@@ -808,23 +937,48 @@ export function attitude(race, car) {
 // the car out and gives it the impulse (off its centre, so a glancing hit turns it along the wall).
 function collideWorld(race, car) {
   if (car.ghost > 0) return;
-  for (const it of race.col.near(car.x, car.y)) {
+  const list = race.col.near(car.x, car.y);
+  if (!list.length) return;
+  let cYaw = Math.cos(car.yaw), sYaw = Math.sin(car.yaw);
+  const cr = 0.95;
+  let c0x = car.x + cYaw * 1.75, c0y = car.y + sYaw * 1.75;
+  let c1x = car.x, c1y = car.y;
+  let c2x = car.x - cYaw * 1.75, c2y = car.y - sYaw * 1.75;
+  for (let m = 0; m < list.length; m++) {
+    const it = list[m];
     let best = 0, bx = 0, by = 0, bnx = 0, bny = 0;
-    for (const [cx, cy, cr] of bodyCircles(car)) {
-      let ox, oy, reach;
-      if (it.c) { ox = it.c[0]; oy = it.c[1]; reach = it.c[2] + cr; }
+    const isCircle = !!it.c;
+    let wx0 = 0, wy0 = 0, wex = 0, wey = 0, wInvLen = 1, ccx = 0, ccy = 0, reach = 0;
+    if (isCircle) { ccx = it.c[0]; ccy = it.c[1]; reach = it.c[2] + cr; }
+    else {
+      const w = it.w;
+      wx0 = w[0]; wy0 = w[1]; wex = w[2] - wx0; wey = w[3] - wy0;
+      wInvLen = 1 / (wex * wex + wey * wey || 1);
+      reach = cr + 0.6;
+    }
+    const reach2 = reach * reach;
+    for (let k = 0; k < 3; k++) {
+      const cx = k === 0 ? c0x : k === 1 ? c1x : c2x;
+      const cy = k === 0 ? c0y : k === 1 ? c1y : c2y;
+      let ox, oy;
+      if (isCircle) { ox = ccx; oy = ccy; }
       else {
-        const [x0, y0, x1, y1] = it.w, ex = x1 - x0, ey = y1 - y0;
-        const t = clamp(((cx - x0) * ex + (cy - y0) * ey) / (ex * ex + ey * ey || 1), 0, 1);
-        ox = x0 + ex * t; oy = y0 + ey * t; reach = cr + 0.6;
+        let t = ((cx - wx0) * wex + (cy - wy0) * wey) * wInvLen;
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        ox = wx0 + wex * t; oy = wy0 + wey * t;
       }
-      const dx = cx - ox, dy = cy - oy, d = Math.hypot(dx, dy);
-      if (d >= reach || d < 1e-6) continue;
-      if (reach - d > best) { best = reach - d; bnx = dx / d; bny = dy / d; bx = cx - bnx * cr; by = cy - bny * cr; }
+      const dx = cx - ox, dy = cy - oy, d2 = dx * dx + dy * dy;
+      if (d2 >= reach2 || d2 < 1e-12) continue;
+      const d = Math.sqrt(d2), pen = reach - d;
+      if (pen > best) { best = pen; bnx = dx / d; bny = dy / d; bx = cx - bnx * cr; by = cy - bny * cr; }
     }
     if (!best) continue;
     car.x += bnx * best; car.y += bny * best;
     crash(race, car, hitWall(car, bx + bnx * best, by + bny * best, bnx, bny));
+    cYaw = Math.cos(car.yaw); sYaw = Math.sin(car.yaw);
+    c0x = car.x + cYaw * 1.75; c0y = car.y + sYaw * 1.75;
+    c1x = car.x; c1y = car.y;
+    c2x = car.x - cYaw * 1.75; c2y = car.y - sYaw * 1.75;
   }
 }
 
@@ -832,27 +986,38 @@ function collideWorld(race, car) {
 // at the point they touch (equal masses; a little bounce; friction between bodywork).
 function bumpCars(race) {
   if (race.rules.collisions === 'ghost') return;
-  const cars = race.cars;
-  for (let a = 0; a < cars.length; a++) for (let b = a + 1; b < cars.length; b++) {
-    const A = cars[a], B = cars[b];
-    if (!A.local && !B.local) continue;
-    if (A.ghost > 0 || B.ghost > 0 || A.respawn > 0 || B.respawn > 0 || A.pit.state || B.pit.state) continue;
-    if (Math.abs(A.h - B.h) > 3) continue; // one on a bridge, one under it
-    if ((B.x - A.x) ** 2 + (B.y - A.y) ** 2 > (2 * CAR_R) ** 2) continue;
-    let pen = 0, nx = 0, ny = 0, px = 0, py = 0;
-    const ca = bodyCircles(A), cb = bodyCircles(B);
-    for (const [ax, ay, ar] of ca) for (const [bx, by, br] of cb) {
-      const dx = bx - ax, dy = by - ay, d = Math.hypot(dx, dy);
-      if (d >= ar + br || d < 1e-6) continue;
-      if (ar + br - d > pen) { pen = ar + br - d; nx = dx / d; ny = dy / d; px = ax + nx * (ar - pen / 2); py = ay + ny * (ar - pen / 2); }
+  const cars = race.cars, lim2 = (2 * CAR_R) * (2 * CAR_R), rr = 1.9, rr2 = rr * rr, cr = 0.95;
+  for (let a = 0; a < cars.length; a++) {
+    const A = cars[a];
+    if (A.ghost > 0 || A.respawn > 0 || A.pit.state) continue;
+    for (let b = a + 1; b < cars.length; b++) {
+      const B = cars[b];
+      if (!A.local && !B.local) continue;
+      if (B.ghost > 0 || B.respawn > 0 || B.pit.state) continue;
+      if (Math.abs(A.h - B.h) > 3) continue; // one on a bridge, one under it
+      const ddx = B.x - A.x, ddy = B.y - A.y;
+      if (ddx * ddx + ddy * ddy > lim2) continue;
+      let pen = 0, nx = 0, ny = 0, px = 0, py = 0;
+      const ca = Math.cos(A.yaw) * 1.75, sa = Math.sin(A.yaw) * 1.75;
+      const cb = Math.cos(B.yaw) * 1.75, sb = Math.sin(B.yaw) * 1.75;
+      for (let ia = -1; ia <= 1; ia++) {
+        const ax = A.x + ca * ia, ay = A.y + sa * ia;
+        for (let ib = -1; ib <= 1; ib++) {
+          const bx = B.x + cb * ib, by = B.y + sb * ib;
+          const dx = bx - ax, dy = by - ay, d2 = dx * dx + dy * dy;
+          if (d2 >= rr2 || d2 < 1e-12) continue;
+          const d = Math.sqrt(d2), p = rr - d;
+          if (p > pen) { pen = p; nx = dx / d; ny = dy / d; px = ax + nx * (cr - pen * 0.5); py = ay + ny * (cr - pen * 0.5); }
+        }
+      }
+      if (!pen) continue;
+      const ka = A.local ? (B.local ? 0.5 : 1) : 0, kb = B.local ? (A.local ? 0.5 : 1) : 0;
+      A.x -= nx * pen * ka; A.y -= ny * pen * ka;
+      B.x += nx * pen * kb; B.y += ny * pen * kb;
+      const rel = hitCars(A, B, px, py, nx, ny, A.local, B.local);
+      if (rel > 4 && race.t - (A.lastBump || 0) > 0.4) { A.lastBump = race.t; race.events.push({ type: 'bump', car: A.id, other: B.id, power: rel, x: px, y: py }); }
+      if (race.rules.damage && rel > 8) { if (A.local) A.damage = Math.min(1, A.damage + rel / 150); if (B.local) B.damage = Math.min(1, B.damage + rel / 150); }
     }
-    if (!pen) continue;
-    const ka = A.local ? (B.local ? 0.5 : 1) : 0, kb = B.local ? (A.local ? 0.5 : 1) : 0;
-    A.x -= nx * pen * ka; A.y -= ny * pen * ka;
-    B.x += nx * pen * kb; B.y += ny * pen * kb;
-    const rel = hitCars(A, B, px, py, nx, ny, A.local, B.local);
-    if (rel > 4 && race.t - (A.lastBump || 0) > 0.4) { A.lastBump = race.t; race.events.push({ type: 'bump', car: A.id, other: B.id, power: rel, x: px, y: py }); }
-    if (race.rules.damage && rel > 8) { if (A.local) A.damage = Math.min(1, A.damage + rel / 150); if (B.local) B.damage = Math.min(1, B.damage + rel / 150); }
   }
 }
 
@@ -949,7 +1114,9 @@ function pitDrive(race, car, dt) {
   else if (car.v > 0.5) car.yaw += angDiff(yaw, car.yaw) * Math.min(1, dt * 8);
   let d = T.s[ni] + car.fracI * STEP - (car.lastDist ?? T.s[ni]);
   if (d > T.length / 2) d -= T.length; else if (d < -T.length / 2) d += T.length;
-  car.prog += d; car.lastDist = T.s[ni] + car.fracI * STEP;
+  car.prog += d;
+  const mp = car.prog % T.length; car._lapProg = mp < 0 ? mp + T.length : mp;
+  car.lastDist = T.s[ni] + car.fracI * STEP;
   car.x = p.x; car.y = p.y; car.h = p.h; car.i = ni; car.lat = lat; car.steer *= 0.9;
   car.vl = 0; car.yr = 0; car.gear = 1; car.rpm = CAR.idle + car.v * 180; car.air = false; car.vh = 0;
   car.surface = 'road';
@@ -961,8 +1128,8 @@ function pitDrive(race, car, dt) {
 // (pure pursuit: the arc through the rear axle and that point), as a share of the wheel's reach.
 function steerTo(race, car, look, lat, mu, downK, reachK = 1) {
   const { T } = race;
-  const p = pointAt(T, car.i + look / STEP, lat);
-  const dx = p.x - car.x, dy = p.y - car.y, dist = Math.hypot(dx, dy) || 1;
+  const p = pointXY(T, car.i + look / STEP, lat, _ptXY);
+  const dx = p.x - car.x, dy = p.y - car.y, dist = Math.sqrt(dx * dx + dy * dy) || 1;
   const eta = angDiff(Math.atan2(dy, dx), car.yaw);
   // the curve of that arc, and the wheel angle that drives it: the geometry's part (wheelbase × curve),
   // and on top the angle the tyres themselves need to make that much side force (they grip by slipping
@@ -975,13 +1142,19 @@ function steerTo(race, car, look, lat, mu, downK, reachK = 1) {
 // the pedals that hold the car to speed vt (and brake in time when vt is falling ahead)
 function pedalsFor(car, vt) {
   const e = car.v - vt;
-  return { thr: e < -1 ? 1 : e < 0.5 ? clamp(0.25 - e * 0.5, 0, 1) : 0, brk: e > 0.5 ? clamp((e - 0.5) / 3.5, 0, 1) : 0 };
+  _pedalsOut.thr = e < -1 ? 1 : e < 0.5 ? clamp(0.25 - e * 0.5, 0, 1) : 0;
+  _pedalsOut.brk = e > 0.5 ? clamp((e - 0.5) / 3.5, 0, 1) : 0;
+  return _pedalsOut;
 }
 // the profile's ceiling a little way ahead (the time a foot and a brake take)
 function limitAhead(race, car, P) {
   const { T } = race, n = Math.max(1, Math.round((Math.abs(car.v) * 0.14) / STEP));
-  let v = 200;
-  for (let k = 0; k <= n; k++) v = Math.min(v, P.lim[wrap(T, car.i + k)]);
+  const lim = P.lim, tn = T.n;
+  let v = 200, idx = car.i;
+  for (let k = 0; k <= n; k++) {
+    if (lim[idx] < v) v = lim[idx];
+    if (++idx === tn) idx = 0;
+  }
   return v;
 }
 
@@ -989,60 +1162,78 @@ function limitAhead(race, car, P) {
 // tail of the one ahead (vCap), and where to go to pass a slower one and to leave room for one
 // alongside (latT). The computer's drivers use it, and so does the help a child gets.
 function traffic(race, car, latT, P) {
-  const { T } = race;
+  const { T } = race, L = T.length, halfL = L * 0.5;
   let vCap = Infinity, beside = 0;
   const cornerSoon = P.lim[wrap(T, car.i + 12)] < car.v + 10 || P.lim[wrap(T, car.i + 5)] < car.v + 6;
-  for (const o of race.cars) {
+  const cp = car._lapProg !== undefined ? car._lapProg : (((car.prog % L) + L) % L);
+  const cars = race.cars, scOn = !!race.sc.state, halfW15 = T.width / 2 - 1.5;
+  for (let i = 0; i < cars.length; i++) {
+    const o = cars[i];
     if (o === car || o.pit.state || o.respawn > 0) continue;
     if (Math.abs(o.h - car.h) > 3) continue;
-    const d = ((o.prog - car.prog) % T.length + 1.5 * T.length) % T.length - T.length / 2; // m ahead (+) or behind
-    const side = o.lat - car.lat;
-    if (d > 0 && d < 70 && (Math.abs(side) < 2.3 || (d > 3 && Math.abs(o.lat - latT) < 2.4))) {
-      // in my lane, or where my line is about to take me: no faster than I can brake from to its
-      // speed in the room there is (a car's length kept)
-      const room = d - 7;
-      vCap = Math.min(vCap, room > 0 ? Math.sqrt(Math.max(0, o.v) ** 2 + 2 * 13 * room) : Math.max(0, o.v) - 2);
+    const op = o._lapProg !== undefined ? o._lapProg : (((o.prog % L) + L) % L);
+    let d = op - cp;
+    if (d > halfL) d -= L; else if (d < -halfL) d += L;
+    const side = o.lat - car.lat, aSide = side < 0 ? -side : side;
+    if (d > 0 && d < 70 && (aSide < 2.3 || (d > 3 && Math.abs(o.lat - latT) < 2.4))) {
+      const room = d - 7, ov = o.v > 0 ? o.v : 0;
+      const cap = room > 0 ? Math.sqrt(ov * ov + 26 * room) : ov - 2;
+      if (cap < vCap) vCap = cap;
     }
-    // nose to tail beside a car that is ahead, with a corner coming: it has the corner, I lift
-    if (d > 1 && d < 7 && Math.abs(side) < 4 && cornerSoon) vCap = Math.min(vCap, Math.max(0, o.v) - 1);
-    if (!race.sc.state && d > 2 && d < 30 && Math.abs(o.lat - latT) < 2.6 && o.v < car.v + 3) {
-      // slower and on my line: round it, on the side with more road
+    if (d > 1 && d < 7 && aSide < 4 && cornerSoon) {
+      const cap = (o.v > 0 ? o.v : 0) - 1;
+      if (cap < vCap) vCap = cap;
+    }
+    if (!scOn && d > 2 && d < 30 && Math.abs(o.lat - latT) < 2.6 && o.v < car.v + 3) {
       if (!car.aiSide) car.aiSide = o.lat > 0 ? -1 : 1;
-      latT = clamp(o.lat + car.aiSide * 3.3, -T.width / 2 + 1.5, T.width / 2 - 1.5);
+      latT = clamp(o.lat + car.aiSide * 3.3, -halfW15, halfW15);
     }
-    if (Math.abs(d) < 6.5 && Math.abs(side) < 3.6) beside = Math.abs(side) < 0.3 ? beside : Math.sign(side) * Math.max(Math.abs(beside), 3 - Math.abs(side) + 0.6);
+    if (d > -6.5 && d < 6.5 && aSide < 3.6) {
+      if (aSide >= 0.3) {
+        const ab = beside < 0 ? -beside : beside, nb = 3 - aSide + 0.6;
+        beside = (side > 0 ? 1 : -1) * (nb > ab ? nb : ab);
+      }
+    }
   }
-  // (alongside another car: hold a car's width off it, whatever the line says)
-  if (beside) latT = beside > 0 ? Math.min(latT, car.lat - Math.max(0, Math.abs(beside) - 0.6)) : Math.max(latT, car.lat + Math.max(0, Math.abs(beside) - 0.6));
-  // (which side to pass on is chosen afresh every few seconds)
+  if (beside) {
+    const ab = (beside < 0 ? -beside : beside) - 0.6;
+    const push = ab > 0 ? ab : 0;
+    latT = beside > 0 ? Math.min(latT, car.lat - push) : Math.max(latT, car.lat + push);
+  }
   if (race.t % 3 < 0.02) car.aiSide = 0;
-  return { vCap, latT };
+  _trafficOut.vCap = vCap; _trafficOut.latT = latT;
+  return _trafficOut;
 }
 
 function aiInput(race, car) {
   const { T } = race;
-  const mu = tyreMu(race, car), { downK } = aeroOf(car);
+  const mu = tyreMu(race, car), downK = aeroOf(car).downK;
   // a slower driver leaves more of the grip unused (and so brakes earlier, corners slower)
   const use = 0.72 + 0.28 * Math.min(1, car.skill);
-  const P = profileOf(race, car, use);
+  const P = profileOf(race, car, use, mu);
   const look = 7 + Math.abs(car.v) * 0.32;
   let latT = lineLat(T, car.i + look / STEP);
   // the other cars: don't run into the one ahead, go round a slower one, leave room for one alongside
-  let vCap;
-  ({ vCap, latT } = traffic(race, car, latT, P));
+  const tr = traffic(race, car, latT, P);
+  const vCap = tr.vCap; latT = tr.latT;
   // a little wobble for the easy ones
   car.aiWobble += (Math.random() - 0.5) * 0.4;
   car.aiWobble *= 0.98;
   latT = clamp(latT + car.aiWobble * (1 - car.skill) * 6, -T.width / 2 + 1.2, T.width / 2 - 1.2);
   const steer = steerTo(race, car, look, latT, mu, downK);
   // (off the line – passing, or made to by a car alongside – the corner is tighter than the profile's)
-  const offLine = Math.abs(car.lat - lineLat(T, car.i)) > 2.5 ? 0.93 : 1;
-  let { thr, brk } = pedalsFor(car, Math.min(limitAhead(race, car, P) * offLine, vCap));
+  const L = T.line || racingLine(T);
+  const offLine = Math.abs(car.lat - L.lat[car.i]) > 2.5 ? 0.93 : 1;
+  const ped = pedalsFor(car, Math.min(limitAhead(race, car, P) * offLine, vCap));
+  let thr = ped.thr, brk = ped.brk;
   // off the road, or pointing the wrong way after a spin: gently, until it is back
   const facing = Math.cos(car.yaw) * T.tx[car.i] + Math.sin(car.yaw) * T.ty[car.i];
   if (facing < 0.3 || car.surface === 'grass' || car.surface === 'sand') { thr = Math.min(thr, car.v > 22 ? 0 : 0.5); }
   const straight = Math.abs(T.k[wrap(T, car.i + 20)]) < 1 / 250;
-  return { steer, thr, brk, boost: straight && car.energy > 0.35 && race.phase === 'race', ot: true };
+  _aiInp.steer = steer; _aiInp.thr = thr; _aiInp.brk = brk;
+  _aiInp.boost = straight && car.energy > 0.35 && race.phase === 'race';
+  _aiInp.ot = true;
+  return _aiInp;
 }
 
 const WET_ROAD = { wet: 1, snow: 0 };
@@ -1068,9 +1259,10 @@ function pitWall(race, car, go) {
     if (left < toGo + 0.04 && left < d1 + 1.12 && d1 < 0.45) why = 'fuel';
   }
   if (r.weather === 'changing') {
-    const best = tyreFor(A, tyresOf(r));           // (the rain tyre for the road as it is, or '': a slick)
+    const haveTyres = race._tyres || (race._tyres = tyresOf(r));
+    const best = tyreFor(A, haveTyres);           // (the rain tyre for the road as it is, or '': a slick)
     // (the radar: a stop is worth it for weather that stays a while, not for a shower that is nearly over)
-    const turn = turnsIn(r, race.biome, race.seed, race.wxT || 0), wetNow = isWet(A.kind);
+    const turn = race._wxTurn, wetNow = isWet(A.kind);
     // (once called, the call stands unless the turn is nearly here: no dithering on the way to the pits)
     // (and not with the flag nearly in sight: a stop for the weather in the last lap and a half never pays)
     const worth = toGo > (car.crew === 'rain' || car.crew === 'dry' ? 1 : 1.5);
@@ -1078,7 +1270,7 @@ function pitWall(race, car, go) {
     else if (!best && rainTyre && road < 0.25 && worth && !wetNow && turn > (car.crew === 'dry' ? 25 : 40)) why = 'dry';
     // Whatever the stop is for, the tyres that go on are the ones for the road the car will leave the pits on:
     // as it is now, or as the radar says it will be in a moment.
-    const then = turn < 25 ? (wetNow ? '' : tyreFor(WET_ROAD, tyresOf(r))) : best;
+    const then = turn < 25 ? (wetNow ? '' : tyreFor(WET_ROAD, haveTyres)) : best;
     if (then) next = then;
     else if (rainTyre || car.tyre.next === 'wet' || car.tyre.next === 'inter') next = r.compounds.find((c) => c !== car.tyre.c) || r.compounds[0];
   }
@@ -1088,7 +1280,7 @@ function pitWall(race, car, go) {
   // this set has worn here.
   if (why && !next && r.tyreWear > 0 && r.compounds.length > 1) {
     const onIt = Math.max(0.3, (car.prog - (car.tyre.at || 0)) / T.length), per = car.tyre.wear / onIt / (COMPOUNDS[car.tyre.c] || COMPOUNDS.medium).wear;
-    const order = ['soft', 'medium', 'hard'].filter((c) => r.compounds.includes(c));
+    const order = race._dryOrder || (race._dryOrder = ['soft', 'medium', 'hard'].filter((c) => r.compounds.includes(c)));
     next = order.find((c) => per * COMPOUNDS[c].wear * toGo < 0.66) || order[order.length - 1] || '';
   }
   // (the crew's choice of tyres, kept up with the weather until the car is in; a driver's own choice is left alone)
@@ -1105,20 +1297,25 @@ function pitWall(race, car, go) {
 // The player's inputs, with the driving aids the rules give (rules.js's levels). The car is not
 // changed: these do what a driver would, with the buttons a child has.
 function assisted(race, car, inp, aids) {
-  const out = { ...inp };
+  const out = _assistOut;
+  out.steer = inp.steer || 0; out.thr = inp.thr || 0; out.brk = inp.brk || 0;
+  out.boost = !!inp.boost; out.ot = !!inp.ot; out.sm = !!inp.sm; out.modes = !!inp.modes;
   const r = race.rules;
   if (r.autoThrottle) out.thr = inp.brk > 0.1 ? 0 : 1;
   if (!aids.brake && !aids.follow && !aids.keep) return out;
   const { T } = race;
-  const mu = tyreMu(race, car), { downK } = aeroOf(car);
+  const mu = tyreMu(race, car), downK = aeroOf(car).downK;
   const look = 7 + Math.abs(car.v) * 0.32, room = T.width / 2 - 1.7;
+  let P = null, lookLat = NaN;
   if (aids.brake && car.v > 3) {
     // brakes for the corner ahead (a little early: some of the grip kept in hand; earlier still off the racing
     // line, where the corner is tighter), and no throttle while it does
-    const offLine = 1 - 0.16 * clamp((Math.abs(car.lat - lineLat(T, car.i)) - 1.5) / 4, 0, 1);
-    const P = profileOf(race, car, aids.pace || 0.92);
+    const L = T.line || racingLine(T);
+    const offLine = 1 - 0.16 * clamp((Math.abs(car.lat - L.lat[car.i]) - 1.5) / 4, 0, 1);
+    P = profileOf(race, car, aids.pace || 0.92, mu);
+    lookLat = lineLat(T, car.i + look / STEP);
     // (and for the car ahead: it doesn't drive into the back of it)
-    const seen = traffic(race, car, lineLat(T, car.i + look / STEP), P);
+    const seen = traffic(race, car, lookLat, P);
     car.passLat = seen.latT;
     const vt = Math.min(limitAhead(race, car, P) * offLine, seen.vCap);
     const p = pedalsFor(car, vt);
@@ -1128,19 +1325,19 @@ function assisted(race, car, inp, aids) {
     // The wheel says where across the road to be, and the car drives there: let go, the racing
     // line; held left or right, that edge of the road. It can't be steered off the road.
     // (all of the road on a straight; near a corner, and in it, only a little off the line)
-    const P = profileOf(race, car, aids.pace || 0.92), n = Math.round((Math.abs(car.v) * 1.6 + 10) / STEP);
+    if (!P) P = profileOf(race, car, aids.pace || 0.92, mu);
+    const n = Math.round((Math.abs(car.v) * 1.6 + 10) / STEP);
     let vmin = 200;
-    for (let k = 0; k <= n; k += 2) vmin = Math.min(vmin, P.lim[wrap(T, car.i + k)]);
-    // (On a dry road with good tyres never less than nearly half of it, and asked for in a quarter of a second:
-    // a press that does nothing reads as a wheel that does not work. On a wet or snowy road, or on worn-out
-    // tyres, the car cannot change its line like that in a corner without sliding off: there it stays a fifth,
-    // and three quarters of a second.)
+    for (let k = 0; k <= n; k += 2) {
+      const lv = P.lim[wrap(T, car.i + k)];
+      if (lv < vmin) vmin = lv;
+    }
     const dry = (1 - Math.min(1, Math.max(race.air.wet, race.air.snow) * 2.5)) * clamp((mu - 0.84) / 0.08, 0, 1);
     const free = clamp((vmin / Math.max(12, car.v) - 1.02) / 0.25, 0.2 + 0.25 * dry, 1), quick = DT * (1.3 + 2.7 * dry);
-    // (the car is moved across smoothly, a lane change and not a swerve, and looks further up the road)
     car.lane = clamp((car.lane || 0) + clamp(clamp(inp.steer || 0, -1, 1) - (car.lane || 0), -quick, quick), -1, 1);
-    // (with nobody steering it goes round a slower car by itself, as the computer's drivers do)
-    const far = 9 + Math.abs(car.v) * 0.5, line = lineLat(T, car.i + far / STEP), pass = car.passLat - lineLat(T, car.i + look / STEP);
+    const far = 9 + Math.abs(car.v) * 0.5, line = lineLat(T, car.i + far / STEP);
+    if (Number.isNaN(lookLat)) lookLat = lineLat(T, car.i + look / STEP);
+    const pass = car.passLat - lookLat;
     const base = clamp(line + (Math.abs(car.lane || 0) < 0.1 && Number.isFinite(pass) ? pass : 0), -room, room), st = car.lane * free, edge = room - 0.6;
     const want = base + st * (st > 0 ? Math.max(0, edge - base) : Math.max(0, base + edge));
     out.steer = steerTo(race, car, far, want, mu, downK);
@@ -1161,8 +1358,7 @@ function assisted(race, car, inp, aids) {
 }
 
 function catchup(race, car) {
-  let best = -Infinity;
-  for (const c of race.cars) if (c.human && !c.finished) best = Math.max(best, c.prog);
+  const best = race._leadHumanProg;
   if (best === -Infinity) return 1;
   const gap = car.prog - best;
   return clamp(1 - gap / 1800, 0.85, 1.06);
@@ -1177,22 +1373,44 @@ function addYellow(race, i) {
 }
 
 function raceLogic(race, dt) {
-  const { T, rules } = race;
+  const { T, rules } = race, cars = race.cars;
   // Race control: Overtake mode and DRS are for racing, not for the scrum at the start. They are enabled
   // when the leader has done the first lap, taken away while a safety car is out, and given back at the
   // green. (From what every screen of a room knows, the laps and the safety car, so all agree.)
   if (rules.overtake !== 'none') {
-    const on = race.phase === 'race' && !race.sc.state && race.cars.some((c) => c.lap >= 1);
+    let anyLap1 = false;
+    for (let i = 0; i < cars.length; i++) if (cars[i].lap >= 1) { anyLap1 = true; break; }
+    const on = race.phase === 'race' && !race.sc.state && anyLap1;
     if (on !== !!race.otOn) {
       race.otOn = on;
       if (on) race.events.push({ type: 'otEnabled' });           // (and straight mode with it: wings())
-      else for (const c of race.cars) if (c.local) { c.ot.ready = false; c.drs = false; }
+      else for (let i = 0; i < cars.length; i++) if (cars[i].local) { cars[i].ot.ready = false; cars[i].drs = false; }
     }
   }
-  race.yellows = race.yellows.filter((y) => y.until > race.t);
-  const sorted = race.cars.slice().sort((a, b) => (a.finished !== b.finished ? (a.finished ? -1 : 1) : a.finished ? a.finishT - b.finishT : b.prog - a.prog));
-  sorted.forEach((c, k) => { c.place = k + 1; });
-  const pr = pitRange(T);
+  if (race.yellows.length) {
+    let w = 0;
+    for (let i = 0; i < race.yellows.length; i++) if (race.yellows[i].until > race.t) race.yellows[w++] = race.yellows[i];
+    race.yellows.length = w;
+  }
+  const sorted = race._sorted || (race._sorted = []);
+  sorted.length = cars.length;
+  for (let i = 0; i < cars.length; i++) sorted[i] = cars[i];
+  // Insertion sort (O(C) when nearly sorted, zero allocations)
+  for (let i = 1; i < sorted.length; i++) {
+    const x = sorted[i];
+    let j = i - 1;
+    while (j >= 0) {
+      const y = sorted[j];
+      const cmp = x.finished !== y.finished ? (x.finished ? -1 : 1) : x.finished ? x.finishT - y.finishT : y.prog - x.prog;
+      if (cmp >= 0) break;
+      sorted[j + 1] = y;
+      j--;
+    }
+    sorted[j + 1] = x;
+  }
+  for (let k = 0; k < sorted.length; k++) sorted[k].place = k + 1;
+  const pr = pitRange(T), leadProg = sorted.length ? sorted[0].prog : 0;
+  const zones = race.zones, hasYellows = race.yellows.length > 0;
   for (let k = 0; k < sorted.length; k++) {
     const car = sorted[k];
     if (car.local) {
@@ -1220,15 +1438,20 @@ function raceLogic(race, dt) {
         race.events.push({ type: 'pitIn', car: car.id });
       }
       // Overtake / DRS: within a second of the car ahead at an activation point
-      for (const z of race.zones) {
+      if (zones.length) {
         const was = car.prevI ?? car.i;
-        if (ahead(T, was, z) < ahead(T, was, car.i) && ahead(T, was, car.i) < 40) {
-          const front = k > 0 ? sorted[k - 1] : null;
-          const gapM = front ? front.prog - car.prog : Infinity;
-          const close = front && !front.finished && gapM < Math.max(car.v, 20) * 1.0;
-          if (rules.overtake === 'overtake' && close && race.otOn) { car.ot.ready = true; car.ot.left = ZONE_LEN; race.events.push({ type: 'otReady', car: car.id }); }
-          if (rules.overtake === 'drs' && close && race.otOn) { car.drs = true; car.ot.left = ZONE_LEN; race.events.push({ type: 'drs', car: car.id }); }
-          if (!close && car.ot.ready) car.ot.ready = false;
+        const stepDist = ahead(T, was, car.i);
+        if (stepDist > 0 && stepDist < 40) {
+          for (let zi = 0; zi < zones.length; zi++) {
+            if (ahead(T, was, zones[zi]) < stepDist) {
+              const front = k > 0 ? sorted[k - 1] : null;
+              const gapM = front ? front.prog - car.prog : Infinity;
+              const close = front && !front.finished && gapM < Math.max(car.v, 20);
+              if (rules.overtake === 'overtake' && close && race.otOn) { car.ot.ready = true; car.ot.left = ZONE_LEN; race.events.push({ type: 'otReady', car: car.id }); }
+              if (rules.overtake === 'drs' && close && race.otOn) { car.drs = true; car.ot.left = ZONE_LEN; race.events.push({ type: 'drs', car: car.id }); }
+              if (!close && car.ot.ready) car.ot.ready = false;
+            }
+          }
         }
       }
       car.prevI = car.i;
@@ -1239,19 +1462,34 @@ function raceLogic(race, dt) {
     // flags for this car
     let flag = '';
     if (rules.flags) {
-      if (race.yellows.some((y) => { const d = ahead(T, car.i, y.i); return d < 200; })) flag = 'yellow';
-      const behindLapping = race.cars.find((o) => o !== car && o.prog - car.prog > T.length - 60 && o.prog - car.prog < T.length);
-      if (behindLapping && !car.finished) flag = 'blue';
+      if (hasYellows) {
+        for (let yi = 0; yi < race.yellows.length; yi++) {
+          if (ahead(T, car.i, race.yellows[yi].i) < 200) { flag = 'yellow'; break; }
+        }
+      }
+      if (!car.finished && leadProg - car.prog > T.length - 60) {
+        for (let j = 0; j < k; j++) {
+          const dp = sorted[j].prog - car.prog;
+          if (dp > T.length - 60 && dp < T.length) { flag = 'blue'; break; }
+        }
+      }
       if (car.wrong > 1.2) flag = 'wrong';
       if (race.leaderDone) flag = 'chequered';
     }
     if (flag !== car.flag) { car.flag = flag; if (flag) race.events.push({ type: 'flag', car: car.id, flag }); }
   }
-  if (!race.leaderDone && race.cars.some((c) => c.finished)) { race.leaderDone = true; race.events.push({ type: 'chequered' }); }
+  if (!race.leaderDone) {
+    for (let i = 0; i < cars.length; i++) if (cars[i].finished) { race.leaderDone = true; race.events.push({ type: 'chequered' }); break; }
+  }
   if (race.phase === 'race' && race.leaderDone) {
     race.doneT += dt;
-    const anyHuman = race.cars.some((c) => c.human), humansLeft = race.cars.some((c) => c.human && !c.finished);
-    if (race.cars.every((c) => c.finished) || race.doneT > 45 || (anyHuman && !humansLeft && race.doneT > 6)) {
+    let anyHuman = false, humansLeft = false, allFin = true;
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      if (!c.finished) allFin = false;
+      if (c.human) { anyHuman = true; if (!c.finished) humansLeft = true; }
+    }
+    if (allFin || race.doneT > 45 || (anyHuman && !humansLeft && race.doneT > 6)) {
       race.phase = 'done';
       race.events.push({ type: 'done' });
     }

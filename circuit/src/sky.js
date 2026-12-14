@@ -3,25 +3,36 @@
 // a moon by night; clouds from a little noise, lit from the side the sun is on, thin rims glowing against it
 // and their bellies dark, drawn closer into a lid as the weather closes in; the sun's disc; lightning.
 // (After nanoprix's client/realism.js: its sky shader and its noise, with this game's sun and moon.)
-import { THREE } from './gfx.js?v=0a79d32.12142214';
-import { MOON_DIR, flashed } from './atmosphere.js?v=0a79d32.12142214';
+import { THREE } from './gfx.js?v=f37d0e4.12142343';
+import { MOON_DIR, flashed } from './atmosphere.js?v=f37d0e4.12142343';
 
 function rand(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 // tileable fractal value noise, size × size, 0..1
 function fbmTile(size, base, octaves, seed) {
   const out = new Float32Array(size * size);
+  const invSize = 1 / size;
   let amp = 0.5, total = 0;
   for (let o = 0; o < octaves; o++) {
-    const cells = base << o, r = rand(seed + o * 101), grid = Float32Array.from({ length: cells * cells }, r);
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-      const gx = (x / size) * cells, gy = (y / size) * cells, x0 = Math.floor(gx), y0 = Math.floor(gy);
-      let fx = gx - x0, fy = gy - y0; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
-      const at = (a, b) => grid[(b % cells) * cells + (a % cells)];
-      out[y * size + x] += amp * ((at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy);
+    const cells = base << o, mask = cells - 1, r = rand(seed + o * 101);
+    const grid = new Float32Array(cells * cells);
+    for (let i = 0; i < grid.length; i++) grid[i] = r();
+    const scale = cells * invSize;
+    for (let y = 0; y < size; y++) {
+      const gy = y * scale, y0 = gy | 0, y1 = (y0 + 1) & mask;
+      let fy = gy - y0; fy = fy * fy * (3 - 2 * fy);
+      const ify = 1 - fy, r0 = y0 * cells, r1 = y1 * cells, outRow = y * size;
+      for (let x = 0; x < size; x++) {
+        const gx = x * scale, x0 = gx | 0, x1 = (x0 + 1) & mask;
+        let fx = gx - x0; fx = fx * fx * (3 - 2 * fx);
+        const v0 = grid[r0 + x0] + (grid[r0 + x1] - grid[r0 + x0]) * fx;
+        const v1 = grid[r1 + x0] + (grid[r1 + x1] - grid[r1 + x0]) * fx;
+        out[outRow + x] += amp * (v0 * ify + v1 * fy);
+      }
     }
     total += amp; amp *= 0.5;
   }
-  for (let i = 0; i < out.length; i++) out[i] /= total;
+  const invTotal = 1 / total;
+  for (let i = 0; i < out.length; i++) out[i] *= invTotal;
   return out;
 }
 let noiseTex = null;
@@ -68,7 +79,7 @@ const SKY_FS = `
     band += vec3(.31, .099, .028) * twilight * (1. - uDark) * (.27 + .73 * facing);
     c += band * exp(-up * 14.) * (.99 - .42 * uCloud);
     c += vec3(.63, .51, .34) * pow(s, 9.) * (.34 + .52 * uGold) * (1. - twilight);
-    if (d.y > .004) {
+    if (d.y > .004 && uDark < .999) {
       vec2 p = d.xz / (up + .075);
       float nLo = texture2D(uNoise, p * .038 + uTime * .0006).r * .60 + texture2D(uNoise, p * .14 + uTime * .001).g * .29;
       float n = nLo + texture2D(uNoise, p * .42 + uTime * .002).b * .11;
@@ -126,7 +137,7 @@ const SKY_FS = `
 
 // the dome (radius 1: scale it); disc 0 leaves out the sun's disc, the moon and the stars (for reflections)
 export function makeSky(disc = 1) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.ShaderMaterial({
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
       uHorizon: { value: new THREE.Color(0.36, 0.61, 0.83) }, uGround: { value: new THREE.Color(0.36, 0.61, 0.83) }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uMoon: { value: new THREE.Vector3(...MOON_DIR) },

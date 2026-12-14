@@ -40,13 +40,18 @@ const TURN = { cloud: [14, 14], fog: [14, 14], rain: [9, 9], snowing: [9, 9], we
 
 // the kind of the n-th spell: by the odds, the one before it a little less likely than its share (the weather turns)
 const AGAIN = 0.7;
+let _spOdds = null, _spSeed = 0, _spKinds = [];
 function spell(odds, seed, n) {
-  let prev = -1;
-  for (let k = 0; k <= n; k++) {
+  const s0 = seed | 0;
+  if (_spOdds !== odds || _spSeed !== s0) { _spOdds = odds; _spSeed = s0; _spKinds.length = 0; }
+  if (n < _spKinds.length) return KINDS[_spKinds[n]];
+  let prev = _spKinds.length ? _spKinds[_spKinds.length - 1] : -1;
+  for (let k = _spKinds.length; k <= n; k++) {
     let total = 0;
-    for (let q = 0; q < KINDS.length; q++) total += odds[q] * (q === prev ? AGAIN : 1);
-    let r = hash((seed | 0) + k * 7919 + 17) * total, pick = 0;
-    for (let q = 0; q < KINDS.length; q++) { const w = odds[q] * (q === prev ? AGAIN : 1); if (r < w) { pick = q; break; } r -= w; pick = q; }
+    for (let q = 0; q < 5; q++) total += odds[q] * (q === prev ? AGAIN : 1);
+    let r = hash(s0 + k * 7919 + 17) * total, pick = 0;
+    for (let q = 0; q < 5; q++) { const w = odds[q] * (q === prev ? AGAIN : 1); if (r < w) { pick = q; break; } r -= w; pick = q; }
+    _spKinds.push(pick);
     prev = pick;
   }
   return KINDS[prev];

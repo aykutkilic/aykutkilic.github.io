@@ -60,10 +60,14 @@ export const PEAK_SLIP = Math.tan(Math.PI / (2 * CAR.tyreC)) / CAR.tyreB;
 // ---- the engine ----------------------------------------------------------------------------------
 
 // torque over the revs, as a share of its peak (a turbo V6: a broad middle, falling off toward the limiter)
-const CURVE = [[3000, 0.55], [5000, 0.72], [7000, 0.90], [8500, 0.98], [9500, 1.0], [10500, 0.985], [11500, 0.93], [12200, 0.86], [12600, 0.70]];
+const CURVE_R = new Float64Array([3000, 5000, 7000, 8500, 9500, 10500, 11500, 12200, 12600]);
+const CURVE_T = new Float64Array([0.55, 0.72, 0.90, 0.98, 1.0, 0.985, 0.93, 0.86, 0.70]);
+const CURVE_M = new Float64Array(8);
+for (let i = 0; i < 8; i++) CURVE_M[i] = (CURVE_T[i + 1] - CURVE_T[i]) / (CURVE_R[i + 1] - CURVE_R[i]);
 function curveAt(rpm) {
-  if (rpm <= CURVE[0][0]) return CURVE[0][1];
-  for (let i = 1; i < CURVE.length; i++) if (rpm <= CURVE[i][0]) { const [r0, t0] = CURVE[i - 1], [r1, t1] = CURVE[i]; return t0 + ((t1 - t0) * (rpm - r0)) / (r1 - r0); }
+  if (rpm <= 3000) return 0.55;
+  if (rpm > 12600) return 0;
+  for (let i = 1; i < 9; i++) if (rpm <= CURVE_R[i]) return CURVE_T[i - 1] + CURVE_M[i - 1] * (rpm - CURVE_R[i - 1]);
   return 0;
 }
 // the peak torque that makes CAR.power at the curve's best point
@@ -116,11 +120,16 @@ export const downForce = (v, downK = 1) => 0.5 * CAR.rho * CAR.clA * downK * v *
 
 // an axle's grip (N): its two wheels' loads (fz in all, dF moved from one to the other by cornering),
 // each wheel a little less grippy per newton the harder it is pressed
+const INV_WHEEL_LOAD = 1 / CAR.wheelLoad;
 function axleGrip(mu, fz, dF) {
   if (fz <= 0) return 0;
-  const half = fz / 2, d = Math.min(Math.abs(dF), half);
-  const one = (w) => w * mu * Math.min(1.12, Math.max(0.55, 1 - CAR.loadSens * (w / CAR.wheelLoad - 1)));
-  return one(half + d) + one(half - d);
+  const half = fz * 0.5, ad = dF < 0 ? -dF : dF, d = ad < half ? ad : half;
+  const w1 = half + d, w2 = half - d;
+  let s1 = 1 - CAR.loadSens * (w1 * INV_WHEEL_LOAD - 1);
+  if (s1 > 1.12) s1 = 1.12; else if (s1 < 0.55) s1 = 0.55;
+  let s2 = 1 - CAR.loadSens * (w2 * INV_WHEEL_LOAD - 1);
+  if (s2 > 1.12) s2 = 1.12; else if (s2 < 0.55) s2 = 0.55;
+  return (w1 * s1 + w2 * s2) * mu;
 }
 // the side-force curve: 0 at no slip, 1 at the peak, ~0.8 sliding
 const curve = (slip) => Math.sin(CAR.tyreC * Math.atan(CAR.tyreB * slip));
@@ -144,6 +153,40 @@ export function steerReach(v, mu = 1, downK = 1, over = 1) {
 const SUB = 1 / 240; // s: the tyres are stiff; four small steps a frame keep them steady
 const SLOW = 3;      // m/s: below this the car rolls where its wheels point
 
+function axleRoom(cap, lat, keep) {
+  const al = lat < 0 ? -lat : lat;
+  const r = cap ? al / cap : al;
+  const rk = r < keep ? r : keep;
+  const rem = 1 - rk * rk;
+  return cap * Math.sqrt(rem > 0.04 ? rem : 0.04);
+}
+let _axFx = 0, _axFy = 0, _axU = 0;
+function solveAxle(long, lat, cap, vLong, vLat) {
+  if (cap <= 0) { _axFx = 0; _axFy = 0; _axU = 0; return; }
+  const al = long < 0 ? -long : long;
+  if (al <= cap) {
+    const lr = long / cap, left = Math.sqrt(1 - lr * lr), maxLat = cap * left;
+    _axFx = long;
+    _axFy = lat < -maxLat ? -maxLat : lat > maxLat ? maxLat : lat;
+    _axU = Math.sqrt(long * long + lat * lat) / cap;
+    return;
+  }
+  const slide = cap * CAR.muSlide;
+  if (long * vLong < 0) {
+    // locked: the tyre just scrapes, against the way it is moving (so it can't steer)
+    const sp = Math.sqrt(vLong * vLong + vLat * vLat) || 1;
+    _axFx = (-slide * vLong) / sp;
+    _axFy = (-slide * vLat) / sp;
+    _axU = 2;
+    return;
+  }
+  // spinning: it pushes, and holds very little sideways
+  const lim = cap * 0.3;
+  _axFx = (long > 0 ? 1 : long < 0 ? -1 : 0) * slide;
+  _axFy = lat < -lim ? -lim : lat > lim ? lim : lat;
+  _axU = 3;
+}
+
 // One frame of a car on the ground plane.
 //   car: x, y, yaw, v (forward), vl (sideways, + is the side the normal (-sin yaw, cos yaw) points to), yr (yaw rate)
 //   ctl: { delta (rad at the front wheels), thr 0..1, brk 0..1, reverse }
@@ -153,31 +196,52 @@ const SLOW = 3;      // m/s: below this the car rolls where its wheels point
 // Leaves on the car: ax, ay (m/s², what the driver feels), slipF, slipR (rad), wheelspin, locked (0..1), use (0..1 of the grip)
 export function drive(car, ctl, env, dt) {
   const n = Math.max(1, Math.round(dt / SUB)), h = dt / n;
-  const M = CAR.mass, a = CAR.front, b = CAR.rear, L = CAR.wheelbase;
-  let { v: vx, vl: vy } = car, r = car.yr || 0;
+  const M = CAR.mass, invM = 1 / M, invI = 1 / CAR.inertia;
+  const a = CAR.front, b = CAR.rear, L = CAR.wheelbase, invL = 1 / L;
+  const air = env.gn <= 0, W = M * env.gn;
+  const fb = ctl.brk * CAR.brakeForce;
+  const bF0 = fb * CAR.brakeFront, bR0 = fb * (1 - CAR.brakeFront);
+  const muF = CAR.mu * env.mu, muR = muF * CAR.rearGrip;
+  const slopeFx = -env.slopeX * M, slopeFy = env.slopeY * M;
+  const rr = air ? 0 : env.crr * W;
+  const gravelK = !air ? (env.crrL - env.crrR) * W * 0.5 * (CAR.track * 0.5) : 0;
+  const downCoef = 0.5 * CAR.rho * CAR.clA * env.downK;
+  const dragCoef = 0.5 * CAR.rho * CAR.cdA * env.dragK;
+  const wF = W * b * invL, wR = W * a * invL;
+  const shiftK = (M * CAR.cgHeight) * invL;
+  const rollK = (M * CAR.cgHeight) / CAR.track;
+  const rollF = CAR.rollFront, rollR = 1 - CAR.rollFront;
+  const aeroF = CAR.aeroFront, aeroR = 1 - CAR.aeroFront;
+  const stopFK = (M * (b * invL)) / h, stopRK = (M * (a * invL)) / h;
+  const filt = h / 0.05 < 1 ? h / 0.05 : 1;
+  const delta = ctl.delta, cd = Math.cos(delta), sd = Math.sin(delta);
+  const thrDrive = ctl.reverse ? 0 : ctl.thr;
+  let vx = car.v, vy = car.vl, r = car.yr || 0;
   let axF = car.axF || 0, ayF = car.ayF || 0, useSum = 0, spin = 0, lock = 0, sF = 0, sR = 0;
   for (let k = 0; k < n; k++) {
-    const speed = Math.hypot(vx, vy);
-    const air = env.gn <= 0;
+    const speed = Math.sqrt(vx * vx + vy * vy);
     // ---- loads on the axles
-    const down = downForce(vx, env.downK) * (vx > 0 ? 1 : 0.3), W = M * env.gn;
-    const shift = air ? 0 : (M * axF * CAR.cgHeight) / L;
-    const fzF = air ? 0 : Math.max(0, (W * b) / L + down * CAR.aeroFront - shift);
-    const fzR = air ? 0 : Math.max(0, (W * a) / L + down * (1 - CAR.aeroFront) + shift);
-    const roll = (M * ayF * CAR.cgHeight) / CAR.track;
-    const capF = axleGrip(CAR.mu * env.mu, fzF, roll * CAR.rollFront), capR = axleGrip(CAR.mu * env.mu * CAR.rearGrip, fzR, roll * (1 - CAR.rollFront));
+    let fzF = 0, fzR = 0, capF = 0, capR = 0;
+    if (!air) {
+      const down = downCoef * vx * vx * (vx > 0 ? 1 : 0.3);
+      const shift = shiftK * axF;
+      fzF = wF + down * aeroF - shift; if (fzF < 0) fzF = 0;
+      fzR = wR + down * aeroR + shift; if (fzR < 0) fzR = 0;
+      const roll = rollK * ayF;
+      capF = axleGrip(muF, fzF, roll * rollF);
+      capR = axleGrip(muR, fzR, roll * rollR);
+    }
     // ---- what the driver asks of the wheels
     const dir = vx >= 0 ? 1 : -1;
-    let fd = air ? 0 : powertrain(car, ctl.reverse ? 0 : ctl.thr, vx, h, env.extraPower, env.powerK);
+    let fd = air ? 0 : powertrain(car, thrDrive, vx, h, env.extraPower, env.powerK);
     if (air) powertrain(car, ctl.thr, vx, h, 0, 0);
-    let fb = ctl.brk * CAR.brakeForce;
     // ---- resistances and gravity (in the car's own axes)
-    const drag = dragForce(speed, env.dragK), rr = air ? 0 : env.crr * W;
-    let fx = -env.slopeX * M, fy = env.slopeY * M, mz = 0;
-    if (speed > 0.05) { fx -= ((drag + rr) * vx) / speed; fy -= ((drag + rr) * vy) / speed; }
-    if (!air && speed > 2) mz += ((env.crrL - env.crrR) * W * 0.5 * (CAR.track / 2) * vx) / speed; // a wheel in the gravel pulls the car round
+    const drag = dragCoef * speed * speed;
+    let fx = slopeFx, fy = slopeFy, mz = 0;
+    if (speed > 0.05) { const dOverS = (drag + rr) / speed; fx -= dOverS * vx; fy -= dOverS * vy; }
+    if (gravelK && speed > 2) mz += (gravelK * vx) / speed; // a wheel in the gravel pulls the car round
 
-    if (speed < SLOW && Math.abs(r) < 1.2 && !air) {
+    if (speed < SLOW && r > -1.2 && r < 1.2 && !air) {
       // ---- at a crawl: the wheels roll where they point, held by friction
       const grip = capF + capR;
       let f = fd - dir * fb + fx;
@@ -185,77 +249,70 @@ export function drive(car, ctl, env, dt) {
       const hold = fb + rr + (ctl.thr < 0.02 && !ctl.reverse ? 400 : 0);
       if (Math.abs(vx) < 0.15 && Math.abs(fd + fx) <= hold && !ctl.reverse) vx = 0; // (it stands still: brakes or the ground hold it)
       else {
-        f = Math.max(-grip, Math.min(grip, f));
+        if (f < -grip) f = -grip; else if (f > grip) f = grip;
         const was = vx;
-        vx += (f / M) * h;
+        vx += f * invM * h;
         if (was * vx < 0 && fb > Math.abs(fd + fx)) vx = 0;  // (braking stops it; it doesn't push it backwards)
       }
-      r = (vx * Math.tan(ctl.delta)) / L;
-      vy *= Math.max(0, 1 - h * 18);
+      r = (vx * (sd / cd)) * invL;
+      const damp = 1 - h * 18;
+      vy *= damp > 0 ? damp : 0;
       // sideways on a slope too steep for the tyres to hold
-      if (Math.abs(env.slopeY) * M > grip) vy += (env.slopeY - Math.sign(env.slopeY) * (grip / M)) * h;
-      axF += (f / M - axF) * Math.min(1, h / 0.05); ayF += (vx * r - ayF) * Math.min(1, h / 0.05);
+      if (Math.abs(slopeFy) > grip) vy += (env.slopeY - Math.sign(env.slopeY) * (grip * invM)) * h;
+      axF += (f * invM - axF) * filt; ayF += (vx * r - ayF) * filt;
       sF = sR = 0;
     } else if (air) {
       // ---- in the air: only the wind and gravity; it keeps turning as it left
-      vx += (fx / M + r * vy) * h; vy += (fy / M - r * vx) * h; r *= 1 - 0.25 * h;
+      vx += (fx * invM + r * vy) * h; vy += (fy * invM - r * vx) * h; r *= 1 - 0.25 * h;
       axF = ayF = 0; sF = sR = 0;
     } else {
       // ---- driving: the tyres
-      const cd = Math.cos(ctl.delta), sd = Math.sin(ctl.delta);
       // each axle's own motion over the ground (the front in its steered direction)
       const fvy = vy + a * r, rvy = vy - b * r;
       const fLong = vx * cd + fvy * sd, fLat = -vx * sd + fvy * cd;
-      const slipF = Math.atan2(fLat, Math.abs(fLong) + 0.6), slipR = Math.atan2(rvy, Math.abs(vx) + 0.6);
+      const slipF = Math.atan2(fLat, (fLong < 0 ? -fLong : fLong) + 0.6);
+      const slipR = Math.atan2(rvy, (vx < 0 ? -vx : vx) + 0.6);
       // side forces the slip angles ask for (never more than stops the sideways motion within this step)
       let latF = -capF * curve(slipF), latR = -capR * curve(slipR);
-      const stopF = (M * (b / L) * Math.abs(fLat)) / h, stopR = (M * (a / L) * Math.abs(rvy)) / h;
-      latF = Math.max(-stopF, Math.min(stopF, latF)); latR = Math.max(-stopR, Math.min(stopR, latR));
+      const stopF = stopFK * (fLat < 0 ? -fLat : fLat), stopR = stopRK * (rvy < 0 ? -rvy : rvy);
+      if (latF < -stopF) latF = -stopF; else if (latF > stopF) latF = stopF;
+      if (latR < -stopR) latR = -stopR; else if (latR > stopR) latR = stopR;
       // brakes: split front / rear; ABS holds each axle just short of locking, leaving room to steer
-      let bF = fb * CAR.brakeFront, bR = fb * (1 - CAR.brakeFront);
-      const room = (cap, lat, keep) => cap * Math.sqrt(Math.max(0.04, 1 - Math.min(keep, Math.abs(lat) / (cap || 1)) ** 2));
+      let bF = bF0, bR = bR0;
       // (the rear axle keeps what it needs to hold the car's line: braking in a corner must not spin it)
-      if (env.abs) { bF = Math.min(bF, 0.97 * room(capF, latF, 0.75)); bR = Math.min(bR, 0.97 * room(capR, latR, 0.98)); }
+      if (env.abs) {
+        const rf = 0.97 * axleRoom(capF, latF, 0.75); if (rf < bF) bF = rf;
+        const rrB = 0.97 * axleRoom(capR, latR, 0.98); if (rrB < bR) bR = rrB;
+      }
       // traction control: no more drive than the rear tyres hold on top of their cornering
-      if (env.tc && fd > 0) fd = Math.min(fd, 0.96 * room(capR, latR, 0.9) + bR);
+      if (env.tc && fd > 0) { const lim = 0.96 * axleRoom(capR, latR, 0.9) + bR; if (lim < fd) fd = lim; }
       // (and off the throttle, no more engine braking than they hold either: it would turn the car in)
-      else if (env.tc && fd < 0) fd = Math.max(fd, -0.6 * room(capR, latR, 0.98));
+      else if (env.tc && fd < 0) { const lim = -0.6 * axleRoom(capR, latR, 0.98); if (lim > fd) fd = lim; }
       // stability control: brakes one side to hold the car when the rear steps out
       let escM = 0;
-      if (env.esc && vx > 8 && Math.abs(slipR) > PEAK_SLIP * 1.15) {
-        const over = Math.min(1, (Math.abs(slipR) - PEAK_SLIP * 1.15) / PEAK_SLIP);
+      const aSlipR = slipR < 0 ? -slipR : slipR;
+      if (env.esc && vx > 8 && aSlipR > PEAK_SLIP * 1.15) {
+        const over = Math.min(1, (aSlipR - PEAK_SLIP * 1.15) / PEAK_SLIP);
         escM = -Math.sign(r) * over * 0.35 * (fzF + fzR) * CAR.track * 0.5 * Math.min(1, Math.abs(r) * 4);
-        fd = Math.min(fd, fd * (1 - over));
+        const nf = fd * (1 - over); if (nf < fd) fd = nf;
       }
       // the friction ellipse, an axle at a time
       const longF = -Math.sign(fLong || dir) * bF, longR = fd - dir * bR;
-      const axle = (long, lat, cap, vLong, vLat) => {
-        if (cap <= 0) return [0, 0, 0];
-        if (Math.abs(long) <= cap) {
-          const left = Math.sqrt(1 - (long / cap) ** 2);
-          return [long, Math.max(-cap * left, Math.min(cap * left, lat)), Math.hypot(long, lat) / cap];
-        }
-        const slide = cap * CAR.muSlide;
-        if (long * vLong < 0) {
-          // locked: the tyre just scrapes, against the way it is moving (so it can't steer)
-          const sp = Math.hypot(vLong, vLat) || 1;
-          return [(-slide * vLong) / sp, (-slide * vLat) / sp, 2];
-        }
-        // spinning: it pushes, and holds very little sideways
-        return [Math.sign(long) * slide, Math.max(-cap * 0.3, Math.min(cap * 0.3, lat)), 3];
-      };
-      const [fxF, fyF, uF] = axle(longF, latF, capF, fLong, fLat);
-      const [fxR, fyR, uR] = axle(longR, latR, capR, vx, rvy);
+      solveAxle(longF, latF, capF, fLong, fLat);
+      const fxF = _axFx, fyF = _axFy, uF = _axU;
+      solveAxle(longR, latR, capR, vx, rvy);
+      const fxR = _axFx, fyR = _axFy, uR = _axU;
       if (uF === 2) lock++;
       if (uR === 3) spin++; else if (uR === 2) lock++;
-      useSum += Math.min(1, Math.max(uF, uR));
+      const um = uF > uR ? uF : uR;
+      useSum += um < 1 ? um : 1;
       // front forces back into the car's axes
       const fFx = fxF * cd - fyF * sd, fFy = fxF * sd + fyF * cd;
       fx += fFx + fxR; fy += fFy + fyR; mz += a * fFy - b * fyR + escM;
       if (escM) fx -= (Math.abs(escM) / (CAR.track * 0.5)) * dir;
-      const ax = fx / M, ay = fy / M;
-      vx += (ax + r * vy) * h; vy += (ay - r * vx) * h; r += (mz / CAR.inertia) * h;
-      axF += (ax - axF) * Math.min(1, h / 0.05); ayF += (ay - ayF) * Math.min(1, h / 0.05);
+      const ax = fx * invM, ay = fy * invM;
+      vx += (ax + r * vy) * h; vy += (ay - r * vx) * h; r += mz * invI * h;
+      axF += (ax - axF) * filt; ayF += (ay - ayF) * filt;
       sF = slipF; sR = slipR;
     }
     // ---- where that takes it
@@ -263,7 +320,9 @@ export function drive(car, ctl, env, dt) {
     const c = Math.cos(car.yaw), s = Math.sin(car.yaw);
     car.x += (c * vx - s * vy) * h; car.y += (s * vx + c * vy) * h;
   }
-  car.v = Math.max(-40, Math.min(125, vx)); car.vl = Math.max(-60, Math.min(60, vy)); car.yr = Math.max(-12, Math.min(12, r));
+  car.v = vx < -40 ? -40 : vx > 125 ? 125 : vx;
+  car.vl = vy < -60 ? -60 : vy > 60 ? 60 : vy;
+  car.yr = r < -12 ? -12 : r > 12 ? 12 : r;
   car.axF = axF; car.ayF = ayF; car.ax = axF; car.ay = ayF;
   car.slipF = sF; car.slipR = sR; car.use = useSum / n; car.wheelspin = spin / n; car.locked = lock / n;
 }
@@ -281,53 +340,57 @@ export function bodyCircles(car) {
 const worldVel = (car) => { const c = Math.cos(car.yaw), s = Math.sin(car.yaw); return [c * car.v - s * (car.vl || 0), s * car.v + c * (car.vl || 0)]; };
 function setWorldVel(car, wx, wy) { const c = Math.cos(car.yaw), s = Math.sin(car.yaw); car.v = c * wx + s * wy; car.vl = -s * wx + c * wy; }
 
-// The two impulses of a contact, solved together (friction at a point off the centre of mass turns
-// the body, which changes how fast that point moves along the normal: one after the other would
-// leave the bodies still closing). kn, kt, knt: how much a unit impulse along the normal / the
-// surface changes the contact's speed along each. Sticks if friction can hold it, else slides.
-function contactImpulse(vn, vt, kn, kt, knt, bounce, friction) {
+let _ciJ = 0, _ciJt = 0;
+function solveImpulse(vn, vt, kn, kt, knt, bounce, friction) {
   const want = -(1 + bounce) * vn, det = kn * kt - knt * knt;
   let j = det > 1e-12 ? (want * kt + vt * knt) / det : want / kn;
   let jt = det > 1e-12 ? (-vt * kn - want * knt) / det : 0;
   if (j <= 0 || Math.abs(jt) > friction * j) {
     const sgn = vt > 0 ? -1 : 1;
-    j = want / Math.max(kn * 0.4, kn + sgn * friction * knt);
+    const d = kn + sgn * friction * knt;
+    j = want / (d > kn * 0.4 ? d : kn * 0.4);
     jt = sgn * friction * j;
   }
-  return [j, jt];
+  _ciJ = j; _ciJt = jt;
 }
 
 // the car against something that doesn't move: contact at (px, py), normal (nx, ny) pointing at the car.
 // Returns the speed it hit with (m/s into the wall), 0 if it was moving away.
 export function hitWall(car, px, py, nx, ny, bounce = 0.15, friction = 0.35) {
-  let [wx, wy] = worldVel(car);
+  const c = Math.cos(car.yaw), s = Math.sin(car.yaw), vl = car.vl || 0;
+  let wx = c * car.v - s * vl, wy = s * car.v + c * vl;
   const rx = px - car.x, ry = py - car.y, w = car.yr || 0;
   const vpx = wx - w * ry, vpy = wy + w * rx;
   const vn = vpx * nx + vpy * ny;
   if (vn >= 0) return 0;
   const tx = -ny, ty = nx, vt = vpx * tx + vpy * ty;
   const rn = rx * ny - ry * nx, rt = rx * ty - ry * tx, m = 1 / CAR.mass, i = 1 / CAR.inertia;
-  const [j, jt] = contactImpulse(vn, vt, m + rn * rn * i, m + rt * rt * i, rn * rt * i, bounce, friction);
+  solveImpulse(vn, vt, m + rn * rn * i, m + rt * rt * i, rn * rt * i, bounce, friction);
+  const j = _ciJ, jt = _ciJt;
   wx += (j * nx + jt * tx) * m; wy += (j * ny + jt * ty) * m;
   car.yr = w + (rn * j + rt * jt) * i;
-  setWorldVel(car, wx, wy);
+  car.v = c * wx + s * wy; car.vl = -s * wx + c * wy;
   return -vn;
 }
 
 // two cars touching at (px, py), normal (nx, ny) from A to B. Each car that is `mine` takes its half
 // of the exchange (a friend's car takes its own on its own screen). Returns the closing speed.
 export function hitCars(A, B, px, py, nx, ny, mineA = true, mineB = true, bounce = 0.2, friction = 0.3) {
-  let [ax, ay] = worldVel(A), [bx, by] = worldVel(B);
+  const ca = Math.cos(A.yaw), sa = Math.sin(A.yaw), vla = A.vl || 0;
+  const cb = Math.cos(B.yaw), sb = Math.sin(B.yaw), vlb = B.vl || 0;
+  let ax = ca * A.v - sa * vla, ay = sa * A.v + ca * vla;
+  let bx = cb * B.v - sb * vlb, by = sb * B.v + cb * vlb;
   const rax = px - A.x, ray = py - A.y, rbx = px - B.x, rby = py - B.y, wa = A.yr || 0, wb = B.yr || 0;
   const rvx = bx - wb * rby - (ax - wa * ray), rvy = by + wb * rbx - (ay + wa * rax);
   const vn = rvx * nx + rvy * ny;
   if (vn >= 0) return 0;
   const tx = -ny, ty = nx, vt = rvx * tx + rvy * ty, m = 1 / CAR.mass, i = 1 / CAR.inertia;
   const ran = rax * ny - ray * nx, rbn = rbx * ny - rby * nx, rat = rax * ty - ray * tx, rbt = rbx * ty - rby * tx;
-  const [j, jt] = contactImpulse(vn, vt, 2 * m + (ran * ran + rbn * rbn) * i, 2 * m + (rat * rat + rbt * rbt) * i, (ran * rat + rbn * rbt) * i, bounce, friction);
+  solveImpulse(vn, vt, 2 * m + (ran * ran + rbn * rbn) * i, 2 * m + (rat * rat + rbt * rbt) * i, (ran * rat + rbn * rbt) * i, bounce, friction);
+  const j = _ciJ, jt = _ciJt;
   const ix = j * nx + jt * tx, iy = j * ny + jt * ty;
-  if (mineA) { ax -= ix * m; ay -= iy * m; A.yr = wa - (ran * j + rat * jt) * i; setWorldVel(A, ax, ay); }
-  if (mineB) { bx += ix * m; by += iy * m; B.yr = wb + (rbn * j + rbt * jt) * i; setWorldVel(B, bx, by); }
+  if (mineA) { ax -= ix * m; ay -= iy * m; A.yr = wa - (ran * j + rat * jt) * i; A.v = ca * ax + sa * ay; A.vl = -sa * ax + ca * ay; }
+  if (mineB) { bx += ix * m; by += iy * m; B.yr = wb + (rbn * j + rbt * jt) * i; B.v = cb * bx + sb * by; B.vl = -sb * bx + cb * by; }
   return -vn;
 }
 // a car's energy of motion (J), for the tests

@@ -1,7 +1,20 @@
 {
   "app": "Circuit Maker",
-  "upTo": "a068e5a4f815fa452f161e20620b6e868abfa087",
+  "upTo": "6537441b2572eee9ed4efb1dd6fe9b9b2c3e7bc3",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "at": "2026-12-14T23:40:33.697Z",
+      "commit": "6537441b2572eee9ed4efb1dd6fe9b9b2c3e7bc3",
+      "features": [],
+      "changes": [],
+      "improvements": [
+        "Races run at a smoother frame rate, including in rain, snow and with visual effects on.",
+        "Tracks and terrain are built faster.",
+        "The circuit editor is more responsive."
+      ],
+      "fixes": []
+    },
     {
       "date": "2026-12-14",
       "at": "2026-12-14T22:14:14.202Z",

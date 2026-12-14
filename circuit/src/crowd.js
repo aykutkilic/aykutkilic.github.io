@@ -2,10 +2,10 @@
 // straight, some with a flag, umbrellas up in the rain. They hop, and throw their arms up, as the
 // player's car comes by. Race only. (After nanoprix's client/crowd.js: one small figure drawn many
 // times over, moved in the shader. The flags are plain colours.)
-import { THREE } from './gfx.js?v=0a79d32.12142214';
-import { groundH, waterAt } from './terrain.js?v=0a79d32.12142214';
-import { nearest, isSpan, HALF, STEP } from './track.js?v=0a79d32.12142214';
-import { STAND } from './sim.js?v=0a79d32.12142214';
+import { THREE } from './gfx.js?v=f37d0e4.12142343';
+import { groundH, waterAt } from './terrain.js?v=f37d0e4.12142343';
+import { nearest, isSpan, HALF, STEP } from './track.js?v=f37d0e4.12142343';
+import { STAND } from './sim.js?v=f37d0e4.12142343';
 
 const SHIRT = ['#e0343a', '#f2b705', '#2a55c4', '#f2f2ee', '#22252b', '#2f9f5b', '#e0559b', '#6fb1d8', '#e87722', '#8a57b8', '#f5d76e', '#1aa7a1'].map((c) => new THREE.Color(c));
 const BROLLY = ['#22252b', '#e0343a', '#2a55c4', '#f2b705', '#2f9f5b', '#e0559b'].map((c) => new THREE.Color(c));
@@ -125,9 +125,11 @@ export function crowdMeshes(list) {
       .replace('#include <begin_vertex>', `vec3 transformed = vec3(position); { float k = instanceMatrix[3].x * 3.0 + instanceMatrix[3].z;
         transformed.z += sin(position.x * 3.0 - uT * 7.0 + k) * 0.2 * position.x * 0.55; float w = sin(uT * 3.2 + k) * 0.35; transformed.xy = mat2(cos(w), sin(w), -sin(w), cos(w)) * transformed.xy; }`);
   };
+  const poleMat = new THREE.MeshStandardMaterial({ color: '#8a6a44' });
+  const brollyMat = new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide, flatShading: true });
   inst(new THREE.PlaneGeometry(1.8, 1.2, 8, 1).translate(0.95, 1.2, 0), fm, flags, (m, [x, y, z, a, seed], k) => { M.compose(V(x, y, z), Q.setFromAxisAngle(UP, a), V(1, 1, 1)); m.setMatrixAt(k, M); m.setColorAt(k, SHIRT[Math.floor(seed * 173) % SHIRT.length]); });
-  inst(new THREE.CylinderGeometry(0.03, 0.03, 2, 4).translate(0, 0.85, 0), new THREE.MeshStandardMaterial({ color: '#8a6a44' }), flags, (m, [x, y, z], k) => m.setMatrixAt(k, M.makeTranslation(x, y, z)));
-  const brolly = inst(new THREE.SphereGeometry(0.75, 8, 3, 0, 6.2832, 0, 1.25), new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide, flatShading: true }), brollies,
+  inst(new THREE.CylinderGeometry(0.03, 0.03, 2, 4).translate(0, 0.85, 0), poleMat, flags, (m, [x, y, z], k) => m.setMatrixAt(k, M.makeTranslation(x, y, z)));
+  const brolly = inst(new THREE.SphereGeometry(0.75, 8, 3, 0, 6.2832, 0, 1.25), brollyMat, brollies,
     (m, [x, y, z, s], k) => { M.makeTranslation(x, y - 0.5, z); m.setMatrixAt(k, M); m.setColorAt(k, BROLLY[Math.floor(s * 97) % BROLLY.length]); });
   brolly.visible = false;
   g.userData.count = list.length;
@@ -135,6 +137,6 @@ export function crowdMeshes(list) {
     u.uT.value = t % 1000; u.uNight.value = night; brolly.visible = rain;
     if (focus) u.uCar.value.set(focus.x, 0, focus.y);
   };
-  g.userData.dispose = () => { g.traverse((o) => { if (o.isInstancedMesh) { if (o.geometry !== person) o.geometry.dispose(); o.dispose(); } }); mat.dispose(); fm.dispose(); };
+  g.userData.dispose = () => { g.traverse((o) => { if (o.isInstancedMesh) { if (o.geometry !== person) o.geometry.dispose(); o.dispose(); } }); mat.dispose(); fm.dispose(); poleMat.dispose(); brollyMat.dispose(); };
   return g;
 }

@@ -2,7 +2,7 @@
 // roughness), grass grain, water ripples, carbon fibre, barriers, the catch
 // fence, clouds and smoke. All drawn on canvases at start-up – nothing to
 // download. Each is made once and shared.
-import { THREE } from './gfx.js?v=0a79d32.12142214';
+import { THREE } from './gfx.js?v=f37d0e4.12142343';
 
 const cache = new Map();
 const once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); };
@@ -38,6 +38,7 @@ function tex(c, { srgb = true, repeat = true, aniso = 8 } = {}) {
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = aniso;
+  t.userData.shared = true;
   return t;
 }
 // a normal map from a height field

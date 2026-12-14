@@ -2,7 +2,7 @@
 // small and every other frame, as seen by a camera at the tail that looks back; each glass shows its
 // part of it, the other way round. The glasses bulge: towards their rim they look further round.
 // (After nanoprix's client/mirror.js.)
-import { THREE } from './gfx.js?v=0a79d32.12142214';
+import { THREE } from './gfx.js?v=f37d0e4.12142343';
 
 const SIDE = 50, RAD = Math.PI / 180, HALF = Math.tan(SIDE * RAD), ASPECT = 3.2;
 const VS = 'attribute vec2 aP; varying vec2 vUv, vP; void main() { vUv = uv; vP = aP; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
@@ -21,6 +21,8 @@ export class Mirrors {
   constructor() {
     this.cam = new THREE.PerspectiveCamera((2 * Math.atan(HALF / ASPECT)) / RAD, ASPECT, 0.3, 5000);   // (as far as the eye's own camera: the sky is a long way off)
     this.map = { value: null }; this.uOn = { value: 0 }; this.n = 0; this.rt = null; this.glasses = [];
+    this.mat = new THREE.ShaderMaterial({ uniforms: { map: this.map, uOn: this.uOn }, vertexShader: VS, fragmentShader: FS, toneMapped: false });
+    this._vis = [];
   }
   // a glass w × h m whose middle looks `out`° to the side (left −, right +), and its rims `half`° further; it faces +z
   glass(w, h, out, half) {
@@ -31,7 +33,7 @@ export class Mirrors {
       P[i * 2] = x; P[i * 2 + 1] = y; p.setXYZ(i, (x * w) / 2, (y * h) / 2, 0);
     }
     g.setAttribute('aP', new THREE.BufferAttribute(P, 2));
-    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { map: this.map, uOn: this.uOn }, vertexShader: VS, fragmentShader: FS, toneMapped: false }));
+    const m = new THREE.Mesh(g, this.mat);
     m.frustumCulled = false; this.glasses.push(m);
     return m;
   }
@@ -45,14 +47,14 @@ export class Mirrors {
     }
     this.model = model;
   }
-  unfit() { for (const m of this.glasses) { m.parent?.remove(m); m.geometry.dispose(); m.material.dispose(); } this.glasses = []; this.model = null; }
+  unfit() { for (const m of this.glasses) { m.parent?.remove(m); m.geometry.dispose(); } this.glasses = []; this.model = null; }
   show(on) { for (const m of this.glasses) m.visible = on; if (!on) this.uOn.value = 0; }
   dispose() { this.unfit(); if (this.rt) this.rt.dispose(); this.rt = null; this.map.value = null; }
   // draw the way behind the car (sim pose: x, y on the plot, h up, yaw) into the mirrors' picture
   render(renderer, scene, car, hide = []) {
     if (!this.glasses.length || this.n++ % 2) return;
     if (!this.rt) {
-      this.rt = new THREE.WebGLRenderTarget(640, 200, { type: THREE.UnsignedByteType, samples: 0 });
+      this.rt = new THREE.WebGLRenderTarget(512, 160, { type: THREE.UnsignedByteType, samples: 0 });
       this.rt.isXRRenderTarget = true; this.rt.texture.colorSpace = THREE.SRGBColorSpace; this.rt.texture.internalFormat = 'RGBA8';
       this.map.value = this.rt.texture;
     }
@@ -60,10 +62,11 @@ export class Mirrors {
     c.position.set(car.x - fx * 2.2, car.h + 0.95, car.y - fy * 2.2);
     c.lookAt(car.x - fx * 40, car.h + 0.6, car.y - fy * 40);
     c.updateMatrixWorld();
-    const was = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate, vis = hide.map((o) => o.visible), xr = renderer.xr.enabled;
-    for (const o of hide) o.visible = false;
+    const was = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate, xr = renderer.xr.enabled;
+    const vis = this._vis; vis.length = hide.length;
+    for (let i = 0; i < hide.length; i++) { vis[i] = hide[i].visible; hide[i].visible = false; }
     renderer.shadowMap.autoUpdate = false; renderer.xr.enabled = false;
-    try { renderer.setRenderTarget(this.rt); renderer.clear(); renderer.render(scene, c); this.uOn.value = 1; }
-    finally { renderer.xr.enabled = xr; renderer.setRenderTarget(was); renderer.shadowMap.autoUpdate = auto; hide.forEach((o, i) => { o.visible = vis[i]; }); }
+    try { renderer.setRenderTarget(this.rt); renderer.render(scene, c); this.uOn.value = 1; }
+    finally { renderer.xr.enabled = xr; renderer.setRenderTarget(was); renderer.shadowMap.autoUpdate = auto; for (let i = 0; i < hide.length; i++) hide[i].visible = vis[i]; }
   }
 }

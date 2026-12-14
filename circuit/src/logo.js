@@ -2,7 +2,7 @@
 // shapes, and can then pick any shape again to move it, stretch it by its
 // corner handles, recolour it, fill it or delete it. It edits sp.art (see
 // gfx.js drawArt), in units of the logo's radius.
-import { drawLogo, ART_WIDTHS } from './gfx.js?v=0a79d32.12142214';
+import { drawLogo, ART_WIDTHS } from './gfx.js?v=f37d0e4.12142343';
 
 const SIZE = 560, R = 200, C = SIZE / 2;       // the canvas, the logo's radius and centre on it
 const LIMIT = 1.3;                            // how far out a shape may go (units of the radius)
@@ -46,6 +46,7 @@ export class LogoPad {
     this.onChange = onChange || (() => {});
     this.tool = 'pen'; this.color = '#1b1b2f'; this.width = 1; this.fill = true;
     this.sel = -1; this.undoStack = []; this.op = null;
+    this._rect = null; this._raf = 0;
     canvas.addEventListener('pointerdown', (e) => this.down(e));
     canvas.addEventListener('pointermove', (e) => this.move(e));
     canvas.addEventListener('pointerup', (e) => this.up(e));
@@ -59,8 +60,12 @@ export class LogoPad {
   get selected() { return this.art[this.sel] || null; }
   // canvas pixels → logo units
   at(e) {
-    const r = this.cv.getBoundingClientRect();
+    const r = this._rect || this.cv.getBoundingClientRect();
     return [clampU(((e.clientX - r.left) / r.width * SIZE - C) / R), clampU(((e.clientY - r.top) / r.height * SIZE - C) / R)];
+  }
+  drawSoon() {
+    if (this._raf) return;
+    this._raf = requestAnimationFrame(() => { this._raf = 0; this.draw(); });
   }
   save() { this.undoStack.push(JSON.stringify(this.art)); if (this.undoStack.length > 60) this.undoStack.shift(); }
   changed() { this.draw(); this.onChange(); }
@@ -69,6 +74,7 @@ export class LogoPad {
     e.preventDefault();
     this.cv.focus();
     this.cv.setPointerCapture(e.pointerId);
+    this._rect = this.cv.getBoundingClientRect();
     const [x, y] = this.at(e);
     // a handle of the selected shape, whatever the tool: stretch it
     const s = this.selected;
@@ -77,7 +83,7 @@ export class LogoPad {
       if (h >= 0) { this.save(); this.op = { kind: 'stretch', h, from: s.p.slice(), box: bbox(s.p) }; return; }
     }
     if (this.tool === 'select') {
-      for (let i = this.art.length - 1; i >= 0; i--) if (hit(this.art[i], x, y)) { this.sel = i; this.save(); this.op = { kind: 'drag', x, y, from: this.art[i].p.slice() }; this.changed(); return; }
+      for (let i = this.art.length - 1; i >= 0; i--) if (hit(this.art[i], x, y)) { this.sel = i; this.save(); const from = this.art[i].p.slice(); this.op = { kind: 'drag', x, y, from, box: bbox(from) }; this.changed(); return; }
       this.sel = -1; this.draw(); this.onSelect?.();
       return;
     }
@@ -105,7 +111,7 @@ export class LogoPad {
       }
     } else if (op.kind === 'drag') {
       // (the whole shape moves, kept inside the pad)
-      const b = bbox(op.from);
+      const b = op.box;
       const dx = Math.max(-LIMIT - b.x1, Math.min(LIMIT - b.x2, x - op.x)), dy = Math.max(-LIMIT - b.y1, Math.min(LIMIT - b.y2, y - op.y));
       s.p = op.from.map((v, i) => v + (i % 2 ? dy : dx));
     } else if (op.kind === 'stretch') {
@@ -123,10 +129,12 @@ export class LogoPad {
         s.p[op.h < 2 ? 1 : 3] = y;
       }
     }
-    this.draw();
+    this.drawSoon();
   }
 
   up() {
+    this._rect = null;
+    if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; }
     const op = this.op; this.op = null;
     if (!op) return;
     const s = this.selected;

@@ -1,26 +1,26 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=0a79d32.12142214';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=0a79d32.12142214';
-import { Globe } from './globe.js?v=0a79d32.12142214';
-import { World } from './world.js?v=0a79d32.12142214';
-import { Post } from './post.js?v=0a79d32.12142214';
-import { Editor } from './editor.js?v=0a79d32.12142214';
-import { Racer } from './racer.js?v=0a79d32.12142214';
-import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=0a79d32.12142214';
-import { XR } from './xr.js?v=0a79d32.12142214';
-import { CITIES, CITY, flagOf } from './cities.js?v=0a79d32.12142214';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=0a79d32.12142214';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=0a79d32.12142214';
-import { PIECES, build } from './track.js?v=0a79d32.12142214';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=0a79d32.12142214';
+import { THREE, drawLogo } from './gfx.js?v=f37d0e4.12142343';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=f37d0e4.12142343';
+import { Globe } from './globe.js?v=f37d0e4.12142343';
+import { World } from './world.js?v=f37d0e4.12142343';
+import { Post } from './post.js?v=f37d0e4.12142343';
+import { Editor } from './editor.js?v=f37d0e4.12142343';
+import { Racer } from './racer.js?v=f37d0e4.12142343';
+import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=f37d0e4.12142343';
+import { XR } from './xr.js?v=f37d0e4.12142343';
+import { CITIES, CITY, flagOf } from './cities.js?v=f37d0e4.12142343';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=f37d0e4.12142343';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=f37d0e4.12142343';
+import { PIECES, build } from './track.js?v=f37d0e4.12142343';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=f37d0e4.12142343';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=0a79d32.12142214';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=0a79d32.12142214';
-import { startLights, COLORS, AI_NAMES } from './sim.js?v=0a79d32.12142214';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=0a79d32.12142214';
-import { initAppInfo } from './appinfo.js?v=0a79d32.12142214';
-import { LogoPad } from './logo.js?v=0a79d32.12142214';
+import { PROP_ICONS } from './props.js?v=f37d0e4.12142343';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=f37d0e4.12142343';
+import { startLights, COLORS, AI_NAMES } from './sim.js?v=f37d0e4.12142343';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=f37d0e4.12142343';
+import { initAppInfo } from './appinfo.js?v=f37d0e4.12142343';
+import { LogoPad } from './logo.js?v=f37d0e4.12142343';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -49,13 +49,17 @@ function resize() {
   if (!renderer.xr.isPresenting) renderer.setSize(w, h, false);
   world.resize(w, h);
   globe.resize(w, h);
+  editor.resize?.();
 }
 addEventListener('resize', resize);
-resize();
 // (where the title and its buttons end: on a narrow screen they take two or three rows, and the box for
 // finding a city goes below them, wherever that is)
 {
-  const head = $('.home-top'), mark = () => document.documentElement.style.setProperty('--head-end', Math.round(head.getBoundingClientRect().bottom + 8) + 'px');
+  const head = $('.home-top'), mark = () => {
+    const b = Math.round(head.getBoundingClientRect().bottom + 8);
+    document.documentElement.style.setProperty('--head-end', b + 'px');
+    globe.setTopInset?.(b - 8);
+  };
   if (head && typeof ResizeObserver === 'function') new ResizeObserver(mark).observe(head);
 }
 
@@ -72,6 +76,7 @@ let tier = tierOf(new URLSearchParams(location.search).get('tier') ?? keep.get('
 function applyTier() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, TIERS[tier].pr));
   world.setQuality({ shadows: TIERS[tier].shadows, crowd: TIERS[tier].crowd });
+  if (post && !TIERS[tier].post) post.dispose();
   resize();
 }
 applyTier();
@@ -127,7 +132,10 @@ async function busy(key, work) {
 // (not three's own compileAsync: that one fails if any material is thrown away while it waits, and the editor's
 // speed markers are, a moment after the road last changed)
 async function warm() {
-  try { renderer.compile(world.scene, world.camera); } catch { return; }
+  try {
+    renderer.compile(world.scene, world.camera);
+    if (post && TIERS[tier].post) post.warm();
+  } catch { return; }
   const until = performance.now() + 5000;
   while (performance.now() < until && renderer.info.programs.some((p) => p.isReady && !p.isReady())) await new Promise((r) => setTimeout(r, 16));
 }
@@ -214,8 +222,16 @@ function askRivals(then = () => {}) {
 // ---- saved circuits ------------------------------------------------------------------------
 
 const SAVES = 'circuit.saves';
-const readSaves = () => { try { return JSON.parse(localStorage.getItem(SAVES) || '[]'); } catch { return []; } };
-const writeSaves = (s) => { try { localStorage.setItem(SAVES, JSON.stringify(s)); return true; } catch { toast('💾 ✗'); return false; } };
+let _savesCache = null, _madeDirty = false;
+const readSaves = () => {
+  if (_savesCache) return _savesCache;
+  try { _savesCache = JSON.parse(localStorage.getItem(SAVES) || '[]'); } catch { _savesCache = []; }
+  return _savesCache;
+};
+const writeSaves = (s) => {
+  try { localStorage.setItem(SAVES, JSON.stringify(s)); _savesCache = s; return true; } catch { toast('💾 ✗'); return false; }
+};
+const syncMade = () => { if (screen === 'home') { _madeDirty = false; globe.setMade(Object.keys(madeIn())); } else _madeDirty = true; };
 let current = null;   // { id, circuit }
 
 // A save: { id, name, city, updated, road, code } (code: the circuit as its share code; where the browser
@@ -279,7 +295,7 @@ function saveHead() {
     const list = readSaves();
     if (list.some((q) => q.id === current.id)) {
       writeSaves(list.filter((q) => q.id !== current.id));
-      globe.setMade(Object.keys(madeIn()));
+      syncMade();
       if (screen === 'home') fillCard();
     }
     return null;
@@ -294,7 +310,7 @@ function putSave(entry) {
   if (!writeSaves(list)) return false;
   const lost = before.find((s) => s.road && s.id !== entry.id && !list.some((q) => q.id === s.id));
   if (lost) toast('📂 ' + t('savesFull', { name: lost.name || t('untitled') }), 4500);
-  globe.setMade(Object.keys(madeIn()));
+  syncMade();
   if (screen === 'home') fillCard();
   // (the browser is asked, once, not to clear what is stored here when it tidies up by itself)
   if (entry.road && !askedToKeep) { askedToKeep = true; try { navigator.storage.persisted().then((p) => p || navigator.storage.persist()).catch(() => {}); } catch { /* not offered */ } }
@@ -341,12 +357,18 @@ function show(name) {
   $('#editor').hidden = name !== 'editor';
   $('#race').hidden = name !== 'race';
   globe.setActive(name === 'home');
-  if (name === 'home') fillCard();
+  if (name === 'home') {
+    if (_madeDirty) { _madeDirty = false; globe.setMade(Object.keys(madeIn())); }
+    fillCard();
+  }
   editor.active = name === 'editor';
   world.setLook(name === 'race' ? 'race' : 'build');
   renderer.toneMapping = name === 'home' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
   perf.warm = 0;
-  if (name !== 'race') silence();
+  if (name !== 'race') {
+    silence();
+    if (post) post.dispose();
+  }
 }
 
 // ---- home: the globe -------------------------------------------------------------------------
@@ -501,7 +523,8 @@ $('#ed-back').addEventListener('click', () => { saveCurrent(true); leaveRoom(); 
 $('#ed-name').addEventListener('change', (e) => {
   const n = cleanRoomName(e.target.value);
   e.target.value = n;
-  editor.change(['track'], (c) => { c.name = n; });
+  editor.change([], (c) => { c.name = n; });
+  world.updateTrackSign();
 });
 $('#ed-city').addEventListener('click', () => { saveCurrent(true); show('home'); });
 $('#ed-examples').addEventListener('click', showExamples);
@@ -567,34 +590,60 @@ $$('#ed-select [data-sel]').forEach((b) => b.addEventListener('click', () => {
   }));
 })();
 
-function fillEditorUi(light = false) {
-  const c = current?.circuit;
-  if (!c) return;
-  roadButtons();
-  const city = CITY[c.city];
-  $('#ed-name').value = c.name;
-  $('#ed-city').textContent = `${flagOf(city.cc)} ${city.name}`;
-  const lc = $('#ed-sponsor canvas'), g = lc.getContext('2d');
-  g.clearRect(0, 0, 64, 64); drawLogo(g, c.sponsor, 32, 32, 26);
-  $('#ed-rules').innerHTML = `${t('preset_' + c.rules.preset)}<small>${t('laps')}: ${c.rules.laps} · 🏎️ ${c.rules.ai}</small>`;
-  $('#ed-pitreq').classList.toggle('on', c.rules.pitRequired);
-  $('#ed-autokerb').classList.toggle('on', c.autoKerbs);
-  smoothButton();
-  const tyres = ['soft', 'medium', 'hard', 'inter', 'wet'];
-  // the first letter on each tyre, or two where two tyres would share one
-  const first = tyres.map((k) => [...t('tyre_' + k)][0]);
+let _edSpSig = '', _edBtnLang = '', _edRulesSig = '';
+const TYRE_LIST = ['soft', 'medium', 'hard', 'inter', 'wet'];
+function ensureEditorButtons() {
+  const lang = getLang();
+  if (_edBtnLang === lang) return;
+  _edBtnLang = lang;
+  const first = TYRE_LIST.map((k) => [...t('tyre_' + k)][0]);
   const letter = (k, i) => (first.filter((f) => f === first[i]).length > 1 ? [...t('tyre_' + k)].slice(0, 2).join('') : first[i]);
-  $('#ed-tyres').innerHTML = tyres.map((k, i) => `<button class="tyre-btn ${c.rules.compounds.includes(k) ? '' : 'off'}" style="--tc:${COMPOUNDS[k].color}" data-tyre="${k}" title="${t('tyre_' + k)}">${letter(k, i)}</button>`).join('');
-  $$('[data-tyre]').forEach((b) => b.addEventListener('click', () => editor.change([], (cc) => {
+  $('#ed-tyres').innerHTML = TYRE_LIST.map((k, i) => `<button class="tyre-btn" style="--tc:${COMPOUNDS[k].color}" data-tyre="${k}" title="${t('tyre_' + k)}">${letter(k, i)}</button>`).join('');
+  $$('#ed-tyres [data-tyre]').forEach((b) => b.addEventListener('click', () => editor.change([], (cc) => {
     const k = b.dataset.tyre, has = cc.rules.compounds.includes(k);
     if (has && cc.rules.compounds.length > 1) cc.rules.compounds = cc.rules.compounds.filter((x) => x !== k);
     else if (!has) cc.rules.compounds.push(k);
   })));
-  // the weather, and the time of day: two rows, chosen apart
-  $('#ed-weather').innerHTML = WEATHER.map((w) => `<button data-w="${w}" class="${c.rules.weather === w ? 'on' : ''}" title="${t('weather_' + w)}">${WEATHER_ICON[w]}</button>`).join('');
-  $('#ed-time').innerHTML = TIMES.map((w) => `<button data-time="${w}" class="${c.rules.time === w ? 'on' : ''}" title="${t('time_' + w)}">${TIME_ICON[w]}</button>`).join('');
-  $$('[data-w]').forEach((b) => b.addEventListener('click', () => { editor.change([], (cc) => { cc.rules.weather = b.dataset.w; }); world.setWeather(b.dataset.w, c.rules.time); fillEditorUi(true); }));
-  $$('[data-time]').forEach((b) => b.addEventListener('click', () => { editor.change([], (cc) => { cc.rules.time = b.dataset.time; }); world.setWeather(c.rules.weather, b.dataset.time); fillEditorUi(true); }));
+  $('#ed-weather').innerHTML = WEATHER.map((w) => `<button data-w="${w}" title="${t('weather_' + w)}">${WEATHER_ICON[w]}</button>`).join('');
+  $('#ed-time').innerHTML = TIMES.map((w) => `<button data-time="${w}" title="${t('time_' + w)}">${TIME_ICON[w]}</button>`).join('');
+  $$('#ed-weather [data-w]').forEach((b) => b.addEventListener('click', () => {
+    editor.change([], (cc) => { cc.rules.weather = b.dataset.w; });
+    world.setWeather(b.dataset.w, current.circuit.rules.time);
+  }));
+  $$('#ed-time [data-time]').forEach((b) => b.addEventListener('click', () => {
+    editor.change([], (cc) => { cc.rules.time = b.dataset.time; });
+    world.setWeather(current.circuit.rules.weather, b.dataset.time);
+  }));
+}
+
+function fillEditorUi(light = false) {
+  const c = current?.circuit;
+  if (!c) return;
+  roadButtons();
+  ensureEditorButtons();
+  const city = CITY[c.city];
+  const nameEl = $('#ed-name');
+  if (nameEl.value !== c.name) nameEl.value = c.name;
+  const cityTxt = `${flagOf(city.cc)} ${city.name}`;
+  const cityEl = $('#ed-city');
+  if (cityEl.textContent !== cityTxt) cityEl.textContent = cityTxt;
+  const spSig = JSON.stringify(c.sponsor);
+  if (spSig !== _edSpSig) {
+    _edSpSig = spSig;
+    const lc = $('#ed-sponsor canvas'), g = lc.getContext('2d');
+    g.clearRect(0, 0, 64, 64); drawLogo(g, c.sponsor, 32, 32, 26);
+  }
+  const rulesSig = `${c.rules.preset}|${c.rules.laps}|${c.rules.ai}|${getLang()}`;
+  if (rulesSig !== _edRulesSig) {
+    _edRulesSig = rulesSig;
+    $('#ed-rules').innerHTML = `${t('preset_' + c.rules.preset)}<small>${t('laps')}: ${c.rules.laps} · 🏎️ ${c.rules.ai}</small>`;
+  }
+  $('#ed-pitreq').classList.toggle('on', c.rules.pitRequired);
+  $('#ed-autokerb').classList.toggle('on', c.autoKerbs);
+  smoothButton();
+  $$('#ed-tyres [data-tyre]').forEach((b) => b.classList.toggle('off', !c.rules.compounds.includes(b.dataset.tyre)));
+  $$('#ed-weather [data-w]').forEach((b) => b.classList.toggle('on', c.rules.weather === b.dataset.w));
+  $$('#ed-time [data-time]').forEach((b) => b.classList.toggle('on', c.rules.time === b.dataset.time));
   if (light) return;
   const bld = ['hotel', 'waterfront', 'house', 'block', 'skyscraper', 'ferris', 'fountain', 'statue', 'balloon', 'marshal'];
   $('#ed-buildings').innerHTML = bld.map((k) => `<button class="tool" data-tool="place:${k}">${PROP_ICONS[k]}<small data-t="prop_${k}"></small></button>`).join('');
@@ -608,23 +657,30 @@ function fillEditorUi(light = false) {
   $('#ed-examples').hidden = editor.readOnly;
 }
 
+const _tplCache = new Map();
 function showExamples() {
   modal(`<h2>🗺️ <span data-t="examples"></span></h2><div class="tpls">${TEMPLATE_ORDER.map((id) => `<button data-tpl="${id}"><canvas width="160" height="110"></canvas>${TEMPLATES[id].icon} <span data-t="tpl_${id}"></span></button>`).join('')}</div><div class="row"><button class="big" data-close data-t="close"></button></div>`, (b, close) => {
     $$('[data-tpl]', b).forEach((x) => {
-      const T = build({ pts: TEMPLATES[x.dataset.tpl].pts });
-      const g = $('canvas', x).getContext('2d');
-      if (T) {
-        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-        for (let i = 0; i < T.n; i++) { minX = Math.min(minX, T.x[i]); maxX = Math.max(maxX, T.x[i]); minY = Math.min(minY, T.y[i]); maxY = Math.max(maxY, T.y[i]); }
-        const k = Math.min(140 / (maxX - minX), 90 / (maxY - minY));
-        g.lineJoin = 'round';
-        for (const [w, col] of [[10, '#1b1b2f'], [6, '#9aa3ad']]) {
-          g.beginPath();
-          for (let i = 0; i <= T.n; i++) { const j = i % T.n; const px = 80 + (T.x[j] - (minX + maxX) / 2) * k, py = 55 + (T.y[j] - (minY + maxY) / 2) * k; i ? g.lineTo(px, py) : g.moveTo(px, py); }
-          g.strokeStyle = col; g.lineWidth = w; g.stroke();
+      const id = x.dataset.tpl, g = $('canvas', x).getContext('2d');
+      let cached = _tplCache.get(id);
+      if (!cached) {
+        cached = document.createElement('canvas'); cached.width = 160; cached.height = 110;
+        const cg = cached.getContext('2d'), T = build({ pts: TEMPLATES[id].pts });
+        if (T) {
+          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+          for (let i = 0; i < T.n; i++) { minX = Math.min(minX, T.x[i]); maxX = Math.max(maxX, T.x[i]); minY = Math.min(minY, T.y[i]); maxY = Math.max(maxY, T.y[i]); }
+          const k = Math.min(140 / (maxX - minX), 90 / (maxY - minY));
+          cg.lineJoin = 'round';
+          for (const [w, col] of [[10, '#1b1b2f'], [6, '#9aa3ad']]) {
+            cg.beginPath();
+            for (let i = 0; i <= T.n; i++) { const j = i % T.n; const px = 80 + (T.x[j] - (minX + maxX) / 2) * k, py = 55 + (T.y[j] - (minY + maxY) / 2) * k; i ? cg.lineTo(px, py) : cg.moveTo(px, py); }
+            cg.strokeStyle = col; cg.lineWidth = w; cg.stroke();
+          }
         }
+        _tplCache.set(id, cached);
       }
-      x.addEventListener('click', () => { close(); busy('busy_build', () => { editor.applyTemplate(x.dataset.tpl); setTool('move'); }); });
+      g.drawImage(cached, 0, 0);
+      x.addEventListener('click', () => { close(); busy('busy_build', () => { editor.applyTemplate(id); setTool('move'); }); });
     });
   });
 }
@@ -686,7 +742,7 @@ function showSponsor() {
     $$('#sp-fg button', b).forEach((x) => x.addEventListener('click', () => { sp.fg = x.dataset.c; draw(); }));
     $$('#sp-icon button', b).forEach((x) => x.addEventListener('click', () => { sp.icon = x.dataset.i; draw(); }));
     $('#sp-text', b).addEventListener('input', (e) => { sp.text = cleanPlayerName(e.target.value).toUpperCase().slice(0, 10); draw(); });
-    $('#sp-ok', b).addEventListener('click', () => { close(); editor.change(['track'], (cc) => { cc.sponsor = sp; }); fillEditorUi(); });
+    $('#sp-ok', b).addEventListener('click', () => { close(); editor.change([], (cc) => { cc.sponsor = sp; }); world.updateTrackSign(); });
     draw();
   });
 }
@@ -749,7 +805,6 @@ function showRules() {
       editor.change(otChanged ? ['track'] : [], (cc) => { cc.rules = sanitizeRules(r); });
       keep.set('cm-rules', JSON.stringify(sanitizeRules(r)));
       if (weatherChanged) world.setWeather(r.weather, r.time);
-      fillEditorUi();
     });
     paint();
   });
@@ -973,7 +1028,7 @@ xr.onEnd = () => resize();
 
 // ---- the loop --------------------------------------------------------------------------------------
 
-let last = performance.now();
+let last = performance.now(), edDrawAt = 0, pauseDrawAt = 0;
 let boardT = 0;
 renderer.setAnimationLoop((now) => {
   // (real: what the race is owed, in full; dt: what the picture moves on by)
@@ -1000,13 +1055,19 @@ renderer.setAnimationLoop((now) => {
     globe.update(dt);
     globe.render();
   } else if (screen === 'editor') {
+    const active = editor.isActive ? editor.isActive(now) : true;
+    // When idle in editor (e.g. reading menus or modal open), throttle WebGL renders to ~20fps to save GPU/battery
+    if (!active && now - edDrawAt < 50) return;
+    edDrawAt = now;
     if (editor.spin) editor.cam.yaw += dt * 0.15;
     editor.updateCamera(dt);
     world.update(dt);
     renderer.render(world.scene, world.camera);
   } else if (screen === 'race') {
+    if (racer.paused && now - pauseDrawAt < 66) return;
+    if (racer.paused) pauseDrawAt = now;
     racer.frame(dt, real);
-    watchSpeed(dt);
+    if (!racer.paused) watchSpeed(dt);
     if (room && racer.race) {
       room.tick(dt, racer.race);
       if (room.isHost && racer.race.phase === 'done' && !racer.raceDoneSent) { racer.raceDoneSent = true; room.done(); }

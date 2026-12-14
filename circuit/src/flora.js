@@ -3,7 +3,7 @@
 // are nanoprix's (client/flora.js), in its units: a tree there is about two units tall, and is
 // scaled to metres here. Its far-off pictures of trees are left out: a circuit has a few hundred
 // trees at most, all drawn as they are, joined into one mesh by the world.
-import { THREE } from './gfx.js?v=0a79d32.12142214';
+import { THREE } from './gfx.js?v=f37d0e4.12142343';
 
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0);
 const CS = 256, CELLS = 4; // the cards' texture: 4 × 4 cells of 256
@@ -139,9 +139,9 @@ function stonePine(seed) {
   G.tube(curve(new V3(0, 0, 0), lean, 0.0, 6, 0.065, 0.042, 0.03, R).map((e, k) => (k ? e : [e[0], e[1] * 1.4])), 7, bark);
   const ends = []; for (let k = 0; k < 4; k++) { const a = (k / 4) * 6.28 + R() * 0.8, end = new V3(lean.x + Math.cos(a) * (0.42 + R() * 0.22), 1.32 + R() * 0.08, lean.z + Math.sin(a) * (0.42 + R() * 0.22)); G.tube(curve(lean.clone(), end, 0.08, 4, 0.034, 0.012, 0.02, R), 5, bark); ends.push(end); }
   ends.push(lean.clone().setY(1.38)); const out = (p) => new V3((p.x - C.x) * 0.35, (p.y - C.y + 0.25) * 2.2, (p.z - C.z) * 0.35).normalize();
-  for (let k = 0; k < 30; k++) { const a = R() * 6.28, r = Math.sqrt(R()) * 0.98, p = new V3(Math.cos(a) * r + lean.x * 0.6, 1.44 + 0.12 * (1 - r * r) + (R() - 0.5) * 0.06, Math.sin(a) * r + lean.z * 0.6);
+  for (let k = 0; k < 18; k++) { const a = R() * 6.28, r = Math.sqrt(R()) * 0.98, p = new V3(Math.cos(a) * r + lean.x * 0.6, 1.44 + 0.12 * (1 - r * r) + (R() - 0.5) * 0.06, Math.sin(a) * r + lean.z * 0.6);
     let e = ends[0], ed = 1e9; for (const s of ends) { const d = s.distanceToSquared(p); if (d < ed) { ed = d; e = s; } } if (r > 0.3) G.tube(curve(e, p, 0.02, 2, 0.012, 0.004, 0.01, R), 4, bark);
-    for (let q = 0; q < 7; q++) { const c = p.clone().add(inBall(R).multiply(new V3(0.17, 0.06, 0.17))), n = UP.clone().addScaledVector(unit(R), 0.65).addScaledVector(out(c), 0.3).normalize(), [ax, ay] = across(n, R), s = 0.2 * (0.8 + R() * 0.4); G.card(c, ax.multiplyScalar(s), ay.multiplyScalar(s), CELL.needle, jitter(R, [0.29, 0.32, 0.18]), 1, (v) => out(v).multiplyScalar(0.8).addScaledVector(n, 0.2).normalize()); } }
+    for (let q = 0; q < 6; q++) { const c = p.clone().add(inBall(R).multiply(new V3(0.17, 0.06, 0.17))), n = UP.clone().addScaledVector(unit(R), 0.65).addScaledVector(out(c), 0.3).normalize(), [ax, ay] = across(n, R), s = 0.25 * (0.8 + R() * 0.4); G.card(c, ax.multiplyScalar(s), ay.multiplyScalar(s), CELL.needle, jitter(R, [0.29, 0.32, 0.18]), 1, (v) => out(v).multiplyScalar(0.8).addScaledVector(n, 0.2).normalize()); } }
   return G;
 }
 
@@ -177,9 +177,9 @@ function cypress(seed, old = false) {
   }
   // Overlapping pairs, each with a shadowed skirt and a yellow-green growing tip.
   // Stagger heights around the trunk so the paired sprays never form horizontal rings.
-  for (let i = 0; i < 238; i++) {
-    const t = (i + R()) / 238, a = i * 2.39996 + phase + R() * 0.26, n = radial(a);
-    const r = radius(t, a), s = (0.106 + R() * 0.045) * (0.34 + 0.66 * Math.min(1, r / 0.21));
+  for (let i = 0; i < 120; i++) {
+    const t = (i + R()) / 120, a = i * 2.39996 + phase + R() * 0.26, n = radial(a);
+    const r = radius(t, a), s = (0.14 + R() * 0.058) * (0.34 + 0.66 * Math.min(1, r / 0.21));
     const y = base + 0.075 + t * (H - base - 0.15), c = axis(y).addScaledVector(n, r * (0.85 + R() * 0.14));
     const across = UP.clone().cross(n), lift = 0.04 + R() * 0.21;
     const value = 0.105 + t * 0.065 + R() * 0.043;
@@ -268,7 +268,7 @@ const CHOICE = {
   willow: [['willow', 5.6]],
   bush: [['boxwood', 7.5], ['laurel', 7], ['oleander', 7], ['rose', 8], ['hydrangea', 7.5], ['boxwood', 9]],
 };
-const VARIANTS = 3, shapes = new Map();
+const VARIANTS = 2, shapes = new Map();
 let material = null;
 export function floraMaterial() {
   if (material) return material;

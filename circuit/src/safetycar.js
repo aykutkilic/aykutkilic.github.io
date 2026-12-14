@@ -1,6 +1,6 @@
 // The safety car: a silver sports coupé with a light bar, made in code. It
 // faces +x like the race cars; the racer puts it on the track while it is out.
-import { THREE, canvasTex } from './gfx.js?v=0a79d32.12142214';
+import { THREE, canvasTex } from './gfx.js?v=f37d0e4.12142343';
 
 const L = 4.6, W = 1.95;
 // its side, from the front bumper (x = +L/2) to the back
@@ -52,27 +52,36 @@ export function safetyCarModel() {
   // lights: white at the front, red at the back
   const head = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#fff4d6', emissiveIntensity: 1.2 });
   const tail = new THREE.MeshStandardMaterial({ color: '#ff2a2a', emissive: '#ff1a1a', emissiveIntensity: 1.2 });
+  const headG = new THREE.BoxGeometry(0.08, 0.1, 0.36), tailG = new THREE.BoxGeometry(0.08, 0.1, 0.42);
   for (const z of [-0.62, 0.62]) {
-    const h = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.36), head); h.position.set(2.38, 0.62, z); group.add(h);
-    const t = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.42), tail); t.position.set(-2.4, 0.8, z); group.add(t);
+    const h = new THREE.Mesh(headG, head); h.position.set(2.38, 0.62, z); group.add(h);
+    const t = new THREE.Mesh(tailG, tail); t.position.set(-2.4, 0.8, z); group.add(t);
   }
   // the light bar on the roof: two halves that flash in turn
   const bar = new THREE.Group();
   bar.add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.07, 1.25), dark));
-  const lamps = [];
+  const lamps = [], lampG = new THREE.BoxGeometry(0.28, 0.12, 0.5);
   for (const [z, col] of [[-0.32, '#ffb300'], [0.32, '#ffd23b']]) {
     const m = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.2, transparent: true, opacity: 0.9 });
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.5), m);
+    const lamp = new THREE.Mesh(lampG, m);
     lamp.position.set(0, 0.08, z);
     bar.add(lamp); lamps.push(m);
   }
   bar.position.set(-0.55, 1.42, 0);
   group.add(bar);
-  // a glow under each lamp, seen from afar
-  const glow = new THREE.PointLight('#ffc23b', 0, 18, 2);
-  glow.position.set(-0.55, 1.8, 0);
+  // a glow over the light bar, seen from afar (additive sprite avoids dynamic PointLight shader recompilation)
+  const glowTex = canvasTex(64, 64, (g, w, h) => {
+    const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    gr.addColorStop(0, 'rgba(255,210,75,0.85)'); gr.addColorStop(0.4, 'rgba(255,179,0,0.35)'); gr.addColorStop(1, 'rgba(255,179,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  });
+  const glowMat = new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.85, toneMapped: false });
+  const glow = new THREE.Sprite(glowMat);
+  glow.position.set(-0.55, 1.7, 0);
+  glow.scale.set(2.6, 2.6, 1);
   group.add(glow);
-  group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  body.castShadow = true; cabin.castShadow = true;
+  for (const w of wheels) w.children[0].castShadow = true;
   group.visible = false;
   let t = 0;
   return {
@@ -82,7 +91,7 @@ export function safetyCarModel() {
       const on = Math.floor(t * 5) % 2;
       lamps[0].emissiveIntensity = on ? 3 : 0.15;
       lamps[1].emissiveIntensity = on ? 0.15 : 3;
-      glow.intensity = 6 + Math.sin(t * 31) * 2;
+      glowMat.opacity = 0.65 + Math.sin(t * 31) * 0.22;
       for (const w of wheels) w.rotation.z -= (v / 0.34) * dt;
     },
   };

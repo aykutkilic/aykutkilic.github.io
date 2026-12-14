@@ -9,8 +9,8 @@
 // once and shared by every car (merged by part, so a car is a handful of draw
 // calls); only its materials differ. carModel() returns the same pieces as
 // before ({ group, body, wheels, flap, glow, shadow, helm }) for updateCar().
-import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=0a79d32.12142214';
-import { carbon, rim } from './textures.js?v=0a79d32.12142214';
+import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=f37d0e4.12142343';
+import { carbon, rim } from './textures.js?v=f37d0e4.12142343';
 
 export const WHEEL_R = 0.36;
 
@@ -244,13 +244,16 @@ function shape() {
   // wheels: a shouldered tyre, rim faces, the compound stripe
   const tyre = (W) => {
     const pr = [[0.235, -W / 2], [0.33, -W / 2], [0.352, -W / 2 + 0.025], [WHEEL_R, -W / 2 + 0.06], [WHEEL_R, W / 2 - 0.06], [0.352, W / 2 - 0.025], [0.33, W / 2], [0.235, W / 2]];
-    return new THREE.LatheGeometry(pr.map(([r, y]) => new THREE.Vector2(r, y)), 36).rotateX(Math.PI / 2);
+    return new THREE.LatheGeometry(pr.map(([r, y]) => new THREE.Vector2(r, y)), 24).rotateX(Math.PI / 2);
   };
-  const faces = (W) => merge([new THREE.CircleGeometry(0.235, 24).translate(0, 0, W / 2 - 0.03), new THREE.CircleGeometry(0.235, 24).rotateY(Math.PI).translate(0, 0, -W / 2 + 0.03)]);
-  const stripe = (W) => merge([new THREE.RingGeometry(0.27, 0.292, 36).translate(0, 0, W / 2 + 0.002), new THREE.RingGeometry(0.27, 0.292, 36).rotateY(Math.PI).translate(0, 0, -W / 2 - 0.002)]);
+  const faces = (W) => merge([new THREE.CircleGeometry(0.235, 20).translate(0, 0, W / 2 - 0.03), new THREE.CircleGeometry(0.235, 20).rotateY(Math.PI).translate(0, 0, -W / 2 + 0.03)]);
+  const stripe = (W) => merge([new THREE.RingGeometry(0.27, 0.292, 24).translate(0, 0, W / 2 + 0.002), new THREE.RingGeometry(0.27, 0.292, 24).rotateY(Math.PI).translate(0, 0, -W / 2 - 0.002)]);
   SHAPE.wheel = { front: { tyre: tyre(0.3), face: faces(0.3), stripe: stripe(0.3) }, rear: { tyre: tyre(0.4), face: faces(0.4), stripe: stripe(0.4) } };
   SHAPE.flap = new THREE.BoxGeometry(0.24, 0.03, 1.0).translate(-0.12, 0, 0);
   SHAPE.flap.rotateZ(-0.55);
+  SHAPE.lightGeo = new THREE.BoxGeometry(0.03, 0.06, 0.14);
+  SHAPE.shadowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  SHAPE.glowGeo = new THREE.ConeGeometry(0.09, 0.9, 8).rotateZ(Math.PI / 2).translate(-3.0, 0.42, 0);
   return SHAPE;
 }
 
@@ -269,7 +272,7 @@ function sharedMats() {
   shared.lightOff = new THREE.MeshStandardMaterial({ color: '#3a0d0d', roughness: 0.3 });
   return shared;
 }
-const paint = (color) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.06 });
+const paint = (color) => { const m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, metalness: 0.25, clearcoat: 1, clearcoatRoughness: 0.06 }); m.userData.ownMat = true; return m; };
 function accentOf(color) {
   const c = new THREE.Color(color), hsl = {};
   c.getHSL(hsl);
@@ -284,7 +287,21 @@ function numberTex(n, color) {
     g.fillText(String(n), w / 2, h / 2 + 6);
   });
 }
-const decalMat = (map) => new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false });
+const decalMat = (map, own = true) => {
+  const m = new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false });
+  if (own) m.userData.ownMat = true;
+  return m;
+};
+let _spKey = '', _spMat = null;
+function sponsorMatOf(sponsor) {
+  if (!sponsor) return null;
+  const k = JSON.stringify(sponsor);
+  if (k === _spKey && _spMat) return _spMat;
+  if (_spMat) { _spMat.map?.dispose(); _spMat.dispose(); }
+  _spKey = k;
+  _spMat = decalMat(canvasTex(128, 128, (c) => drawLogo(c, sponsor, 64, 64, 54)), false);
+  return _spMat;
+}
 
 // ---- the model -------------------------------------------------------------------------------
 
@@ -295,11 +312,13 @@ export function carModel({ color = '#ff3b3b', number = 1, sponsor = null, helmet
   const body = new THREE.Group();
   body.rotation.order = 'ZXY';
   g.add(body);
+  const helmMat = new THREE.MeshPhysicalMaterial({ color: helmet, roughness: 0.25, clearcoat: 1 });
+  helmMat.userData.ownMat = true;
   const mats = {
     paint: paint(color), accent: paint(accentOf(color)), carbon: M.carbon, black: M.black, inlet: M.inlet,
-    helmet: new THREE.MeshPhysicalMaterial({ color: helmet, roughness: 0.25, clearcoat: 1 }), visor: M.visor,
-    number: decalMat(numberTex(number, color)),
-    sponsor: sponsor ? decalMat(canvasTex(128, 128, (c) => drawLogo(c, sponsor, 64, 64, 54))) : null,
+    helmet: helmMat, visor: M.visor,
+    number: decalMat(numberTex(number, color), true),
+    sponsor: sponsorMatOf(sponsor),
   };
   for (const [k, geo] of Object.entries(S)) {
     if (!geo.isBufferGeometry || !mats[k]) continue;
@@ -315,7 +334,7 @@ export function carModel({ color = '#ff3b3b', number = 1, sponsor = null, helmet
   flap.castShadow = true;
   body.add(flap);
   // the rain light (blinks while the battery charges or boosts)
-  const light = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.06, 0.14), M.lightOff);
+  const light = new THREE.Mesh(S.lightGeo, M.lightOff);
   light.position.set(-2.62, 0.41, 0);
   body.add(light);
   // wheels
@@ -335,13 +354,15 @@ export function carModel({ color = '#ff3b3b', number = 1, sponsor = null, helmet
   }
   // the dark under the car, where the road sees little sky: under the floor, darkest under each tyre.
   // (The sun's own shadow is the light's doing and comes and goes with the quality; this stays.)
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shadowMat());
+  const shadow = new THREE.Mesh(S.shadowGeo, shadowMat());
   shadow.scale.set(CONTACT.long, 1, CONTACT.wide);
   shadow.position.y = 0.05;
   shadow.renderOrder = -1;
   body.add(shadow);
   // a glow at the exhaust for boost / overtake
-  const glow = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.9, 8).rotateZ(Math.PI / 2).translate(-3.0, 0.42, 0), new THREE.MeshBasicMaterial({ color: '#4fd8ff', transparent: true, opacity: 0.85, toneMapped: false, depthWrite: false }));
+  const glowMat = new THREE.MeshBasicMaterial({ color: '#4fd8ff', transparent: true, opacity: 0.85, toneMapped: false, depthWrite: false });
+  glowMat.userData.ownMat = true;
+  const glow = new THREE.Mesh(S.glowGeo, glowMat);
   glow.visible = false;
   body.add(glow);
   return { group: g, body, wheels, flap, glow, shadow, light, helm: null, spinA: 0, blink: 0 };
@@ -351,8 +372,6 @@ const CONTACT = { long: 7.0, wide: 3.3 };
 let shadowM = null;
 export function shadowMat() {
   if (shadowM) return shadowM;
-  const t0 = canvasTex(64, 64, (c, w, h) => { const gr = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); });
-  t0.dispose();
   // (after nanoprix's client/car-shadow.js: how much of the sky each point of the road under the car is hidden from)
   const cols = 160, rows = 72, data = new Uint8Array(rows * cols * 4), { long, wide } = CONTACT;
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
@@ -373,10 +392,16 @@ export function shadowMat() {
   return shadowM;
 }
 
+const _stripeMats = new Map();
+const _stripeMat = (color) => {
+  let m = _stripeMats.get(color);
+  if (!m) { m = mat(color, { roughness: 0.6 }); _stripeMats.set(color, m); }
+  return m;
+};
 // a wheel's shapes and materials, for the wheels the pit crews carry (pitcrew.js)
 export function wheelParts(front) {
   const W = front ? shape().wheel.front : shape().wheel.rear, M = sharedMats();
-  return { tyre: W.tyre, face: W.face, stripe: W.stripe, tyreMat: M.tyre, rimMat: M.rim, stripeMat: (color) => mat(color, { roughness: 0.6 }) };
+  return { tyre: W.tyre, face: W.face, stripe: W.stripe, tyreMat: M.tyre, rimMat: M.rim, stripeMat: _stripeMat };
 }
 // the compound's colour on the tyre's sidewall stripe
 export function setTyreColor(m, color) { const mm = mat(color, { roughness: 0.6 }); for (const w of m.wheels) w.hub.material = mm; }

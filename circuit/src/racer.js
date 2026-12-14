@@ -1,25 +1,25 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=0a79d32.12142214';
-import { boatsOffRoad } from './circuit.js?v=0a79d32.12142214';
-import { landOf } from './terrain.js?v=0a79d32.12142214';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose } from './sim.js?v=0a79d32.12142214';
-import { RaceStats } from './stats.js?v=0a79d32.12142214';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=0a79d32.12142214';
-import { PitCrew } from './pitcrew.js?v=0a79d32.12142214';
-import { Particles, SkidMarks } from './fx.js?v=0a79d32.12142214';
-import { Mirrors } from './mirror.js?v=0a79d32.12142214';
-import { PEAK_SLIP } from './vehicle.js?v=0a79d32.12142214';
+import { THREE } from './gfx.js?v=f37d0e4.12142343';
+import { boatsOffRoad } from './circuit.js?v=f37d0e4.12142343';
+import { landOf } from './terrain.js?v=f37d0e4.12142343';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose } from './sim.js?v=f37d0e4.12142343';
+import { RaceStats } from './stats.js?v=f37d0e4.12142343';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=f37d0e4.12142343';
+import { PitCrew } from './pitcrew.js?v=f37d0e4.12142343';
+import { Particles, SkidMarks } from './fx.js?v=f37d0e4.12142343';
+import { Mirrors } from './mirror.js?v=f37d0e4.12142343';
+import { PEAK_SLIP } from './vehicle.js?v=f37d0e4.12142343';
 const WX_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' };
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=0a79d32.12142214';
-import { racingLine, speedProfile } from './line.js?v=0a79d32.12142214';
-import { t, applyDom } from './i18n.js?v=0a79d32.12142214';
-import { CAR } from './vehicle.js?v=0a79d32.12142214';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=0a79d32.12142214';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=0a79d32.12142214';
-import { safetyCarModel } from './safetycar.js?v=0a79d32.12142214';
+import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=f37d0e4.12142343';
+import { racingLine, speedProfile } from './line.js?v=f37d0e4.12142343';
+import { t, applyDom } from './i18n.js?v=f37d0e4.12142343';
+import { CAR } from './vehicle.js?v=f37d0e4.12142343';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=f37d0e4.12142343';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=f37d0e4.12142343';
+import { safetyCarModel } from './safetycar.js?v=f37d0e4.12142343';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -27,6 +27,7 @@ const code = (name) => (String(name || '').normalize('NFD').replace(/[^\p{L}]/gu
 const fmt = (s) => { if (!s && s !== 0) return '–'; const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r < 10 ? '0' : ''}${r.toFixed(2)}`; };
 const LINE_N = 70; // pieces of racing line shown ahead of the car (4 m each)
 const HELMETS = ['#ffd23b', '#ffffff', '#ff8a00', '#22c55e', '#2f7bff', '#ff5fb7'];
+const CAM_MODES = [[-7.2, 2.15, 9, 1.0], [-15, 5, 16, 1.2], [-0.32, 1.16, 30, 0.75]];
 
 export class Racer {
   constructor(world, root) {
@@ -44,11 +45,11 @@ export class Racer {
     // the racing line painted on the road ahead of the player's car (a driving aid)
     {
       const g = new THREE.BufferGeometry(), n = LINE_N + 1, idx = [];
-      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
-      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 8), 4));
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 8), 4).setUsage(THREE.DynamicDrawUsage));
       for (let k = 0; k < LINE_N; k++) idx.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2);
       g.setIndex(idx);
-      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 4), 2));
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 4), 2).setUsage(THREE.DynamicDrawUsage));
       // A band a little wider than a car (so it shows either side of the one driving on it), with
       // bright edges and an arrow on every piece pointing the way round. Drawn in its own colours:
       // no fog, no shading, so it reads from the low camera behind the car and far up the road.
@@ -75,6 +76,12 @@ export class Racer {
     this.onExit = null;       // (where) => …
     this.toastT = 0;
     this.camPos = new THREE.Vector3(); this.camLook = new THREE.Vector3();
+    this._camTarget = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
+    this._inputs = new Map();
+    this._mirHide = [];
+    this._lastLineI = -1; this._lastLineV = -1; this._lastLineP = null;
+    this._lastMM = 0;
+    this._hudState = {};
     this.buildHud();
     this.bindKeys();
   }
@@ -97,6 +104,11 @@ export class Racer {
     // the timing: checkpoints round the lap, sectors, top speeds (each screen keeps its own)
     this.stats = new RaceStats(this.race.T.length, circuit.rules.laps, this.race.cars.map((c) => ({ id: c.id, name: c.name, color: c.color })));
     this.secShown = '';
+    this._secKey = '';
+    this._hudState = {};
+    this._lastLineI = -1; this._lastLineV = -1; this._lastLineP = null;
+    this._lastMM = 0;
+    this.gearShown = ''; this.revsShown = -1;
     this.scWas = '';
     this.scCar.group.visible = false;
     this.fx.mat.uniforms.light.value = this.world.air.light;
@@ -169,28 +181,35 @@ export class Racer {
     this.lineMesh.visible = on;
     if (!on) return;
     const T = race.T, n = T.n, e = this.lineEdges, geo = this.lineMesh.geometry.attributes, pos = geo.position, col = geo.color, uv = geo.uv;
-    // (for the tyres as they are now: worn, or wrong for the weather, the braking comes earlier)
-    const dmg = me.damage || 0, P = speedProfile(T, tyreMu(race, me) * (aidsOf(race.rules).pace || 0.94), 1 - 0.3 * dmg, 1 + 0.3 * dmg), v = Math.max(me.v, 8);
-    // (from under the car's nose; the arrows stay where they are on the road as the car passes over them)
+    // Coarsely quantize mu (0.05 steps) to prevent mid-frame speedProfile rebuilds as tyres wear slightly
+    const dmg = me.damage || 0, rawMu = tyreMu(race, me) * (aidsOf(race.rules).pace || 0.94);
+    const qMu = Math.round(rawMu * 20) / 20;
+    const P = speedProfile(T, qMu, 1 - 0.3 * dmg, 1 + 0.3 * dmg), v = Math.max(me.v, 8);
+    const iChanged = me.i !== this._lastLineI;
+    if (!iChanged && P === this._lastLineP && Math.abs(v - this._lastLineV) < 0.25) return;
+    this._lastLineI = me.i; this._lastLineP = P; this._lastLineV = v;
     const first = me.i + 1, v0 = ((first % 64) + 64) % 64;
+    const posArr = pos.array, colArr = col.array, uvArr = uv.array, lim = P.lim, apex = this.lineApex;
     for (let k = 0; k <= LINE_N; k++) {
-      const i = ((first + k) % n + n) % n, r = v / P.lim[i];
-      // green → yellow → red as the car's speed nears and passes what this point allows
+      const i = ((first + k) % n + n) % n, r = v / lim[i];
       const hot = clamp((r - 0.9) / 0.16, 0, 1), cool = clamp((r - 0.78) / 0.12, 0, 1);
-      // (vivid: a traffic light's green, amber and red)
       let R = cool, G = 1 - hot * 0.9, B = 0.1 * (1 - cool);
       let a = Math.min(1, (k + 1) / 2) * Math.min(1, (LINE_N - k) / 14);
       if (show < 2) a *= clamp((r - 0.86) / 0.08, 0, 1);
-      // (the apex of each corner: a white mark across the line)
-      if (this.lineApex[i]) { R = G = B = 1; }
-      for (let s = 0; s < 2; s++) {
-        const o = (k * 2 + s) * 3, c = (k * 2 + s) * 4;
-        pos.array[o] = e[i * 6 + s * 3]; pos.array[o + 1] = e[i * 6 + s * 3 + 1]; pos.array[o + 2] = e[i * 6 + s * 3 + 2];
-        col.array[c] = R; col.array[c + 1] = G; col.array[c + 2] = B; col.array[c + 3] = a;
-        uv.array[(k * 2 + s) * 2] = s; uv.array[(k * 2 + s) * 2 + 1] = v0 + k;
+      if (apex[i]) { R = G = B = 1; }
+      const c0 = k * 8;
+      colArr[c0] = R; colArr[c0 + 1] = G; colArr[c0 + 2] = B; colArr[c0 + 3] = a;
+      colArr[c0 + 4] = R; colArr[c0 + 5] = G; colArr[c0 + 6] = B; colArr[c0 + 7] = a;
+      if (iChanged) {
+        const o0 = k * 6, e0 = i * 6, u0 = k * 4;
+        posArr[o0] = e[e0]; posArr[o0 + 1] = e[e0 + 1]; posArr[o0 + 2] = e[e0 + 2];
+        posArr[o0 + 3] = e[e0 + 3]; posArr[o0 + 4] = e[e0 + 4]; posArr[o0 + 5] = e[e0 + 5];
+        uvArr[u0] = 0; uvArr[u0 + 1] = v0 + k;
+        uvArr[u0 + 2] = 1; uvArr[u0 + 3] = v0 + k;
       }
     }
-    pos.needsUpdate = true; col.needsUpdate = true; uv.needsUpdate = true;
+    if (iChanged) { pos.needsUpdate = true; uv.needsUpdate = true; }
+    col.needsUpdate = true;
   }
 
   // ---- HUD ------------------------------------------------------------------------
@@ -199,15 +218,15 @@ export class Racer {
     const r = this.root;
     r.innerHTML = `
       <div class="hud">
-        <div class="hud-tl"><div class="pos"></div><div class="lapc"></div></div>
+        <div class="hud-tl"><div class="pos"><b class="pos-n"></b><small class="pos-tot"></small></div><div class="lapc"></div></div>
         <div class="tower"><div class="tw-head"><span class="tw-lap"></span><span class="tw-mode"></span></div><div class="tw-rows"></div></div>
         <div class="fl-banner" hidden></div>
         <div class="hud-tc"><div class="flag-banner" hidden></div><div class="toast" hidden></div></div>
         <div class="hud-tr">
-          <div class="tr-info"><canvas class="minimap" width="170" height="170"></canvas><div class="times"></div><div class="secs"></div></div>
+          <div class="tr-info"><canvas class="minimap" width="170" height="170"></canvas><div class="times"><span class="time-cur"></span><br><small class="time-best"></small></div><div class="secs"></div></div>
           <div class="hud-top-btns">
             <button class="mini pitb" data-tt="pitBtn">🔧<span data-t="pitBtn"></span></button>
-            <button class="mini nextt" data-tt="nextTyres"></button>
+            <button class="mini nextt" data-tt="nextTyres"><span class="tdot"></span></button>
             <button class="mini resetb" data-tt="resetCar">↩️</button>
             <button class="mini camb" data-tt="camera">🎥</button>
             <button class="mini tiltb" data-tt="tiltSteer">📱</button>
@@ -259,6 +278,18 @@ export class Racer {
     this.results = r.querySelector('.results');
     this.pauseEl = r.querySelector('.pause-menu');
     this.mini = r.querySelector('.minimap');
+    this.miniCtx = this.mini.getContext('2d');
+    const q = (s) => this.hud.querySelector(s);
+    this.ui = {
+      posN: q('.pos-n'), posTot: q('.pos-tot'), lapc: q('.lapc'), spd: q('.spd'), gear: q('.gear'),
+      revs: [...this.hud.querySelectorAll('.revs i')],
+      timeCur: q('.time-cur'), timeBest: q('.time-best'), secs: q('.secs'),
+      tdot: q('.tyre .tdot'), twear: q('.twear i'), energy: q('.energy i'),
+      otEls: [...this.hud.querySelectorAll('.pad.ot, .leg-ot')],
+      smEls: [...this.hud.querySelectorAll('.pad.sm, .leg-sm')],
+      boost: q('.boost'), pitb: q('.pitb'), fbar: q('.fbar i'), nextDot: q('.nextt .tdot'),
+      twLap: q('.tw-lap'), twMode: q('.tw-mode'), twRows: q('.tw-rows'), twHead: q('.tw-head'),
+    };
     const hold = (sel, key) => {
       const b = r.querySelector(sel);
       const on = (e) => { e.preventDefault(); unlock(); this.touch[key] = true; b.classList.add('on'); };
@@ -411,7 +442,9 @@ export class Racer {
     dt = Math.min(dt, 0.1);
     if (!this.paused) {
       const inp = this.input();
-      const inputs = new Map([[this.me.id, inp]]);
+      this._inputs.clear();
+      this._inputs.set(this.me.id, inp);
+      const inputs = this._inputs;
       // The race keeps its own time (sim.js: ticksDue): as many ticks as the frame took, at any frame rate.
       // (should the ticks themselves ever be what is slow, the rest is let go: the race slows, it does not stall)
       const t0 = performance.now();
@@ -477,21 +510,41 @@ export class Racer {
     // the mirrors, from the driver's seat (not on the lowest quality, nor in a headset: it is the scene drawn once more)
     const mir = this.camMode === 2 && this.world.quality.shadows > 0 && !this.world.renderer.xr.isPresenting && !this.paused;
     this.mirrors.show(this.camMode === 2 && this.world.quality.shadows > 0);
-    if (mir) this.mirrors.render(this.world.renderer, this.world.scene, this.me, [this.models.get(this.me.id).group, this.lineMesh, this.world.rainFx, this.world.snowFx, this.fx.points].filter(Boolean));   // (not the car's own spray and smoke, which the mirrors' eye sits in)
-    if (!this.paused) this.emit(dt);
-    this.fx.update(dt, this.world.camera, this.world.renderer.domElement.height);
-    this.updateHud();
-    this.updateLine();
-    this.updateTower();
-    this.updateSafetyCar(dt);
+    if (mir) {
+      const hide = this._mirHide; hide.length = 0;
+      const myModel = this.models.get(this.me.id);
+      if (myModel) hide.push(myModel.group);
+      if (this.lineMesh) hide.push(this.lineMesh);
+      if (this.world.rainFx) hide.push(this.world.rainFx);
+      if (this.world.snowFx) hide.push(this.world.snowFx);
+      if (this.fx.points) hide.push(this.fx.points);
+      if (this.world.layers.crowd) hide.push(this.world.layers.crowd);
+      if (this.crew?.group) hide.push(this.crew.group);
+      this.mirrors.render(this.world.renderer, this.world.scene, this.me, hide);
+    }
+    if (!this.paused) {
+      this.emit(dt);
+      this.fx.update(dt, this.world.camera, this.world.renderer.domElement.height);
+      this.updateHud();
+      this.updateLine();
+      this.updateTower();
+      this.updateSafetyCar(dt);
+    }
     // sound
     const me = this.me;
     engineSound(me.rpm || 4500, me.thr || 0, race.phase !== 'done' || !me.finished, me.boosting);
-    let near = 999, other = null;
-    for (const c of race.cars) if (c !== me) { const d = Math.hypot(c.x - me.x, c.y - me.y); if (d < near) { near = d; other = c; } }
+    let near2 = 999 * 999, other = null;
+    for (let i = 0; i < race.cars.length; i++) {
+      const c = race.cars[i];
+      if (c === me) continue;
+      const dx = c.x - me.x, dy = c.y - me.y, d2 = dx * dx + dy * dy;
+      if (d2 < near2) { near2 = d2; other = c; }
+    }
     if (other) {
+      const near = Math.sqrt(near2);
       // how fast the gap to it is closing, along the line between the two cars
-      const ux = (other.x - me.x) / (near || 1), uy = (other.y - me.y) / (near || 1);
+      const invN = near > 1e-4 ? 1 / near : 1;
+      const ux = (other.x - me.x) * invN, uy = (other.y - me.y) * invN;
       const closing = (Math.cos(me.yaw) * me.v - Math.cos(other.yaw) * other.v) * ux + (Math.sin(me.yaw) * me.v - Math.sin(other.yaw) * other.v) * uy;
       othersSound(near, other.rpm || 4500 + Math.abs(other.v) * 90, closing);
     } else othersSound(999, 4500);
@@ -523,10 +576,12 @@ export class Racer {
           c.skidding = rear > 0.02 || front > 0.02;
           m.group.updateMatrixWorld(true);
           const up = SK_UP.setFromMatrixColumn(m.body.matrixWorld, 1), sd = SK_SIDE.setFromMatrixColumn(m.body.matrixWorld, 2);
-          m.wheels.forEach((w, k) => {
+          const keys = c._skidKeys || (c._skidKeys = [c.id + ':0', c.id + ':1', c.id + ':2', c.id + ':3']);
+          for (let k = 0; k < m.wheels.length; k++) {
+            const w = m.wheels[k];
             const p = w.pivot.getWorldPosition(SK_P).addScaledVector(up, -WHEEL_R + 0.035);
-            this.skid.mark(c.id + ':' + k, p.x, p.y, p.z, sd.x, sd.z, w.front ? 0.15 : 0.2, w.front ? front : rear);
-          });
+            this.skid.mark(keys[k], p.x, p.y, p.z, sd.x, sd.z, w.front ? 0.15 : 0.2, w.front ? front : rear);
+          }
         }
       }
       const kind = off ? 'dust' : slide ? 'smoke' : rain && v > 14 ? 'spray' : null;
@@ -535,11 +590,11 @@ export class Racer {
       const fx = Math.cos(c.yaw), fy = Math.sin(c.yaw), nx = -fy, ny = fx;
       while (c.fxAcc >= 1) {
         c.fxAcc--;
-        const side = Math.random() < 0.5 ? -1 : 1, r = () => Math.random() - 0.5;
+        const side = Math.random() < 0.5 ? -1 : 1;
         const px = c.x - fx * 1.8 + nx * side * 0.78, py = c.y - fy * 1.8 + ny * side * 0.78;
-        if (kind === 'dust') this.fx.spawn(px, c.h + 0.2, py, -fx * v * 0.1 + r() * 1.5, 0.4 + Math.random() * 0.6, -fy * v * 0.1 + r() * 1.5, 0.7, 1.8, 1.0, c.surface === 'sand' ? '#b9a479' : '#7d7357', 0.16);
-        else if (kind === 'smoke') this.fx.spawn(px, c.h + 0.3, py, -fx * v * 0.08 + r(), 0.4 + Math.random() * 0.5, -fy * v * 0.08 + r(), 0.9, 3.4, 1.7, '#dcdcdc', 0.42);
-        else this.fx.spawn(c.x - fx * 2.6 + r() * 1.2, c.h + 0.5, c.y - fy * 2.6 + r() * 1.2, fx * v * 0.55, 0.5, fy * v * 0.55, 1.5, 4.5, 0.75, '#e8edf3', 0.22);
+        if (kind === 'dust') this.fx.spawn(px, c.h + 0.2, py, -fx * v * 0.1 + (Math.random() - 0.5) * 1.5, 0.4 + Math.random() * 0.6, -fy * v * 0.1 + (Math.random() - 0.5) * 1.5, 0.7, 1.8, 1.0, c.surface === 'sand' ? '#b9a479' : '#7d7357', 0.16);
+        else if (kind === 'smoke') this.fx.spawn(px, c.h + 0.3, py, -fx * v * 0.08 + (Math.random() - 0.5), 0.4 + Math.random() * 0.5, -fy * v * 0.08 + (Math.random() - 0.5), 0.9, 3.4, 1.7, '#dcdcdc', 0.42);
+        else this.fx.spawn(c.x - fx * 2.6 + (Math.random() - 0.5) * 1.2, c.h + 0.5, c.y - fy * 2.6 + (Math.random() - 0.5) * 1.2, fx * v * 0.55, 0.5, fy * v * 0.55, 1.5, 4.5, 0.75, '#e8edf3', 0.22);
       }
     }
   }
@@ -606,9 +661,8 @@ export class Racer {
   // a car's gap is how long ago the leader passed where it is now. Every screen
   // works it out from the cars' progress, so friends in a room see it too.
   towerReset() {
-    const T = this.race.T;
-    this.tw = { seg: 4, stamps: [], next: 0, places: new Map(), flash: new Map(), fastest: 0, rows: new Map() };
-    const box = this.hud.querySelector('.tw-rows');
+    this.tw = { seg: 4, stamps: [], next: 0, places: new Map(), flash: new Map(), fastest: 0, rows: new Map(), lastLap: '', lastMode: '', lastH: -1 };
+    const box = this.ui.twRows;
     box.innerHTML = '';
     for (const c of this.race.cars) {
       const el = document.createElement('div');
@@ -616,7 +670,7 @@ export class Racer {
       el.style.setProperty('--tc', c.color);
       el.innerHTML = `<b class="tw-p"></b><i class="tw-bar"></i><span class="tw-name">${code(c.name)}</span><span class="tw-tyre"></span><span class="tw-gap"></span>`;
       box.appendChild(el);
-      this.tw.rows.set(c.id, el);
+      this.tw.rows.set(c.id, { el, p: el.querySelector('.tw-p'), ty: el.querySelector('.tw-tyre'), gap: el.querySelector('.tw-gap'), comp: '', y: -1, h: -1, txt: '' });
     }
     this.hud.querySelector('.tower').onclick = (e) => {
       // the header switches between the gap to the leader and to the car ahead; the rows, all cars or a few
@@ -641,31 +695,41 @@ export class Racer {
   updateTower() {
     const race = this.race, tw = this.tw;
     if (!tw) return;
-    const list = standings(race), leader = list[0];
+    // Fast O(C) leader & fastest-lap check on every frame (no array allocation / sort!)
+    const cars = race.cars;
+    let leader = cars[0] || null, fl = null;
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      if (c.place === 1) leader = c;
+      if (c.best && (!fl || c.best < fl.best)) fl = c;
+    }
     // the leader's stamps, as it goes past each point
     if (race.phase === 'race' && leader) for (let k = Math.floor(Math.max(0, leader.prog) / tw.seg); tw.stamps.length <= k;) tw.stamps.push(race.t);
     // the fastest lap: a purple banner when it falls
-    let fl = null;
-    for (const c of race.cars) if (c.best && (!fl || c.best < fl.best)) fl = c;
     if (fl && fl.best !== tw.fastest) {
-      if (tw.fastest || race.cars.length > 1) this.banner(`⏱ ${t('fastestLap')} · ${esc(fl.name)} ${fmt(fl.best)}`);
+      if (tw.fastest || cars.length > 1) this.banner(`⏱ ${t('fastestLap')} · ${esc(fl.name)} ${fmt(fl.best)}`);
       tw.fastest = fl.best; tw.flId = fl.id;
     }
     // (four times a second, as a broadcast's tower ticks)
     if (race.t < tw.next) return;
     tw.next = race.t + 0.25;
-    const q = (s) => this.hud.querySelector(s);
-    q('.tw-lap').textContent = `${t('tw_lap')} ${Math.min(race.rules.laps, (leader?.lap || 0) + 1)}/${race.rules.laps}`;
-    q('.tw-mode').textContent = this.towerInterval ? t('tw_int') : t('tw_gap');
+    const list = standings(race);
+    leader = list[0];
+    const lapTxt = `${t('tw_lap')} ${Math.min(race.rules.laps, (leader?.lap || 0) + 1)}/${race.rules.laps}`;
+    if (lapTxt !== tw.lastLap) { tw.lastLap = lapTxt; this.ui.twLap.textContent = lapTxt; }
+    const modeTxt = this.towerInterval ? t('tw_int') : t('tw_gap');
+    if (modeTxt !== tw.lastMode) { tw.lastMode = modeTxt; this.ui.twMode.textContent = modeTxt; }
     // a phone shows the leader and the cars round the player, unless tapped open
-    const compact = !this.towerFull && innerHeight < 620 && list.length > 5;
+    const vh = innerHeight;
+    const compact = !this.towerFull && vh < 620 && list.length > 5;
     const mi = list.indexOf(this.me);
     const shown = compact ? list.filter((c, i) => i === 0 || Math.abs(i - mi) <= 1 || (mi <= 1 && i <= 3)) : list;
-    const rowH = compact || innerHeight < 620 ? 20 : 24;
+    const rowH = compact || vh < 620 ? 20 : 24;
     let prevGap = 0;
-    list.forEach((c, i) => {
-      const el = tw.rows.get(c.id);
-      if (!el) return;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i], row = tw.rows.get(c.id);
+      if (!row) continue;
+      const el = row.el;
       const gap = this.gapOf(c, leader);
       // places won and lost flash for a few seconds
       const was = tw.places.get(c.id);
@@ -676,15 +740,18 @@ export class Racer {
       el.classList.toggle('down', !!(live && !f.up));
       el.classList.toggle('fl', c.id === tw.flId);
       el.classList.toggle('pit', !!c.pit?.state);
-      const k = shown.indexOf(c);
+      const k = compact ? shown.indexOf(c) : i;
       el.hidden = k < 0;
-      el.style.top = `${Math.max(0, k) * rowH}px`;
-      el.style.height = `${rowH}px`;
-      el.querySelector('.tw-p').textContent = c.place;
+      const y = Math.max(0, k) * rowH;
+      if (y !== row.y) { row.y = y; el.style.transform = `translateY(${y}px)`; }
+      if (rowH !== row.h) { row.h = rowH; el.style.height = `${rowH}px`; }
+      if (row.place !== c.place) { row.place = c.place; row.p.textContent = c.place; }
       const comp = COMPOUNDS[c.tyre?.c] ? c.tyre.c : 'medium';
-      const ty = el.querySelector('.tw-tyre');
-      ty.style.setProperty('--c', COMPOUNDS[comp].color);
-      ty.textContent = [...t('tyre_' + comp)][0];
+      if (row.comp !== comp) {
+        row.comp = comp;
+        row.ty.style.setProperty('--c', COMPOUNDS[comp].color);
+        row.ty.textContent = [...t('tyre_' + comp)][0];
+      }
       let txt;
       if (c.finished) txt = '🏁';
       else if (c.pit?.state) txt = t('tw_pit');
@@ -692,10 +759,11 @@ export class Racer {
       else if (gap.laps) txt = t('tw_lapped', { n: gap.laps });
       else txt = '+' + (this.towerInterval && typeof prevGap === 'number' ? Math.max(0, gap - prevGap) : gap).toFixed(gap < 60 ? 3 : 1);
       if (c.finished && i > 0 && typeof gap === 'number') txt = '+' + gap.toFixed(3);
-      el.querySelector('.tw-gap').textContent = txt;
+      if (txt !== row.txt) { row.txt = txt; row.gap.textContent = txt; }
       prevGap = gap;
-    });
-    q('.tw-rows').style.height = `${shown.length * rowH}px`;
+    }
+    const totH = shown.length * rowH;
+    if (totH !== tw.lastH) { tw.lastH = totH; this.ui.twRows.style.height = `${totH}px`; }
   }
 
   // the safety car on the road, and what the race director says
@@ -740,51 +808,89 @@ export class Racer {
   }
 
   updateHud() {
-    const race = this.race, me = this.me, q = (s) => this.hud.querySelector(s);
+    const race = this.race, me = this.me, ui = this.ui, S = this._hudState;
     const n = race.cars.length;
-    q('.pos').innerHTML = `<b>${me.place}</b><small>/${n}</small>`;
-    q('.lapc').textContent = t('lap', { n: clamp(me.lap + 1, 1, race.rules.laps), total: race.rules.laps });
-    q('.spd').textContent = Math.round(Math.hypot(me.v, me.vl || 0) * 3.6);
+    if (S.place !== me.place) { S.place = me.place; ui.posN.textContent = String(me.place); }
+    if (S.tot !== n) { S.tot = n; ui.posTot.textContent = `/${n}`; }
+    const lapNow = clamp(me.lap + 1, 1, race.rules.laps);
+    if (S.lap !== lapNow || S.laps !== race.rules.laps) { S.lap = lapNow; S.laps = race.rules.laps; ui.lapc.textContent = t('lap', { n: lapNow, total: race.rules.laps }); }
+    const spd = Math.round(Math.sqrt(me.v * me.v + (me.vl || 0) * (me.vl || 0)) * 3.6);
+    if (S.spd !== spd) { S.spd = spd; ui.spd.textContent = String(spd); }
     // the gear, and the shift lights: they fill as the engine nears its change-up point
     const gear = me.gear === -1 ? 'R' : race.phase !== 'race' && !me.finished && Math.abs(me.v) < 0.5 ? 'N' : String(me.gear || 1);
-    if (gear !== this.gearShown) { this.gearShown = gear; q('.gear').textContent = gear; }
+    if (gear !== this.gearShown) { this.gearShown = gear; ui.gear.textContent = gear; }
     const lit = Math.round(clamp(((me.rpm || 0) - 6500) / (CAR.shiftUp - 6500), 0, 1) * 10);
-    if (lit !== this.revsShown) { this.revsShown = lit; this.hud.querySelectorAll('.revs i').forEach((el, k) => el.classList.toggle('on', k < lit)); }
-    const cur = race.raceT0 ? race.t - me.lapStart : 0;
-    q('.times').innerHTML = `${fmt(race.phase === 'race' ? cur : 0)}<br><small>⭐ ${fmt(me.best)}</small>`;
-    // the three sectors of this lap (purple: the best of anyone, green: my best, yellow: slower), and
-    // how the lap stands against my best
+    if (lit !== this.revsShown) { this.revsShown = lit; for (let k = 0; k < ui.revs.length; k++) ui.revs[k].classList.toggle('on', k < lit); }
+    const cur = race.raceT0 && race.phase === 'race' ? race.t - me.lapStart : 0;
+    const curStr = fmt(cur);
+    if (S.curStr !== curStr) { S.curStr = curStr; ui.timeCur.textContent = curStr; }
+    if (S.best !== me.best) { S.best = me.best; ui.timeBest.textContent = `⭐ ${fmt(me.best)}`; }
+    // the three sectors of this lap (only recompute when checkpoints/events change!)
     const st = this.stats;
     if (st && race.raceT0) {
-      for (const c of race.cars) if (!c.finished || st.cars.get(c.id).t.length <= st.laps * st.N) st.sample(c.id, race.t - race.raceT0, c.prog, Math.abs(c.v));
-      const n = st.lapNow(me.id), now = [0, 1, 2].map((s) => [st.sector(me.id, n, s), st.colour(me.id, n, s)]), k = now.findIndex((x) => !x[0]), d = me.finished ? null : st.delta(me.id);
-      const html = now.map(([v, c], s) => `<i class="${c || (s === k ? 'now' : '')}">${v ? v.toFixed(1) : 'S' + (s + 1)}</i>`).join('') + (d !== null ? `<b class="${d < 0 ? 'up' : 'down'}">${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}</b>` : '');
-      if (html !== this.secShown) { this.secShown = html; q('.secs').innerHTML = html; }
+      const cars = race.cars;
+      for (let i = 0; i < cars.length; i++) {
+        const c = cars[i];
+        if (!c.finished || st.cars.get(c.id).t.length <= st.laps * st.N) st.sample(c.id, race.t - race.raceT0, c.prog, Math.abs(c.v));
+      }
+      const meSt = st.cars.get(me.id);
+      const secKey = `${meSt.t.length}|${st.events.length}|${me.finished ? 1 : 0}`;
+      if (secKey !== this._secKey) {
+        this._secKey = secKey;
+        const ln = st.lapNow(me.id), now = [0, 1, 2].map((s) => [st.sector(me.id, ln, s), st.colour(me.id, ln, s)]), k = now.findIndex((x) => !x[0]), d = me.finished ? null : st.delta(me.id);
+        const html = now.map(([v, c], s) => `<i class="${c || (s === k ? 'now' : '')}">${v ? v.toFixed(1) : 'S' + (s + 1)}</i>`).join('') + (d !== null ? `<b class="${d < 0 ? 'up' : 'down'}">${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}</b>` : '');
+        if (html !== this.secShown) { this.secShown = html; ui.secs.innerHTML = html; }
+      }
     }
     const comp = COMPOUNDS[me.tyre.c];
-    q('.tdot').style.background = comp.color;
-    q('.twear i').style.width = `${Math.round((1 - me.tyre.wear) * 100)}%`;
-    q('.twear i').style.background = me.tyre.wear > 0.7 ? '#ff3b3b' : '#22c55e';
-    q('.energy i').style.width = `${Math.round(me.energy * 100)}%`;
-    // Overtake (the pad and its side of the arch): grey until race control enables it, flashing when it is
-    // there to use, lit while it works. DRS years: lit while the flap is open.
+    if (S.tyreC !== comp.color) { S.tyreC = comp.color; ui.tdot.style.background = comp.color; }
+    const wearPct = Math.round((1 - me.tyre.wear) * 100);
+    if (S.wearPct !== wearPct) { S.wearPct = wearPct; ui.twear.style.transform = `scaleX(${wearPct / 100})`; }
+    const wearCol = me.tyre.wear > 0.7 ? '#ff3b3b' : '#22c55e';
+    if (S.wearCol !== wearCol) { S.wearCol = wearCol; ui.twear.style.background = wearCol; }
+    const energyPct = Math.round(me.energy * 100);
+    if (S.energyPct !== energyPct) { S.energyPct = energyPct; ui.energy.style.transform = `scaleX(${energyPct / 100})`; }
+    // Overtake & S mode
     const drs = race.rules.overtake === 'drs';
-    if (race.rules.overtake !== 'none') for (const e of this.hud.querySelectorAll('.pad.ot, .leg-ot')) {
-      e.classList.toggle('ready', !drs && me.ot.ready); e.classList.toggle('off', !race.otOn); e.classList.toggle('on', drs ? !!me.drs : me.ot.active);
+    if (race.rules.overtake !== 'none') {
+      const otReady = !drs && me.ot.ready, otOff = !race.otOn, otOn = drs ? !!me.drs : me.ot.active;
+      const otBits = (otReady ? 1 : 0) | (otOff ? 2 : 0) | (otOn ? 4 : 0);
+      if (S.otBits !== otBits) {
+        S.otBits = otBits;
+        for (let i = 0; i < ui.otEls.length; i++) {
+          const cl = ui.otEls[i].classList;
+          cl.toggle('ready', otReady); cl.toggle('off', otOff); cl.toggle('on', otOn);
+        }
+      }
     }
-    // S mode: lit while the wings lie flat, flashing where a press would lay them flat
     if (activeAero(race.rules)) {
-      const flat = (me.aero || 0) > 0.5;
-      for (const e of this.hud.querySelectorAll('.pad.sm, .leg-sm')) { e.classList.toggle('on', flat); e.classList.toggle('ready', !flat && !!me.smReady); e.classList.toggle('off', !race.otOn); }
+      const flat = (me.aero || 0) > 0.5, smReady = !flat && !!me.smReady, smOff = !race.otOn;
+      const smBits = (flat ? 1 : 0) | (smReady ? 2 : 0) | (smOff ? 4 : 0);
+      if (S.smBits !== smBits) {
+        S.smBits = smBits;
+        for (let i = 0; i < ui.smEls.length; i++) {
+          const cl = ui.smEls[i].classList;
+          cl.toggle('on', flat); cl.toggle('ready', smReady); cl.toggle('off', smOff);
+        }
+      }
     }
-    q('.boost').classList.toggle('empty', me.energy < 0.05);
-    q('.pitb').classList.toggle('on', me.pit.want);
-    q('.pitb').classList.toggle('call', !!me.crew && !me.pit.want && !me.pit.state);
-    if (race.rules.fuel) { const f = q('.fbar i'); f.style.width = `${Math.round(Math.min(1, me.fuel) * 100)}%`; f.style.background = me.fuel < 0.12 ? '#ff3b3b' : me.fuel < 0.25 ? '#ffb020' : '#22c55e'; }
-    q('.nextt').innerHTML = `<span class="tdot" style="background:${COMPOUNDS[me.tyre.next]?.color}"></span>`;
+    const empty = me.energy < 0.05;
+    if (S.empty !== empty) { S.empty = empty; ui.boost.classList.toggle('empty', empty); }
+    const pitOn = !!me.pit.want, pitCall = !!me.crew && !me.pit.want && !me.pit.state;
+    if (S.pitOn !== pitOn) { S.pitOn = pitOn; ui.pitb.classList.toggle('on', pitOn); }
+    if (S.pitCall !== pitCall) { S.pitCall = pitCall; ui.pitb.classList.toggle('call', pitCall); }
+    if (race.rules.fuel) {
+      const fuelPct = Math.round(Math.min(1, me.fuel) * 100);
+      if (S.fuelPct !== fuelPct) { S.fuelPct = fuelPct; ui.fbar.style.transform = `scaleX(${fuelPct / 100})`; }
+      const fuelCol = me.fuel < 0.12 ? '#ff3b3b' : me.fuel < 0.25 ? '#ffb020' : '#22c55e';
+      if (S.fuelCol !== fuelCol) { S.fuelCol = fuelCol; ui.fbar.style.background = fuelCol; }
+    }
+    const nextCol = COMPOUNDS[me.tyre.next]?.color || '';
+    if (S.nextCol !== nextCol) { S.nextCol = nextCol; ui.nextDot.style.background = nextCol; }
     if (!this.tyreWarned && race.rules.tyreWear && me.tyre.wear > 0.72 && !me.crew) { this.tyreWarned = true; this.toast(t('tyresWorn'), 2000); }
     if (me.tyre.wear < 0.2) this.tyreWarned = false;
-    this.drawMinimap();
+    const nowMs = performance.now();
+    if (nowMs - this._lastMM >= 50) { this._lastMM = nowMs; this.drawMinimap(); }
   }
 
   drawMinimapBase() {
@@ -808,11 +914,12 @@ export class Racer {
     this.mmBase = c;
   }
   drawMinimap() {
-    const g = this.mini.getContext('2d'), { k, ox, oy } = this.mm;
+    const g = this.miniCtx, { k, ox, oy } = this.mm;
     g.clearRect(0, 0, 170, 170);
     g.drawImage(this.mmBase, 0, 0);
-    for (const c of this.race.cars) {
-      const big = c === this.me;
+    const cars = this.race.cars;
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i], big = c === this.me;
       g.beginPath(); g.arc(c.x * k + ox, c.y * k + oy, big ? 6 : 4, 0, 7);
       g.fillStyle = c.color; g.fill();
       g.lineWidth = big ? 2.5 : 1.2; g.strokeStyle = big ? '#000' : '#1b1b2f'; g.stroke();
@@ -824,18 +931,17 @@ export class Racer {
   camTarget() {
     const c = this.me, fx = Math.cos(c.yaw), fy = Math.sin(c.yaw);
     // chase, high chase, onboard (the driver's eyes, the halo in view)
-    const modes = [[-7.2, 2.15, 9, 1.0], [-15, 5, 16, 1.2], [-0.32, 1.16, 30, 0.75]];
-    let [back, up, lookAhead, lookUp] = modes[this.camMode], across = 0;
+    const m = CAM_MODES[this.camMode];
+    let back = m[0], up = m[1], lookAhead = m[2], lookUp = m[3], across = 0;
     // (at its pit stop the camera comes round and up over the fast lane, to watch the crew at work)
     const p = this.camMode === 2 ? 0 : this.pitView || 0;
     if (p > 0) {
       const e = p * p * (3 - 2 * p);
       back += (-6.2 - back) * e; up += (4.3 - up) * e; lookAhead += (0.4 - lookAhead) * e; lookUp += (0.5 - lookUp) * e; across = -this.race.T.pit.side * 5.2 * e;
     }
-    return {
-      pos: new THREE.Vector3(c.x + fx * back - fy * across, c.h + up, c.y + fy * back + fx * across),
-      look: new THREE.Vector3(c.x + fx * lookAhead, c.h + lookUp, c.y + fy * lookAhead),
-    };
+    this._camTarget.pos.set(c.x + fx * back - fy * across, c.h + up, c.y + fy * back + fx * across);
+    this._camTarget.look.set(c.x + fx * lookAhead, c.h + lookUp, c.y + fy * lookAhead);
+    return this._camTarget;
   }
   snapCamera() { const { pos, look } = this.camTarget(); this.camPos.copy(pos); this.camLook.copy(look); }
   updateCamera(dt) {

@@ -11,10 +11,10 @@
 // A figure is jointed (hips, knees, shoulders, elbows; hands and feet are put where they belong and the
 // knees and elbows follow) and drawn as instances of five shapes, so all the crews are a handful of draw
 // calls. Only the crews at work are moved.
-import { THREE } from './gfx.js?v=0a79d32.12142214';
-import { wheelParts } from './car.js?v=0a79d32.12142214';
-import { pitBays, pointAt, PITS } from './track.js?v=0a79d32.12142214';
-import { COMPOUNDS } from './rules.js?v=0a79d32.12142214';
+import { THREE } from './gfx.js?v=f37d0e4.12142343';
+import { wheelParts } from './car.js?v=f37d0e4.12142343';
+import { pitBays, pointAt, PITS } from './track.js?v=f37d0e4.12142343';
+import { COMPOUNDS } from './rules.js?v=f37d0e4.12142343';
 
 const HIP = 0.92, SPINE = 0.52, SHO_Y = 0.44, SHO = 0.2, HIPW = 0.1, UA = 0.29, FA = 0.27, TH = 0.43, SH = 0.43, ANKLE = 0.08;
 const FIGS = 17, LINES = 22;            // figures at a box; pieces of hose there (four air lines of three, the fuel hose of ten)
@@ -227,7 +227,9 @@ export class PitCrew {
       kit.nozzle = mesh(S.nozzle, S.metal); kit.nozzle.visible = fuel;
       const wheel = (w) => { const P = wheelParts(w.front), o = new THREE.Group(), ty = new THREE.Mesh(P.tyre, P.tyreMat); ty.castShadow = shadows; const st = new THREE.Mesh(P.stripe, P.stripeMat('#ffffff')); o.add(ty, new THREE.Mesh(P.face, P.rimMat), st); o.userData.stripe = st; o.visible = false; live.add(o); return o; };
       kit.old = WHEELS.map(wheel); kit.fresh = WHEELS.map(wheel);
-      this.group.add(live); this.far.push(live);
+      kit.live = live;
+      live.visible = false;
+      this.group.add(live);
       this.kits.push(kit);
     }
     this.pose = newPose();
@@ -297,6 +299,7 @@ export class PitCrew {
       // the light: red while they work, green to go
       const go = state === 'out' || (state === 'stop' && t > kit.work - 0.12 && !st.hold);
       kit.red.visible = (state === 'stop' || state === 'in') && !go; kit.green.visible = go && post < 2.5;
+      kit.live.visible = seen && (kit.out > 0.001 || state !== '');
       const m = models && models.get(car.id);
       // (a moment more once they are back in the garage, to turn round)
       kit.idle = busy ? 0 : kit.idle + dt;

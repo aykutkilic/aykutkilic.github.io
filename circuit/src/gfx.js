@@ -1,17 +1,18 @@
 // The look: chunky shapes in physically based materials; thin outlines on the
 // things that matter (landmarks) while building, none while racing. Small helpers that
 // landmarks.js, props.js, world.js and car.js build everything from.
-import * as THREE from '../vendor/three.module.min.js?v=0a79d32.12142214';
+import * as THREE from '../vendor/three.module.min.js?v=f37d0e4.12142343';
 
 export { THREE };
 
 // Physically based materials: they take light, shadows and the sky's
 // reflections. Cached by colour and options so a city stays a few materials.
 const mats = new Map();
-export function mat(color, opts = {}) {
-  const key = color + JSON.stringify(opts);
+export function mat(color, opts) {
+  let key = color;
+  if (opts) { for (const k in opts) { key += JSON.stringify(opts); break; } }
   if (mats.has(key)) return mats.get(key);
-  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.78, metalness: 0, ...opts });
+  const m = new THREE.MeshStandardMaterial(opts ? { color, roughness: 0.78, metalness: 0, ...opts } : { color, roughness: 0.78, metalness: 0 });
   mats.set(key, m);
   return m;
 }
@@ -26,10 +27,11 @@ export function setWindowGlow(k) {
   for (const c of GLASS.dark) mat(c).color.set(c).lerp(new THREE.Color('#2b3a4d'), k * 0.8);
   for (const c of GLASS.lit) mat(c).color.set(c).lerp(new THREE.Color('#ffe2a8'), k * 0.6);
 }
-export function basic(color, opts = {}) {
-  const key = 'b' + color + JSON.stringify(opts);
+export function basic(color, opts) {
+  let key = 'b' + color;
+  if (opts) { for (const k in opts) { key += JSON.stringify(opts); break; } }
   if (mats.has(key)) return mats.get(key);
-  const m = new THREE.MeshBasicMaterial({ color, ...opts });
+  const m = new THREE.MeshBasicMaterial(opts ? { color, ...opts } : { color });
   mats.set(key, m);
   return m;
 }
@@ -41,6 +43,9 @@ export function setOutlines(on) { OUTLINE.visible = on; }
 export function outline(mesh, w = 0.06) {
   const o = new THREE.Mesh(mesh.geometry, OUTLINE);
   o.scale.setScalar(1 + w);
+  o.castShadow = false;
+  o.receiveShadow = false;
+  o.userData.isOutline = true;
   o.raycast = () => {};
   mesh.add(o);
   return mesh;
@@ -210,33 +215,44 @@ export function bannerTex(sp, name) {
 }
 
 // merge many small meshes of the same material into one draw call
-export function mergeByMaterial(root) {
+export function mergeByMaterial(root, { includeOutlines = false } = {}) {
   const byMat = new Map();
   root.updateMatrixWorld(true);
   root.traverse((m) => {
-    if (!m.isMesh || m.material.side === THREE.BackSide) return;
+    if (!m.isMesh) return;
+    const isOut = !!(m.userData.isOutline || m.material === OUTLINE);
+    if (m.material.side === THREE.BackSide && !(includeOutlines && isOut)) return;
     const key = m.material.uuid;
-    if (!byMat.has(key)) byMat.set(key, { mat: m.material, geos: [] });
+    if (!byMat.has(key)) byMat.set(key, { mat: m.material, geos: [], isOut });
     const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
     g.applyMatrix4(m.matrixWorld);
-    // (a material marked rich draws from a picture and has colours of its own at each point: those are kept)
-    const keep = m.material.userData.rich ? ['position', 'normal', 'uv', 'color'] : ['position', 'normal'];
-    for (const k of Object.keys(g.attributes)) if (!keep.includes(k)) g.deleteAttribute(k);
     byMat.get(key).geos.push(g);
   });
   const out = new THREE.Group();
-  for (const { mat: mm, geos: gs } of byMat.values()) {
+  for (const { mat: mm, geos: gs, isOut } of byMat.values()) {
     let total = 0;
     for (const g of gs) total += g.attributes.position.count;
+    const attrs = [['position', 3]];
+    if (gs.every((g) => g.attributes.normal)) attrs.push(['normal', 3]);
+    if ((mm.map || mm.userData.rich) && gs.every((g) => g.attributes.uv)) attrs.push(['uv', 2]);
+    if ((mm.vertexColors || mm.userData.rich) && gs.every((g) => g.attributes.color)) attrs.push(['color', 3]);
     const bg = new THREE.BufferGeometry();
-    for (const [name, size] of mm.userData.rich ? [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]] : [['position', 3], ['normal', 3]]) {
+    for (const [name, size] of attrs) {
       const arr = new Float32Array(total * size);
       let o = 0;
       for (const g of gs) { arr.set(g.attributes[name].array, o * size); o += g.attributes.position.count; }
       bg.setAttribute(name, new THREE.BufferAttribute(arr, size));
     }
+    for (const g of gs) g.dispose();
     bg.computeBoundingSphere();
-    out.add(new THREE.Mesh(bg, mm));
+    const mesh = new THREE.Mesh(bg, mm);
+    if (isOut) {
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.userData.isOutline = true;
+      mesh.raycast = () => {};
+    }
+    out.add(mesh);
   }
   return out;
 }

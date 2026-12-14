@@ -9,24 +9,34 @@
 // (The passes and their shaders after nanoprix's client/realism.js, less its tilt-shift, its
 // automatic exposure and its mist; lengths here are metres. Its picture keeps lights brighter than
 // white, which this game's see-through things, painted to be blended on the screen, do not suit.)
-import { THREE } from './gfx.js?v=0a79d32.12142214';
+import { THREE } from './gfx.js?v=f37d0e4.12142343';
 
 const QUAD_VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const AO_FS = `
   #include <common>
-  uniform sampler2D tDepth; uniform mat4 uInvProj, uProj; uniform vec2 uRes, uFull; uniform float uRadius; varying vec2 vUv;
-  // (always a depth pixel's own centre: between two, rows would pick the wrong one)
-  vec3 at(vec2 uv) { uv = (floor(uv * uFull) + 0.5) / uFull; vec4 p = uInvProj * vec4(vec3(uv, texture2D(tDepth, uv).x) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
+  uniform sampler2D tDepth; uniform vec4 uProjInfo; uniform vec2 uRes, uFull; uniform float uRadius, uProjY; varying vec2 vUv;
+  // Reconstruct view-space XYZ from depth in 4 scalar ops instead of mat4 * vec4
+  vec3 posFrom(vec2 uv, float z) {
+    float zn = z * 2.0 - 1.0;
+    float vz = -uProjInfo.w / (zn + uProjInfo.z);
+    vec2 ndc = uv * 2.0 - 1.0;
+    return vec3(ndc * (-vz) * uProjInfo.xy, vz);
+  }
+  vec3 at(vec2 uv) {
+    uv = (floor(uv * uFull) + 0.5) / uFull;
+    return posFrom(uv, texture2D(tDepth, uv).x);
+  }
   void main() {
-    float z0 = texture2D(tDepth, vUv).x;
+    vec2 uv0 = (floor(vUv * uFull) + 0.5) / uFull;
+    float z0 = texture2D(tDepth, uv0).x;
     if (z0 > 0.99999) { gl_FragColor = vec4(1.0); return; }
-    vec3 p = at(vUv);
+    vec3 p = posFrom(uv0, z0);
     if (-p.z > 420.0) { gl_FragColor = vec4(1.0); return; }   // (far off it could not be told from noise, and is not shown)
     vec2 e = 1.0 / uRes;
     vec3 r = at(vUv + vec2(e.x, 0.0)) - p, l = p - at(vUv - vec2(e.x, 0.0)), u = at(vUv + vec2(0.0, e.y)) - p, b = p - at(vUv - vec2(0.0, e.y));
     vec3 dx = abs(r.z) < abs(l.z) ? r : l, dy = abs(u.z) < abs(b.z) ? u : b;
     vec3 n = normalize(cross(dx, dy));
-    float px = uRadius * uProj[1][1] * 0.5 * uRes.y / -p.z;
+    float px = uRadius * uProjY * 0.5 * uRes.y / -p.z;
     px = clamp(px, 3.0, uRes.y * 0.12);
     float rot = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
     float occ = 0.0;
@@ -37,21 +47,36 @@ const AO_FS = `
       float d2 = dot(v, v);
       occ += max(0.0, dot(v, n) - 0.02 - 0.0012 * abs(p.z)) / (d2 + 0.1) * smoothstep(uRadius * uRadius * 1.6, 0.0, d2);
     }
-    gl_FragColor = vec4(vec3(clamp(1.0 - occ * 0.15 * uRadius, 0.0, 1.0)), 1.0);
+    gl_FragColor = vec4(clamp(1.0 - occ * 0.15 * uRadius, 0.0, 1.0), 0.0, 0.0, 1.0);
   }`;
-const BLUR_FS = `
-  uniform sampler2D tMap, tDepth; uniform vec2 uStep; uniform float uDepthAware, uNear, uFar; varying vec2 vUv;
+const AO_BLUR_FS = `
+  uniform sampler2D tMap, tDepth; uniform vec2 uStep; uniform float uNear, uFar; varying vec2 vUv;
   float dist(vec2 uv) { float z = texture2D(tDepth, uv).x; return uNear * uFar / (uFar - z * (uFar - uNear)); }
   void main() {
-    float d0 = uDepthAware > 0.5 ? dist(vUv) : 0.0; vec4 sum = vec4(0.0); float w = 0.0;
-    for (int i = -4; i <= 4; i++) {
-      vec2 uv = vUv + uStep * float(i);
-      float k = exp(-float(i * i) / 9.0);
-      if (uDepthAware > 0.5) k *= exp(-abs(dist(uv) - d0) / (0.0028 * d0));
-      vec4 v = texture2D(tMap, uv); if (!(v.r == v.r && v.g == v.g && v.b == v.b)) continue; // (a bad pixel must not spread)
-      sum += min(v, vec4(60.0)) * k; w += k;
-    }
-    gl_FragColor = sum / max(w, 1e-4);
+    float d0 = dist(vUv);
+    float invD = 1.0 / (0.0028 * d0);
+    float sum = texture2D(tMap, vUv).r;
+    float w = 1.0;
+    vec2 s1 = uStep, s2 = uStep * 2.0, s3 = uStep * 3.0, s4 = uStep * 4.0;
+    float k;
+    k = 0.894839 * exp(-abs(dist(vUv + s1) - d0) * invD); sum += texture2D(tMap, vUv + s1).r * k; w += k;
+    k = 0.894839 * exp(-abs(dist(vUv - s1) - d0) * invD); sum += texture2D(tMap, vUv - s1).r * k; w += k;
+    k = 0.641180 * exp(-abs(dist(vUv + s2) - d0) * invD); sum += texture2D(tMap, vUv + s2).r * k; w += k;
+    k = 0.641180 * exp(-abs(dist(vUv - s2) - d0) * invD); sum += texture2D(tMap, vUv - s2).r * k; w += k;
+    k = 0.367879 * exp(-abs(dist(vUv + s3) - d0) * invD); sum += texture2D(tMap, vUv + s3).r * k; w += k;
+    k = 0.367879 * exp(-abs(dist(vUv - s3) - d0) * invD); sum += texture2D(tMap, vUv - s3).r * k; w += k;
+    k = 0.169013 * exp(-abs(dist(vUv + s4) - d0) * invD); sum += texture2D(tMap, vUv + s4).r * k; w += k;
+    k = 0.169013 * exp(-abs(dist(vUv - s4) - d0) * invD); sum += texture2D(tMap, vUv - s4).r * k; w += k;
+    gl_FragColor = vec4(sum / max(w, 1e-4), 0.0, 0.0, 1.0);
+  }`;
+const BLOOM_BLUR_FS = `
+  uniform sampler2D tMap; uniform vec2 uStep; varying vec2 vUv;
+  void main() {
+    vec2 o1 = uStep * 1.41743, o2 = uStep * 3.31480;
+    vec3 sum = min(texture2D(tMap, vUv).rgb, vec3(60.0)) * 0.194332;
+    sum += (min(texture2D(tMap, vUv + o1).rgb, vec3(60.0)) + min(texture2D(tMap, vUv - o1).rgb, vec3(60.0))) * 0.298498;
+    sum += (min(texture2D(tMap, vUv + o2).rgb, vec3(60.0)) + min(texture2D(tMap, vUv - o2).rgb, vec3(60.0))) * 0.104336;
+    gl_FragColor = vec4(sum, 1.0);
   }`;
 const LIN = 'vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }';
 const BRIGHT_FS = `
@@ -79,8 +104,11 @@ const FINAL_FS = `
   void main() {
     vec3 c = lin(texture2D(tMap, vUv).rgb);
     if (uAo > 0.0) {
-      float d0 = dist(vUv), ao = mix(1.0, occlusion(d0), uAo * (1.0 - smoothstep(170.0, 400.0, d0)));
-      c *= mix(vec3(ao), vec3(1.0), vec3(0.10, 0.07, 0.04) * (1.0 - ao));   // (shade is a little warm, not grey)
+      float d0 = dist(vUv);
+      if (d0 < 400.0) {
+        float ao = mix(1.0, occlusion(d0), uAo * (1.0 - smoothstep(170.0, 400.0, d0)));
+        c *= mix(vec3(ao), vec3(1.0), vec3(0.10, 0.07, 0.04) * (1.0 - ao));   // (shade is a little warm, not grey)
+      }
     }
     c += texture2D(tBloom, vUv).rgb * uBloom;
     c = min(c, vec3(1.0));
@@ -103,10 +131,17 @@ export class Post {
     this.quad.frustumCulled = false;
     const mat = (fragmentShader, uniforms) => new THREE.ShaderMaterial({ vertexShader: QUAD_VS, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false });
     const u = (v) => ({ value: v });
-    this.ao = mat(AO_FS, { tDepth: u(null), uInvProj: u(new THREE.Matrix4()), uProj: u(new THREE.Matrix4()), uRes: u(new THREE.Vector2()), uFull: u(new THREE.Vector2()), uRadius: u(2.4) });
-    this.blur = mat(BLUR_FS, { tMap: u(null), tDepth: u(null), uStep: u(new THREE.Vector2()), uDepthAware: u(1), uNear: u(1), uFar: u(100) });
+    this.ao = mat(AO_FS, { tDepth: u(null), uProjInfo: u(new THREE.Vector4()), uProjY: u(1), uRes: u(new THREE.Vector2()), uFull: u(new THREE.Vector2()), uRadius: u(2.4) });
+    this.aoBlur = mat(AO_BLUR_FS, { tMap: u(null), tDepth: u(null), uStep: u(new THREE.Vector2()), uNear: u(1), uFar: u(100) });
+    this.bloomBlur = mat(BLOOM_BLUR_FS, { tMap: u(null), uStep: u(new THREE.Vector2()) });
     this.bright = mat(BRIGHT_FS, { tMap: u(null) });
     this.final = mat(FINAL_FS, { tMap: u(null), tAo: u(null), tBloom: u(null), tDepth: u(null), uNear: u(1), uFar: u(100), uAoRes: u(new THREE.Vector2()), uAo: u(1), uBloom: u(0.2), uGrade: u(1), uTime: u(0) });
+  }
+  warm() {
+    for (const m of [this.ao, this.aoBlur, this.bloomBlur, this.bright, this.final]) {
+      this.quad.material = m;
+      this.r.compile(this.quad, this.cam);
+    }
   }
   setSize(w, h, samples = 4) {
     if (w * h > 2.7e6) samples = Math.min(samples, 2); // (so many pixels that two to each will do)
@@ -118,11 +153,12 @@ export class Post {
     // (drawn as the screen is: the film curve and the screen's colours already in it, and no second set of shaders)
     this.main.isXRRenderTarget = true; this.main.texture.colorSpace = THREE.SRGBColorSpace;
     this.main.texture.internalFormat = 'RGBA8';   // (plain bytes, for the picture and for its many-sampled buffer alike: they are copied one into the other)
-    const half = (k, type) => new THREE.WebGLRenderTarget(Math.max(2, w >> k), Math.max(2, h >> k), { type, depthBuffer: false });
+    const half = (k, opts) => new THREE.WebGLRenderTarget(Math.max(2, w >> k), Math.max(2, h >> k), { depthBuffer: false, ...opts });
     // (soft things need few pixels, fewer still on a dense screen)
     const dense = w * h > 4e6 ? 1 : 0;
-    this.ao1 = half(1 + dense, THREE.UnsignedByteType); this.ao2 = half(1 + dense, THREE.UnsignedByteType);
-    this.b1 = half(2 + dense, THREE.HalfFloatType); this.b2 = half(2 + dense, THREE.HalfFloatType);
+    const aoOpts = { type: THREE.UnsignedByteType, format: THREE.RedFormat, internalFormat: 'R8' };
+    this.ao1 = half(1 + dense, aoOpts); this.ao2 = half(1 + dense, aoOpts);
+    this.b1 = half(2 + dense, { type: THREE.HalfFloatType }); this.b2 = half(2 + dense, { type: THREE.HalfFloatType });
   }
   pass(material, target) { this.quad.material = material; this.r.setRenderTarget(target); this.r.render(this.quad, this.cam); }
   // the scene through the camera, onto the screen
@@ -130,23 +166,24 @@ export class Post {
     const r = this.r, size = r.getDrawingBufferSize(SIZE);
     this.setSize(size.x, size.y);
     r.setRenderTarget(this.main);
-    r.clear();
     r.render(scene, camera);
-    const depth = this.main.depthTexture, A = this.ao.uniforms, B = this.blur.uniforms;
-    B.tDepth.value = depth; B.uNear.value = camera.near; B.uFar.value = camera.far;
+    const depth = this.main.depthTexture;
     if (this.aoOn) {
-      A.tDepth.value = depth; A.uProj.value.copy(camera.projectionMatrix); A.uInvProj.value.copy(camera.projectionMatrixInverse);
+      const A = this.ao.uniforms, AB = this.aoBlur.uniforms, pe = camera.projectionMatrix.elements;
+      A.tDepth.value = depth;
+      A.uProjInfo.value.set(1 / pe[0], 1 / pe[5], pe[10], pe[14]);
+      A.uProjY.value = pe[5];
       A.uRes.value.set(this.ao1.width, this.ao1.height); A.uFull.value.set(this.w, this.h);
       this.pass(this.ao, this.ao1);
-      B.uDepthAware.value = 1;
-      B.tMap.value = this.ao1.texture; B.uStep.value.set(1 / this.ao1.width, 0); this.pass(this.blur, this.ao2);
-      B.tMap.value = this.ao2.texture; B.uStep.value.set(0, 1 / this.ao1.height); this.pass(this.blur, this.ao1);
+      AB.tDepth.value = depth; AB.uNear.value = camera.near; AB.uFar.value = camera.far;
+      AB.tMap.value = this.ao1.texture; AB.uStep.value.set(1 / this.ao1.width, 0); this.pass(this.aoBlur, this.ao2);
+      AB.tMap.value = this.ao2.texture; AB.uStep.value.set(0, 1 / this.ao1.height); this.pass(this.aoBlur, this.ao1);
     }
     this.bright.uniforms.tMap.value = this.main.texture; this.pass(this.bright, this.b1);
-    B.uDepthAware.value = 0;
+    const BB = this.bloomBlur.uniforms;
     for (const k of [1, 2.5]) {
-      B.tMap.value = this.b1.texture; B.uStep.value.set(k / this.b1.width, 0); this.pass(this.blur, this.b2);
-      B.tMap.value = this.b2.texture; B.uStep.value.set(0, k / this.b1.height); this.pass(this.blur, this.b1);
+      BB.tMap.value = this.b1.texture; BB.uStep.value.set(k / this.b1.width, 0); this.pass(this.bloomBlur, this.b2);
+      BB.tMap.value = this.b2.texture; BB.uStep.value.set(0, k / this.b1.height); this.pass(this.bloomBlur, this.b1);
     }
     const F = this.final.uniforms;
     F.tMap.value = this.main.texture; F.tAo.value = this.ao1.texture; F.tBloom.value = this.b1.texture; F.tDepth.value = depth;
@@ -154,6 +191,6 @@ export class Post {
     F.uAo.value = this.aoOn; F.uBloom.value = this.bloom; F.uGrade.value = this.grade; F.uTime.value = (performance.now() / 50) % 97;
     this.pass(this.final, null);
   }
-  dispose() { for (const t of [this.main, this.ao1, this.ao2, this.b1, this.b2]) if (t) { if (t.depthTexture) t.depthTexture.dispose(); t.dispose(); } this.main = null; }
+  dispose() { for (const t of [this.main, this.ao1, this.ao2, this.b1, this.b2]) if (t) { if (t.depthTexture) t.depthTexture.dispose(); t.dispose(); } this.main = this.ao1 = this.ao2 = this.b1 = this.b2 = null; }
 }
 const SIZE = new THREE.Vector2();

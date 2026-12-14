@@ -38,7 +38,7 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 
 /* ---- home */
 #pin-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
-.pin-label { position: absolute; left: 0; top: 0; pointer-events: auto; border: 2px solid var(--ink); background: #fff; border-radius: 12px; padding: 2px 8px; font-weight: 800; font-size: 13px; display: flex; gap: 4px; align-items: center; white-space: nowrap; box-shadow: 0 2px 0 var(--ink); }
+.pin-label { position: absolute; left: 0; top: 0; pointer-events: auto; border: 2px solid var(--ink); background: #fff; border-radius: 12px; padding: 2px 8px; font-weight: 800; font-size: 13px; display: flex; gap: 4px; align-items: center; white-space: nowrap; box-shadow: 0 2px 0 var(--ink); will-change: transform; contain: layout style; }
 .pin-label.sel { background: var(--yellow); font-size: 16px; z-index: 2; }
 /* a city with a circuit of one's own: a flag, a green edge and a soft light that breathes (opacity only) */
 .pin-label.made { border-color: #15803d; background: #f0fff4; z-index: 1; }
@@ -257,7 +257,7 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .tdot { width: 22px; height: 22px; border-radius: 50%; border: 5px solid #222; display: inline-block; box-shadow: 0 0 0 2px #fff; }
 .twear, .energy { width: 90px; height: 10px; background: #0006; border-radius: 5px; overflow: hidden; border: 2px solid var(--ink); display: inline-block; }
 .energy { display: block; margin: 4px auto 0; }
-.twear i, .energy i { display: block; height: 100%; background: var(--green); }
+.twear i, .energy i { display: block; width: 100%; height: 100%; background: var(--green); transform-origin: left; will-change: transform; }
 .energy i { background: linear-gradient(90deg, #4fd8ff, #b06bff); }
 .ctrl { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 14px); display: flex; gap: 12px; align-items: flex-end; }
 .ctrl-l { left: 14px; }
@@ -388,7 +388,7 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .tw-head { display: flex; justify-content: space-between; align-items: center; height: 24px; padding: 0 8px; background: linear-gradient(90deg, #e10600, #a30000); border-radius: 8px 8px 0 0; font-size: 12px; letter-spacing: .6px; }
 .tw-mode { font-size: 11px; opacity: .9; text-transform: uppercase; }
 .tw-rows { position: relative; background: #0d1020e0; border-radius: 0 0 8px 8px; overflow: hidden; transition: height .3s; }
-.tw-row { position: absolute; left: 0; right: 0; display: grid; grid-template-columns: 20px 4px 1fr 18px 62px; align-items: center; gap: 6px; padding: 0 7px; transition: top .5s cubic-bezier(.3,.7,.3,1); border-top: 1px solid #ffffff10; }
+.tw-row { position: absolute; left: 0; right: 0; top: 0; display: grid; grid-template-columns: 20px 4px 1fr 18px 62px; align-items: center; gap: 6px; padding: 0 7px; transition: transform .5s cubic-bezier(.3,.7,.3,1); will-change: transform; border-top: 1px solid #ffffff10; }
 .tw-row.me { background: #ffffff2a; }
 .tw-p { text-align: right; transition: color .3s; }
 .tw-bar { height: 62%; background: var(--tc); border-radius: 2px; }

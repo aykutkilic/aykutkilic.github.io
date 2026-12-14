@@ -22,11 +22,12 @@ export class RaceStats {
     const p = c.at;
     // (a car put back on the road has gone back a little: its timing goes on from where it had come)
     if (p && prog <= p.prog) return;
-    c.at = { t, prog };
-    if (!p || t <= p.t) return;
+    const pt = p ? p.t : 0, pprog = p ? p.prog : 0;
+    if (p) { p.t = t; p.prog = prog; } else c.at = { t, prog };
+    if (!p || t <= pt) return;
     while (c.t.length * this.step <= prog && c.t.length <= this.laps * this.N) {
-      const k = c.t.length, at = k * this.step, f = (at - p.prog) / (prog - p.prog);
-      c.t.push(p.t + (t - p.t) * Math.max(0, Math.min(1, f)));
+      const k = c.t.length, at = k * this.step, f = (at - pprog) / (prog - pprog);
+      c.t.push(pt + (t - pt) * Math.max(0, Math.min(1, f)));
       if (k % (this.N / 3) === 0) {
         const s = (k / (this.N / 3) - 1) % 3, n = Math.floor((k - 1) / this.N);
         this.events.push({ kind: 'sector', id, lap: n, s, time: this.sector(id, n, s), colour: this.colour(id, n, s) });

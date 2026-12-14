@@ -20,10 +20,10 @@
 //   rules,                                rules.js
 //   seed,
 // }
-import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=0a79d32.12142214';
-import { CITY, BIOMES } from './cities.js?v=0a79d32.12142214';
-import { makeRules, sanitizeRules } from './rules.js?v=0a79d32.12142214';
-import { cleanRoomName, cleanPlayerName } from './names.js?v=0a79d32.12142214';
+import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=f37d0e4.12142343';
+import { CITY, BIOMES } from './cities.js?v=f37d0e4.12142343';
+import { makeRules, sanitizeRules } from './rules.js?v=f37d0e4.12142343';
+import { cleanRoomName, cleanPlayerName } from './names.js?v=f37d0e4.12142343';
 
 export const GRID = 60;               // ground cells per side
 export const CELL = PLOT / GRID;      // 15 m
@@ -63,17 +63,25 @@ export function rng(seed) {
 
 // ---- the ground grid -------------------------------------------------------
 
+const INV_CELL = 1 / CELL;
 export const newGround = () => new Uint8Array(GRID * GRID);
-export const cellOf = (x, y) => [clamp(Math.floor((x + HALF) / CELL), 0, GRID - 1), clamp(Math.floor((y + HALF) / CELL), 0, GRID - 1)];
-export const groundAt = (g, x, y) => { const [i, j] = cellOf(x, y); return g[j * GRID + i]; };
+export const cellOf = (x, y) => [clamp(Math.floor((x + HALF) * INV_CELL), 0, GRID - 1), clamp(Math.floor((y + HALF) * INV_CELL), 0, GRID - 1)];
+export function groundAt(g, x, y) {
+  let i = Math.floor((x + HALF) * INV_CELL);
+  let j = Math.floor((y + HALF) * INV_CELL);
+  if (i < 0) i = 0; else if (i >= GRID) i = GRID - 1;
+  if (j < 0) j = 0; else if (j >= GRID) j = GRID - 1;
+  return g[j * GRID + i];
+}
 
 // run-length: "<count><letter>" (count left out when 1), letters a.. = ground types
 export function encodeGround(g) {
   let out = '';
   for (let i = 0; i < g.length;) {
     let j = i;
-    while (j < g.length && g[j] === g[i]) j++;
-    out += (j - i > 1 ? String(j - i) : '') + String.fromCharCode(97 + g[i]);
+    const v = g[i];
+    while (j < g.length && g[j] === v) j++;
+    out += (j - i > 1 ? String(j - i) : '') + String.fromCharCode(97 + v);
     i = j;
   }
   return out;
@@ -82,23 +90,45 @@ export function encodeGround(g) {
 export function decodeGround(s) {
   const g = newGround();
   if (typeof s !== 'string') return g;
-  let k = 0;
-  for (const m of s.matchAll(/(\d*)([a-z])/g)) {
-    const run = m[1] ? Math.min(+m[1], g.length) : 1, v = m[2].charCodeAt(0) - 97;
-    for (let r = 0; r < run && k < g.length; r++) g[k++] = v < GROUND_NAMES.length ? v : 0;
-    if (k >= g.length) break;
+  const len = s.length, max = g.length, types = GROUND_NAMES.length;
+  let k = 0, run = 0;
+  for (let i = 0; i < len && k < max; i++) {
+    const ch = s.charCodeAt(i);
+    if (ch >= 48 && ch <= 57) {
+      run = run * 10 + (ch - 48);
+    } else if (ch >= 97 && ch <= 122) {
+      const count = run ? (run < max ? run : max) : 1;
+      const v = ch - 97;
+      const fill = v < types ? v : 0;
+      const end = k + count < max ? k + count : max;
+      if (fill !== 0) g.fill(fill, k, end);
+      k = end;
+      run = 0;
+    } else {
+      run = 0;
+    }
   }
   return g;
 }
 
-// paint a disc of cells
+// paint a disc of cells; returns true if any cell changed
 export function paint(g, x, y, radius, type) {
-  const r = Math.max(0, Math.round(radius / CELL));
+  const r = Math.max(0, Math.round(radius * INV_CELL));
   const [ci, cj] = cellOf(x, y);
-  for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {
-    if (i < 0 || j < 0 || i >= GRID || j >= GRID) continue;
-    if ((i - ci) ** 2 + (j - cj) ** 2 <= r * r + 0.5) g[j * GRID + i] = type;
+  const r2 = r * r + 0.5;
+  const j0 = Math.max(0, cj - r), j1 = Math.min(GRID - 1, cj + r);
+  const i0 = Math.max(0, ci - r), i1 = Math.min(GRID - 1, ci + r);
+  let changed = false;
+  for (let j = j0; j <= j1; j++) {
+    const dj2 = (j - cj) * (j - cj), row = j * GRID;
+    for (let i = i0; i <= i1; i++) {
+      if ((i - ci) * (i - ci) + dj2 <= r2) {
+        const idx = row + i;
+        if (g[idx] !== type) { g[idx] = type; changed = true; }
+      }
+    }
   }
+  return changed;
 }
 
 // ---- a new circuit in a city ------------------------------------------------
@@ -204,20 +234,27 @@ export function cityProps(city, ground, seed = 1) {
 // clear of them and of everything else; with no such water left it is taken away. → true if anything changed.
 export const BOATS = new Set(['lm:yachts', 'lm:junk']);
 const BOAT_R = 22;          // (how far the group of boats reaches from its middle)
-export function boatsOffRoad(c, T) {
+const OCT_C = Float64Array.from({ length: 8 }, (_, k) => Math.cos((k * Math.PI) / 4));
+const OCT_S = Float64Array.from({ length: 8 }, (_, k) => Math.sin((k * Math.PI) / 4));
+const _nearOut = { i: 0, t: 0, lat: 0, dist: 0, d: 0 };
+export function boatsOffRoad(c, T, ground = null) {
   if (!T || !c.props.some((p) => BOATS.has(p.t))) return false;
-  const g = decodeGround(c.ground), pit = [];
+  const g = ground || decodeGround(c.ground), pit = [];
   if (T.pit) for (let k = -T.pit.half; k <= T.pit.half; k += 3) pit.push(((T.pit.centre + k) % T.n + T.n) % T.n);
   // how near the road (and the pit lane and its garages beside it) comes to a boat of reach r here
   const room = (x, y, r) => {
-    let d = nearest(T, x, y).d - T.width / 2 - r;
-    for (const i of pit) d = Math.min(d, Math.hypot(T.x[i] - x, T.y[i] - y) - r - 44);
+    let d = nearest(T, x, y, -1, 40, _nearOut).d - T.width / 2 - r;
+    for (let k = 0; k < pit.length; k++) {
+      const i = pit[k], dx = T.x[i] - x, dy = T.y[i] - y;
+      const pd = Math.sqrt(dx * dx + dy * dy) - r - 44;
+      if (pd < d) d = pd;
+    }
     return d;
   };
   const afloat = (x, y, r) => {
     if (Math.abs(x) > HALF - r - 4 || Math.abs(y) > HALF - r - 4) return false;
     if (groundAt(g, x, y) !== GROUND.water) return false;
-    for (let k = 0; k < 8; k++) if (groundAt(g, x + Math.cos(k * Math.PI / 4) * r, y + Math.sin(k * Math.PI / 4) * r) !== GROUND.water) return false;
+    for (let k = 0; k < 8; k++) if (groundAt(g, x + OCT_C[k] * r, y + OCT_S[k] * r) !== GROUND.water) return false;
     return true;
   };
   let changed = false;
@@ -225,14 +262,24 @@ export function boatsOffRoad(c, T) {
     if (!BOATS.has(p.t)) continue;
     const r = BOAT_R * (p.s || 1);
     if (room(p.x, p.y, r) > 3) continue;
-    const others = c.props.filter((o) => o !== p && o.t !== 'wall');
+    const ox = [], oy = [], or = [];
+    for (let k = 0; k < c.props.length; k++) {
+      const o = c.props[k];
+      if (o === p || o.t === 'wall') continue;
+      ox.push(o.x); oy.push(o.y); or.push((r + footprint(o) * 0.7) ** 2);
+    }
     let spot = null;
     for (let rad = 6; rad < 2 * HALF && !spot; rad += 6) {
       const n = Math.max(8, Math.round((2 * Math.PI * rad) / 10));
       for (let k = 0; k < n; k++) {
         const a = (k / n) * 2 * Math.PI, x = p.x + Math.cos(a) * rad, y = p.y + Math.sin(a) * rad;
         if (!afloat(x, y, r) || room(x, y, r) < 10) continue;
-        if (others.some((o) => Math.hypot(o.x - x, o.y - y) < r + footprint(o) * 0.7)) continue;
+        let hit = false;
+        for (let m = 0; m < ox.length; m++) {
+          const dx = ox[m] - x, dy = oy[m] - y;
+          if (dx * dx + dy * dy < or[m]) { hit = true; break; }
+        }
+        if (hit) continue;
         spot = [x, y]; break;
       }
     }
@@ -363,9 +410,9 @@ export function retrack(c, Told, reach = 6) {
 // ---- the share code: JSON → deflate → base64url -------------------------------
 
 const b64url = (bytes) => {
-  let s = '';
-  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const parts = [];
+  for (let i = 0; i < bytes.length; i += 8192) parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)));
+  return btoa(parts.join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 };
 const unb64url = (s) => {
   const b = atob(s.replace(/-/g, '+').replace(/_/g, '/'));

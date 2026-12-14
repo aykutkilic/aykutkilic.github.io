@@ -533,25 +533,43 @@ export function smoothed(pts, level, closed) {
 // cheap passes at most; points with gentle curvature are left alone).
 function relax(pts, minR) {
   const maxK = 1 / minR;
+  let n = pts.length;
+  let x0 = new Float64Array(n), y0 = new Float64Array(n);
+  let x1 = new Float64Array(n), y1 = new Float64Array(n);
+  for (let i = 0; i < n; i++) { x0[i] = pts[i][0]; y0[i] = pts[i][1]; }
   for (let pass = 0; pass < 400; pass++) {
-    const n = pts.length;
     let worst = 0;
-    const next = pts.map((p) => [p[0], p[1]]);
     for (let i = 0; i < n; i++) {
-      const a = pts[(i - 1 + n) % n], b = pts[i], c = pts[(i + 1) % n];
-      const k = curvature3(a, b, c);
-      if (Math.abs(k) > maxK) {
-        worst = Math.max(worst, Math.abs(k));
-        const w = 0.5;
-        next[i][0] = lerp(b[0], (a[0] + c[0]) / 2, w);
-        next[i][1] = lerp(b[1], (a[1] + c[1]) / 2, w);
+      const a = i === 0 ? n - 1 : i - 1, c = i + 1 === n ? 0 : i + 1;
+      const ax = x0[a], ay = y0[a], bx = x0[i], by = y0[i], cx = x0[c], cy = y0[c];
+      const k = curvature3xy(ax, ay, bx, by, cx, cy);
+      const ak = k < 0 ? -k : k;
+      if (ak > maxK) {
+        if (ak > worst) worst = ak;
+        x1[i] = bx + ((ax + cx) * 0.5 - bx) * 0.5;
+        y1[i] = by + ((ay + cy) * 0.5 - by) * 0.5;
+      } else {
+        x1[i] = bx; y1[i] = by;
       }
     }
-    pts = next;
+    const tx = x0; x0 = x1; x1 = tx;
+    const ty = y0; y0 = y1; y1 = ty;
     if (!worst) break;
-    if (pass % 8 === 7) pts = resample(pts, STEP);
+    if (pass % 8 === 7) {
+      const tmp = new Array(n);
+      for (let i = 0; i < n; i++) tmp[i] = [x0[i], y0[i]];
+      const res = resample(tmp, STEP);
+      n = res.length;
+      if (x0.length !== n) {
+        x0 = new Float64Array(n); y0 = new Float64Array(n);
+        x1 = new Float64Array(n); y1 = new Float64Array(n);
+      }
+      for (let i = 0; i < n; i++) { x0[i] = res[i][0]; y0[i] = res[i][1]; }
+    }
   }
-  return pts;
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) out[i] = [x0[i], y0[i]];
+  return out;
 }
 
 // The road's heights round the lap, made to bend gently: no steeper than `fall` from one sample to
@@ -601,7 +619,15 @@ export function easeProfile(h, fall) {
       const p = i ? i - 1 : n - 1, q = i + 1 < n ? i + 1 : 0;
       rhs[i] = h[i] + rho * ((a[p] - u[p]) - (a[i] - u[i]) + (b[p] - v[p]) - 2 * (b[i] - v[i]) + (b[q] - v[q]));
     }
-    for (let j = 0; j < ring.length; j++) ring[j] = rhs[(((j - taps) % n) + n) % n];
+    if (taps <= n) {
+      ring.set(rhs, taps);
+      for (let k = 0; k < taps; k++) {
+        ring[k] = rhs[n - taps + k];
+        ring[n + taps + k] = rhs[k];
+      }
+    } else {
+      for (let j = 0; j < ring.length; j++) ring[j] = rhs[(((j - taps) % n) + n) % n];
+    }
     for (let i = 0; i < n; i++) {
       const c = i + taps;
       let sum = g[0] * ring[c];
@@ -628,26 +654,31 @@ export function easeProfile(h, fall) {
   return h;
 }
 
+export function curvature3xy(ax, ay, bx, by, cx, cy) {
+  const abx = bx - ax, aby = by - ay, bcx = cx - bx, bcy = cy - by;
+  const acx = cx - ax, acy = cy - ay;
+  const cross = abx * bcy - aby * bcx;
+  const den2 = (abx * abx + aby * aby) * (bcx * bcx + bcy * bcy) * (acx * acx + acy * acy);
+  if (den2 < 1e-18) return 0;
+  return (2 * cross) / Math.sqrt(den2);
+}
+
 // signed curvature through three points (1/m, positive = turning right in plot coords with y south... sign only matters relatively)
 export function curvature3(a, b, c) {
-  const abx = b[0] - a[0], aby = b[1] - a[1], bcx = c[0] - b[0], bcy = c[1] - b[1];
-  const acx = c[0] - a[0], acy = c[1] - a[1];
-  const cross = abx * bcy - aby * bcx;
-  const den = Math.hypot(abx, aby) * Math.hypot(bcx, bcy) * Math.hypot(acx, acy);
-  return den < 1e-9 ? 0 : (2 * cross) / den;
+  return curvature3xy(a[0], a[1], b[0], b[1], c[0], c[1]);
 }
 
 function smoothArr(arr, passes, closed = true) {
   const n = arr.length;
   let a = Float32Array.from(arr);
+  if (n < 2 || passes <= 0) return a;
+  let b = new Float32Array(n);
+  const last = n - 1;
   for (let p = 0; p < passes; p++) {
-    const b = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const l = closed ? a[(i - 1 + n) % n] : a[Math.max(0, i - 1)];
-      const r = closed ? a[(i + 1) % n] : a[Math.min(n - 1, i + 1)];
-      b[i] = (l + 2 * a[i] + r) / 4;
-    }
-    a = b;
+    b[0] = ((closed ? a[last] : a[0]) + 2 * a[0] + a[1]) * 0.25;
+    for (let i = 1; i < last; i++) b[i] = (a[i - 1] + 2 * a[i] + a[i + 1]) * 0.25;
+    b[last] = (a[last - 1] + 2 * a[last] + (closed ? a[0] : a[last])) * 0.25;
+    const t = a; a = b; b = t;
   }
   return a;
 }
@@ -691,10 +722,21 @@ export function build(track, opts = {}) {
 
   // ---- crossings → bridges
   const crossings = [];
+  const minX = new Float32Array(n), maxX = new Float32Array(n);
+  const minY = new Float32Array(n), maxY = new Float32Array(n);
   for (let i = 0; i < n; i++) {
-    for (let j = i + 6; j < n; j++) {
-      if (i === 0 && j >= n - 6) continue;
-      const a = pts[i], b = pts[(i + 1) % n], c = pts[j], d = pts[(j + 1) % n];
+    const j = i + 1 < n ? i + 1 : 0;
+    const x0 = x[i], x1 = x[j], y0 = y[i], y1 = y[j];
+    minX[i] = x0 < x1 ? x0 : x1; maxX[i] = x0 > x1 ? x0 : x1;
+    minY[i] = y0 < y1 ? y0 : y1; maxY[i] = y0 > y1 ? y0 : y1;
+  }
+  for (let i = 0; i < n; i++) {
+    const ax0 = minX[i], ax1 = maxX[i], ay0 = minY[i], ay1 = maxY[i];
+    const a = pts[i], b = pts[i + 1 < n ? i + 1 : 0];
+    const jEnd = i === 0 ? n - 6 : n;
+    for (let j = i + 6; j < jEnd; j++) {
+      if (ax1 < minX[j] || maxX[j] < ax0 || ay1 < minY[j] || maxY[j] < ay0) continue;
+      const c = pts[j], d = pts[j + 1 < n ? j + 1 : 0];
       const t = segIntersect(a, b, c, d);
       if (t !== null) {
         // the later piece of road goes over (keep crossings well apart along the loop)
@@ -806,11 +848,19 @@ export function build(track, opts = {}) {
     lift = new Float32Array(n);
     for (const c of crossings) {
       if (c.lift <= 0) continue;
-      for (let o = -(n >> 1); o <= n >> 1; o++) {
-        const sh = shape(c, Math.abs(o));
-        if (sh <= 0) continue;
-        const i = (c.over + o + n * 2) % n;
-        lift[i] = Math.max(lift[i], c.lift * sh);
+      const rampLen = Math.max(6, Math.round(ramp0 * Math.sqrt(Math.max(c.lift, 2) / BRIDGE_H)));
+      const maxO = Math.min(n >> 1, c.span + rampLen - 1);
+      for (let o = -maxO; o <= maxO; o++) {
+        const ao = o < 0 ? -o : o;
+        let sh = 1;
+        if (ao > c.span) {
+          const u = (ao - c.span) / rampLen;
+          sh = u < 0.5 ? 1 - 2 * u * u : 2 * (1 - u) * (1 - u);
+        }
+        let i = c.over + o;
+        if (i < 0) i += n; else if (i >= n) i -= n;
+        const v = c.lift * sh;
+        if (v > lift[i]) lift[i] = v;
       }
     }
     settle(); eased = false;
@@ -848,10 +898,17 @@ export function build(track, opts = {}) {
   const pitLen = Number.isFinite(+opts.pitLen) && +opts.pitLen > 0 ? clamp(+opts.pitLen / 2, 60, Math.max(60, L * 0.22)) : Math.min(Math.max(straightLen * 0.45, 90), 220);
   const pitHalf = Math.round(pitLen / STEP);
 
+  const turn = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const b = i + 1 < n ? i + 1 : 0;
+    turn[i] = Math.asin(clamp(nx[i] * ny[b] - ny[i] * nx[b], -1, 1));
+  }
+  const pitRangeCached = { entry: ((pitCentre - pitHalf) % n + n) % n, exit: ((pitCentre + pitHalf) % n + n) % n, centre: pitCentre };
+
   const built = {
-    n, x, y, tx, ty, nx, ny, s, ds, k: ks, h: hs, bank, length: L, width, crossings, embank: embankOf(n, crossings),
+    n, x, y, tx, ty, nx, ny, s, ds, k: ks, h: hs, bank, turn, length: L, width, crossings, embank: embankOf(n, crossings),
     start, pit: { centre: pitCentre, half: pitHalf, side: pitSide, offset: width / 2 + 9, speed: 22 },
-    insideSide, straightLen,
+    insideSide, straightLen, _pitRange: pitRangeCached, _grid: null,
   };
   return built;
 }
@@ -859,7 +916,11 @@ export function build(track, opts = {}) {
 // ---- queries on a built track ----------------------------------------------
 
 // index helpers
-export const wrap = (T, i) => ((i % T.n) + T.n) % T.n;
+export function wrap(T, i) {
+  const n = T.n;
+  if (i >= 0) return i < n ? i : i < n + n ? i - n : i % n;
+  return i >= -n ? i + n : ((i % n) + n) % n;
+}
 
 // ---- the ground the cars drive on ----------------------------------------------------------------
 // The road leans into corners: it pivots on the inside edge (which stays where
@@ -929,53 +990,138 @@ export function heightAt(T, i, t) {
   return h0 + 0.5 * t * (h1 - p + t * (2 * p - 5 * h0 + 4 * h1 - q + t * (3 * (h0 - h1) + q - p)));
 }
 
+// lazy coarse spatial grid for fast exact unhinted nearest() queries
+const GRID_CELL = 24;
+function ensureGrid(T) {
+  if (T._grid) return T._grid;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const x = T.x, y = T.y, n = T.n;
+  for (let i = 0; i < n; i++) {
+    if (x[i] < minX) minX = x[i]; if (x[i] > maxX) maxX = x[i];
+    if (y[i] < minY) minY = y[i]; if (y[i] > maxY) maxY = y[i];
+  }
+  const gw = Math.max(1, Math.floor((maxX - minX) / GRID_CELL) + 1);
+  const gh = Math.max(1, Math.floor((maxY - minY) / GRID_CELL) + 1);
+  const cells = new Array(gw * gh);
+  for (let i = 0; i < n; i++) {
+    const gx = Math.floor((x[i] - minX) / GRID_CELL);
+    const gy = Math.floor((y[i] - minY) / GRID_CELL);
+    const k = gy * gw + gx;
+    const arr = cells[k];
+    if (arr) arr.push(i); else cells[k] = [i];
+  }
+  return (T._grid = { minX, minY, gw, gh, cells });
+}
+
 // (px, py) in the road's frame; search only around `hint` (±win samples) when given,
 // so a car on a bridge stays on its own piece of road
-export function nearest(T, px, py, hint = -1, win = 40) {
+export function nearest(T, px, py, hint = -1, win = 40, out = null) {
+  const n = T.n, tx = T.x, ty = T.y;
   let best = Infinity, bi = 0;
   if (hint < 0) {
-    for (let i = 0; i < T.n; i++) {
-      const d = (T.x[i] - px) ** 2 + (T.y[i] - py) ** 2;
-      if (d < best) { best = d; bi = i; }
+    const G = ensureGrid(T);
+    const cx = Math.floor((px - G.minX) / GRID_CELL);
+    const cy = Math.floor((py - G.minY) / GRID_CELL);
+    const cells = G.cells, gw = G.gw, gh = G.gh;
+    let found = false;
+    // Check expanding square rings around (cx, cy). Any point outside ring R is at least
+    // (R - 1) * GRID_CELL away from any point inside cell (cx, cy), guaranteeing exactness.
+    for (let R = 0; R <= 4; R++) {
+      const x0 = Math.max(0, cx - R), x1 = Math.min(gw - 1, cx + R);
+      const y0 = Math.max(0, cy - R), y1 = Math.min(gh - 1, cy + R);
+      for (let gy = y0; gy <= y1; gy++) {
+        const row = gy * gw;
+        for (let gx = x0; gx <= x1; gx++) {
+          if (R > 0 && gx > cx - R && gx < cx + R && gy > cy - R && gy < cy + R) continue;
+          const arr = cells[row + gx];
+          if (!arr) continue;
+          for (let k = 0; k < arr.length; k++) {
+            const i = arr[k], dx = tx[i] - px, dy = ty[i] - py, d = dx * dx + dy * dy;
+            if (d < best || (d === best && i < bi)) { best = d; bi = i; }
+          }
+        }
+      }
+      if (best < Infinity && R >= 1) {
+        const dxMin = cx < 0 ? (G.minX - px) : cx >= gw ? (px - (G.minX + gw * GRID_CELL)) : 0;
+        const dyMin = cy < 0 ? (G.minY - py) : cy >= gh ? (py - (G.minY + gh * GRID_CELL)) : 0;
+        // safe lower bound on distance to any cell outside ring R
+        const safe = R * GRID_CELL - Math.max(
+          Math.max(0, px - (G.minX + cx * GRID_CELL)),
+          Math.max(0, (G.minX + (cx + 1) * GRID_CELL) - px),
+          Math.max(0, py - (G.minY + cy * GRID_CELL)),
+          Math.max(0, (G.minY + (cy + 1) * GRID_CELL) - py),
+        );
+        if (dxMin === 0 && dyMin === 0 && safe > 0 && best < safe * safe) { found = true; break; }
+      }
+    }
+    if (!found) {
+      best = Infinity; bi = 0;
+      for (let i = 0; i < n; i++) {
+        const dx = tx[i] - px, dy = ty[i] - py, d = dx * dx + dy * dy;
+        if (d < best) { best = d; bi = i; }
+      }
     }
   } else {
-    for (let o = -win; o <= win; o++) {
-      const i = wrap(T, hint + o);
-      const d = (T.x[i] - px) ** 2 + (T.y[i] - py) ** 2;
+    let i = wrap(T, hint - win);
+    const count = 2 * win + 1;
+    for (let c = 0; c < count; c++) {
+      const dx = tx[i] - px, dy = ty[i] - py, d = dx * dx + dy * dy;
       if (d < best) { best = d; bi = i; }
+      if (++i === n) i = 0;
     }
   }
   // start on the chord before or after the nearest sample, whichever the point projects onto
   let a = bi, t = 0;
   {
-    const b = wrap(T, bi + 1), dx = T.x[b] - T.x[bi], dy = T.y[b] - T.y[bi];
-    const u = ((px - T.x[bi]) * dx + (py - T.y[bi]) * dy) / (dx * dx + dy * dy || 1);
-    if (u < 0) { a = wrap(T, bi - 1); t = 1; } else t = Math.min(1, u);
+    const b = bi + 1 < n ? bi + 1 : 0, dx = tx[b] - tx[bi], dy = ty[b] - ty[bi];
+    const u = ((px - tx[bi]) * dx + (py - ty[bi]) * dy) / (dx * dx + dy * dy || 1);
+    if (u < 0) { a = bi > 0 ? bi - 1 : n - 1; t = 1; } else t = u < 1 ? u : 1;
   }
   // Newton: the t at which the point lies on the normal (it moves on to the next chord if need be)
   let lat = 0;
+  const tnx = T.nx, tny = T.ny, tds = T.ds, tturn = T.turn;
   for (let it = 0; it < 6; it++) {
-    const b = wrap(T, a + 1), L = T.ds[a];
-    const [nx, ny] = normalAt(T, a, b, t);
-    const rx = px - lerp(T.x[a], T.x[b], t), ry = py - lerp(T.y[a], T.y[b], t);
+    const b = a + 1 < n ? a + 1 : 0, L = tds[a];
+    const nxa = tnx[a], nya = tny[a];
+    let nx = nxa + (tnx[b] - nxa) * t, ny = nya + (tny[b] - nya) * t;
+    const nl = Math.sqrt(nx * nx + ny * ny) || 1;
+    nx /= nl; ny /= nl;
+    const rx = px - (tx[a] + (tx[b] - tx[a]) * t), ry = py - (ty[a] + (ty[b] - ty[a]) * t);
     lat = rx * nx + ry * ny;
     const f = rx * ny - ry * nx;                                          // along the tangent (ny, -nx)
-    if (Math.abs(f) < 1e-4) break;
-    const turn = Math.asin(clamp(T.nx[a] * T.ny[b] - T.ny[a] * T.nx[b], -1, 1)); // the normal's turn over this chord
-    t += f / Math.max(L * 0.3, L - lat * turn);
-    if (t < 0) { a = wrap(T, a - 1); t = Math.max(0, t * (L / T.ds[a]) + 1); }
-    else if (t > 1) { t = Math.min(1, (t - 1) * (L / T.ds[b])); a = b; }
+    if (f > -1e-4 && f < 1e-4) break;
+    const turn = tturn ? tturn[a] : Math.asin(clamp(nxa * tny[b] - nya * tnx[b], -1, 1));
+    const denom = L - lat * turn;
+    t += f / (denom > L * 0.3 ? denom : L * 0.3);
+    if (t < 0) { a = a > 0 ? a - 1 : n - 1; const nt = t * (L / tds[a]) + 1; t = nt > 0 ? nt : 0; }
+    else if (t > 1) { const nt = (t - 1) * (L / tds[b]); t = nt < 1 ? nt : 1; a = b; }
   }
-  const dist = (T.s[a] + t * T.ds[a]) % T.length;
-  return { i: a, t, lat, dist, d: Math.abs(lat) };
+  const dist = (T.s[a] + t * tds[a]) % T.length;
+  const d = lat < 0 ? -lat : lat;
+  if (out) { out.i = a; out.t = t; out.lat = lat; out.dist = dist; out.d = d; return out; }
+  return { i: a, t, lat, dist, d };
+}
+
+// a point on the track at sample-index position f (fractional), lateral offset lat (XY only, zero-alloc)
+export function pointXY(T, f, lat, out) {
+  const i = Math.floor(f), t = f - i;
+  const a = wrap(T, i), b = a + 1 < T.n ? a + 1 : 0;
+  let nx = T.nx[a] + (T.nx[b] - T.nx[a]) * t, ny = T.ny[a] + (T.ny[b] - T.ny[a]) * t;
+  const l = Math.sqrt(nx * nx + ny * ny) || 1;
+  nx /= l; ny /= l;
+  out.x = T.x[a] + (T.x[b] - T.x[a]) * t + nx * lat;
+  out.y = T.y[a] + (T.y[b] - T.y[a]) * t + ny * lat;
+  return out;
 }
 
 // a point on the track at sample-index position f (fractional), lateral offset lat
 export function pointAt(T, f, lat = 0) {
   const i = Math.floor(f), t = f - i;
-  const a = wrap(T, i), b = wrap(T, i + 1);
-  const [nx, ny] = normalAt(T, a, b, t);
-  return { x: lerp(T.x[a], T.x[b], t) + nx * lat, y: lerp(T.y[a], T.y[b], t) + ny * lat, h: heightAt(T, a, t), tx: ny, ty: -nx };
+  const a = wrap(T, i), b = a + 1 < T.n ? a + 1 : 0;
+  let nx = T.nx[a] + (T.nx[b] - T.nx[a]) * t, ny = T.ny[a] + (T.ny[b] - T.ny[a]) * t;
+  const l = Math.sqrt(nx * nx + ny * ny) || 1;
+  nx /= l; ny /= l;
+  return { x: T.x[a] + (T.x[b] - T.x[a]) * t + nx * lat, y: T.y[a] + (T.y[b] - T.y[a]) * t + ny * lat, h: heightAt(T, a, t), tx: ny, ty: -nx };
 }
 
 // distance along the lap from sample a forward to sample b (0..length)
@@ -1012,8 +1158,9 @@ export function pitSwing(d) { const t = d >= 0 ? clamp((d - 1) / 9, 0, 1) : clam
 
 // is sample i on the pit straight (between pit entry and exit)?
 export function pitRange(T) {
+  if (T._pitRange) return T._pitRange;
   const { centre, half } = T.pit;
-  return { entry: wrap(T, centre - half), exit: wrap(T, centre + half), centre };
+  return (T._pitRange = { entry: wrap(T, centre - half), exit: wrap(T, centre + half), centre });
 }
 
 // the grid: slot k (0 = pole) → { f (sample position), lat }
