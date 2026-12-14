@@ -2,9 +2,10 @@
 // straight, some with a flag, umbrellas up in the rain. They hop, and throw their arms up, as the
 // player's car comes by. Race only. (After nanoprix's client/crowd.js: one small figure drawn many
 // times over, moved in the shader. The flags are plain colours.)
-import { THREE } from './gfx.js?v=53c9ffb.12141241';
-import { groundH, waterAt } from './terrain.js?v=53c9ffb.12141241';
-import { nearest, isSpan, HALF } from './track.js?v=53c9ffb.12141241';
+import { THREE } from './gfx.js?v=5c5c415.12141430';
+import { groundH, waterAt } from './terrain.js?v=5c5c415.12141430';
+import { nearest, isSpan, HALF, STEP } from './track.js?v=5c5c415.12141430';
+import { STAND } from './sim.js?v=5c5c415.12141430';
 
 const SHIRT = ['#e0343a', '#f2b705', '#2a55c4', '#f2f2ee', '#22252b', '#2f9f5b', '#e0559b', '#6fb1d8', '#e87722', '#8a57b8', '#f5d76e', '#1aa7a1'].map((c) => new THREE.Color(c));
 const BROLLY = ['#22252b', '#e0343a', '#2a55c4', '#f2b705', '#2f9f5b', '#e0559b'].map((c) => new THREE.Color(c));
@@ -31,9 +32,33 @@ function personGeometry() {
 // Where they stand: [x, ground, z, turned, size, 0..1] each. Behind the fence of every barrier run
 // (sim.js barrierRuns: the outside of the corners), three deep, and along both sides of the start
 // straight; never in water, on a bridge, off the plot, on a building or beside another piece of road.
-export function crowdSpots(circuit, T, terrain, runs, max = 600) {
+// On a tribune (sim.js: standsOf) they stand on its steps, row above row; the tribunes fill first (four in
+// five of `max` at most) and those on the ground share what is left.
+export function crowdSpots(circuit, T, terrain, runs, max = 600, stands = []) {
   if (!T) return [];
   const R = rand(7 + T.n), list = [], half = T.width / 2;
+  // The steps: one place every 0.9 m along each row. The tribunes fill one after another (the one past the
+  // start line first, then the one before it, then those at the corners), and where there are not people
+  // enough to fill one, its lower rows first: a full stand and an empty one, not all of them a third full.
+  const taken = new Set(), per = Math.max(1, Math.round(STEP / 0.9));
+  const first = (s) => (s.roof ? (((s.idx[0] - T.start) % T.n + T.n) % T.n < T.n / 2 ? 0 : 1) : 2);
+  let left = Math.round(max * (stands.length ? 0.8 : 0));
+  for (const s of [...stands].sort((a, b) => first(a) - first(b))) {
+    const places = (s.idx.length - 1) * s.rows * per, want = Math.min(left, Math.round(places * 0.9)), share = want / Math.max(1, places);
+    left -= want;
+    s.idx.forEach((i, k) => {
+      taken.add(s.side + ':' + i);
+      if (k === s.idx.length - 1) return;
+      const j = s.idx[k + 1];
+      for (let row = 0; row < s.rows; row++) for (let q = 0; q < per; q++) {
+        const u = (q + 0.5 + (R() - 0.5) * 0.5) / per, lat = s.lat + (row + 0.55) * STAND.depth, turn = (R() - 0.5) * 0.5, size = 0.84 + R() * 0.2, seed = R();
+        if (R() >= (share >= 0.9 ? 0.9 : share * (1.7 - 1.4 * row / Math.max(1, s.rows - 1)))) continue;
+        const x = T.x[i] + (T.x[j] - T.x[i]) * u + (T.nx[i] + (T.nx[j] - T.nx[i]) * u) * s.side * lat, y = T.y[i] + (T.y[j] - T.y[i]) * u + (T.ny[i] + (T.ny[j] - T.ny[i]) * u) * s.side * lat;
+        list.push([x, s.base[k] + (s.base[k + 1] - s.base[k]) * u + STAND.wall + row * STAND.rise, y, Math.atan2(-T.nx[i] * s.side, -T.ny[i] * s.side) + turn, size, seed]);
+      }
+    });
+  }
+  max = Math.max(0, max - list.length);
   const solid = circuit.props.filter((p) => !['bush', 'flowers', 'tree', 'pine', 'palm', 'cypress', 'acacia'].includes(p.t));
   const free = (x, y, i) => {
     if (Math.abs(x) > HALF - 4 || Math.abs(y) > HALF - 4 || waterAt(terrain, x, y) !== null) return false;
@@ -50,9 +75,9 @@ export function crowdSpots(circuit, T, terrain, runs, max = 600) {
     list.push([x, g, y, Math.atan2(-T.nx[i] * side, -T.ny[i] * side) + (R() - 0.5) * 0.7, 0.86 + R() * 0.26, R()]);
   };
   const want = [];
-  for (const r of runs) for (const i of r.idx) { if (isSpan(T, i) || T.h[i] > 0.5) continue; const bend = Math.min(1, Math.abs(T.k[i]) * 90); for (let row = 0; row < 3; row++) want.push([i, r.side, r.off + 2.4 + row * 1.25, 0.35 + bend * 0.5]); }
+  for (const r of runs) for (const i of r.idx) { if (isSpan(T, i) || T.h[i] > 0.5 || taken.has(r.side + ':' + i)) continue; const bend = Math.min(1, Math.abs(T.k[i]) * 90); for (let row = 0; row < 3; row++) want.push([i, r.side, r.off + 2.4 + row * 1.25, 0.35 + bend * 0.5]); }
   // the start straight, both sides (but not in the pit lane)
-  for (let o = -16; o <= 22; o++) { const i = (T.start + o + T.n) % T.n; if (T.h[i] > 0.5) continue; for (const side of [1, -1]) { if (T.pit && side === T.pit.side) continue; for (let row = 0; row < 3; row++) want.push([i, side, half + 7.5 + row * 1.25, 0.8]); } }
+  for (let o = -16; o <= 22; o++) { const i = (T.start + o + T.n) % T.n; if (T.h[i] > 0.5) continue; for (const side of [1, -1]) { if ((T.pit && side === T.pit.side) || taken.has(side + ':' + i)) continue; for (let row = 0; row < 3; row++) want.push([i, side, half + 7.5 + row * 1.25, 0.8]); } }
   const total = want.reduce((s, w) => s + w[3], 0), thin = Math.min(1, max / Math.max(1, total));
   for (const [i, side, lat, chance] of want) if (R() < chance * thin) put(i, side, lat);
   return list;

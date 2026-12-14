@@ -10,8 +10,8 @@
 // lowest ground it covers; the ground under it is dug out to a bed. A bank that runs into a lake
 // goes down into it as a slope (SHORE: never a sheer pit beside a raised road), and the road goes
 // on over the water on pillars.
-import { PLOT, HALF, STEP, SHOULDER, RAIL, surfaceH, surfaceReach, isSpan, wrap, build } from './track.js?v=53c9ffb.12141241';
-import { GRID, GROUND, decodeGround } from './circuit.js?v=53c9ffb.12141241';
+import { PLOT, HALF, STEP, SHOULDER, RAIL, surfaceH, surfaceReach, isSpan, wrap, build } from './track.js?v=5c5c415.12141430';
+import { GRID, GROUND, decodeGround } from './circuit.js?v=5c5c415.12141430';
 
 export const CELL = 4;             // m between the ground's height points
 export const BED_DROP = 0.3;       // m: the ground under a road lies this far below its surface
@@ -203,6 +203,15 @@ export function standH(Tr, x, y) {
 export function overLake(Tr, x, y) {
   if (!Tr || !inPlot(x, y)) return false;
   return Tr.lake[Math.round((y + HALF) / CELL) * N + Math.round((x + HALF) / CELL)] === 1;
+}
+// Which samples of the road are a bridge's deck (1): a span over a crossing, or road over water. One answer for
+// the picture (deck, rails, pillars, kerbs) and for the race (the rails are walls). Kept with the track.
+export function deckOf(Tr, T) {
+  if (T._deck && T._deck.Tr === Tr) return T._deck.on;
+  const on = new Uint8Array(T.n);
+  for (let i = 0; i < T.n; i++) on[i] = isSpan(T, i) || overLake(Tr, T.x[i], T.y[i]) ? 1 : 0;
+  T._deck = { Tr, on };
+  return on;
 }
 // the water's level at a point where there is water over the ground, else null
 export function waterAt(Tr, x, y) {

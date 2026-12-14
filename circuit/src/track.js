@@ -869,7 +869,8 @@ export const BANK_TILT = 0.35;    // the road's slope across, per unit of bank
 export const SLOPE = 5;           // m: the shortest slope down from a raised edge
 export const SHOULDER = 2.5;      // m of flat beside the road before the bank falls away
 export const EMBANK = 0.5;        // the earth bank's steepness (rise over run)
-export const RAIL = 0.6;          // m from the road's edge to a bridge's rail
+export const RAIL = 2.6;          // m of deck beside the road on a bridge: room for a kerb, then the rail
+export const PARAPET = 0.5;       // m: how thick that rail is (it stands on the deck's outer edge)
 
 function embankOf(n, crossings) {
   const e = new Uint8Array(n).fill(1);

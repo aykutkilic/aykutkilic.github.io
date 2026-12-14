@@ -1,54 +1,77 @@
-// The air: what the sky, the haze, the light and the reflections are, from two things chosen apart,
-// the weather and the time of day. One table for each and a rule for putting them together, so rain
-// at night or snow at dusk need no entry of their own. Pure: no three.js, colours as '#rrggbb'.
-// (The way of composing it, and the dusk's colours, after nanoprix's client/atmosphere.js.)
+// The air: what the sky, the haze, the light and the reflections are, from two things chosen apart, the
+// weather (weather.js: how much cloud, fog, rain, snow there is at this moment) and the time of day. One
+// function of numbers, with no table of cases: rain at dusk, a storm clearing at night, a shower coming over a
+// sunny afternoon are all points of it, and going from one to another is smooth. Pure: no three.js; colours
+// are linear [r, g, b]. (After nanoprix's client/atmosphere.js and client/view.js: one palette for the sky,
+// the haze and the key light, and k, the clock's continuous darkness.)
+import { airOf, PREVIEW } from './weather.js?v=5c5c415.12141430';
+
 export const TIMES = ['day', 'evening', 'night'];
+// how dark each is: 0 day … 1 night; the evening is the golden hour going into sunset
+export const nightOf = (time) => (time === 'night' ? 1 : time === 'evening' ? 0.38 : 0);
 
-// the weathers by day. clear: the sky itself is seen (else a lid of cloud, the dome's three colours)
-const AIR = {
-  sun: { clear: true, sun: 3.0, sunCol: '#fff1dc', hemi: 0.22, elev: 38, env: 0.45, fog: [700, 4200], clouds: 0.7, cloudCol: '#ffffff', light: 1 },
-  rain: { sun: 0.35, sunCol: '#dfe6ee', hemi: 0.55, elev: 50, env: 0.7, fog: [120, 1100], clouds: 1, cloudCol: '#8d96a2', dome: ['#7d8794', '#a7afba', '#5d646d'], precip: 'rain', wet: true, light: 0.75 },
-  snow: { sun: 0.6, sunCol: '#f4f7ff', hemi: 0.7, elev: 45, env: 0.8, fog: [160, 1300], clouds: 1, cloudCol: '#c9d0da', dome: ['#b9c3cf', '#e3e8ee', '#8a919a'], precip: 'snow', light: 0.9 },
-  fog: { sun: 0.45, sunCol: '#eef0f2', hemi: 0.78, elev: 50, env: 0.8, fog: [18, 280], clouds: 0, cloudCol: '#c4c9cf', dome: ['#b3b9c0', '#cdd2d7', '#a3a9af'], light: 0.85 },
-  storm: { sun: 0.2, sunCol: '#cfd6e0', hemi: 0.4, elev: 50, env: 0.55, fog: [90, 800], clouds: 1, cloudCol: '#565d68', dome: ['#474e59', '#6b737f', '#3a3f47'], precip: 'rain', heavy: true, wet: true, flash: true, light: 0.6 },
-};
-// the clear sky's own colours at dusk and at night (by day the physical sky model draws it)
-const NIGHT_DOME = ['#03060f', '#14203b', '#05070c'];
-const GOLD = '#e6a877', CORAL = '#8a4a3c', NIGHT_HAZE = '#14203b';
+const ss = (x, a, b) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const lerp = (a, b, k) => a + (b - a) * k;
+const mix3 = (out, c, k) => { out[0] += (c[0] - out[0]) * k; out[1] += (c[1] - out[1]) * k; out[2] += (c[2] - out[2]) * k; return out; };
 
-const rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-const hex = (c) => '#' + c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
-const mix = (a, b, k) => { const p = rgb(a), q = rgb(b); return hex(p.map((v, i) => v + (q[i] - v) * k)); };
-const dim = (a, k) => hex(rgb(a).map((v) => v * k));
+// the haze at the horizon: by day, under cloud, on snow, in the golden hour, at sunset, in the blue hour, at night
+const HAZE = [0.36, 0.61, 0.83], CLOUD = [0.48, 0.52, 0.58], SNOW = [0.78, 0.81, 0.85], GOLD = [1.08, 0.57, 0.29], CORAL = [0.54, 0.126, 0.056];
+const BLUE = [0.235, 0.353, 0.456], NIGHT_HAZE = [0.034, 0.036, 0.068], NIGHT_CLOUD = [0.048, 0.044, 0.054], FLASH = [0.75, 0.8, 0.95], MIST = [0.62, 0.65, 0.69];
+// the key light: the sun at noon, in the golden hour, at sunset, through cloud, and the moon
+const SUN = [1, 0.875, 0.716], SUN_GOLD = [1, 0.43, 0.125], SUN_SET = [1, 0.223, 0.064], SUN_CLOUD = [0.584, 0.658, 0.761], MOON = [0.283, 0.44, 0.847];
+// where the sun stands by day (40° up, in the south-west) and where it goes down; where the moon stands
+const D2R = Math.PI / 180, AZ = 215 * D2R, DAY_ELEV = 40 * D2R, WEST = [-0.995, -0.0995];
+const MOON_AZ = 205 * D2R, MOON_ELEV = 38 * D2R;
+export const MOON_DIR = [Math.cos(MOON_ELEV) * Math.cos(MOON_AZ), Math.sin(MOON_ELEV), Math.cos(MOON_ELEV) * Math.sin(MOON_AZ)];
 
-// → { physical (the sky model draws the sky; else the dome), dome [top, horizon, bottom], sunElev (°),
-//     sun, sunCol, hemi, env, fog [near, far], fogCol, clouds, cloudCol, stars, moon (0..1),
-//     lamps (the floodlights along the road, 0..1), windows (lit windows, 0..1), precip ('rain' |
-//     'snow' | null), heavy, wet (the road), flash (lightning), light (how bright smoke and spray are) }
-export function skyOf(weather, time) {
-  const W = AIR[weather] || AIR.sun, clear = !!W.clear;
-  time = TIMES.includes(time) ? time : 'day';
-  const base = { precip: W.precip || null, heavy: !!W.heavy, wet: !!W.wet, flash: !!W.flash, fog: W.fog.slice() };
-  if (time === 'day') {
-    return { ...base, physical: clear, dome: W.dome || NIGHT_DOME, sunElev: W.elev, sun: W.sun, sunCol: W.sunCol, hemi: W.hemi, env: W.env, fogCol: clear ? '#b9d0e8' : W.dome[1],
-      clouds: W.clouds, cloudCol: W.cloudCol, stars: 0, moon: 0, lamps: 0, windows: 0, light: W.light };
-  }
-  if (time === 'evening') {
-    // the sun low in the west: gold light and long shadows under a clear sky; under cloud, a dimmer, warmer grey
-    if (clear) {
-      return { ...base, physical: true, dome: NIGHT_DOME, sunElev: 11, sun: 1.9, sunCol: '#ffb37a', hemi: 0.2, env: 0.42, fog: [520, 3400], fogCol: GOLD,
-        clouds: 0.75, cloudCol: '#ffc7a3', stars: 0, moon: 0, lamps: 0.7, windows: 0.7, light: 0.7 };
-    }
-    const dome = W.dome.map((c) => mix(dim(c, 0.62), CORAL, 0.14));
-    return { ...base, physical: false, dome, sunElev: 12, sun: W.sun * 0.6, sunCol: mix(W.sunCol, '#ffb37a', 0.5), hemi: W.hemi * 0.72, env: W.env * 0.7, fogCol: dome[1],
-      clouds: W.clouds, cloudCol: mix(dim(W.cloudCol, 0.62), CORAL, 0.18), stars: 0, moon: 0, lamps: 0.8, windows: 0.8, light: W.light * 0.7 };
-  }
-  // night: moonlight and stars when it is clear; under cloud only what the lamps and the cloud's glow give
-  if (clear) {
-    return { ...base, physical: false, dome: NIGHT_DOME, sunElev: 40, sun: 0.45, sunCol: '#a9bcff', hemi: 0.42, env: 0.35, fog: [300, 2600], fogCol: NIGHT_HAZE,
-      clouds: 0.25, cloudCol: '#3a4256', stars: 1, moon: 1, lamps: 1, windows: 1, light: 0.3 };
-  }
-  const dome = W.dome.map((c) => mix(dim(c, 0.11), NIGHT_HAZE, 0.35));
-  return { ...base, physical: false, dome, sunElev: 40, sun: Math.max(0.06, W.sun * 0.4), sunCol: '#a9bcff', hemi: 0.34 + W.hemi * 0.16, env: W.env * 0.4, fogCol: dome[1],
-    clouds: W.clouds * 0.5, cloudCol: mix(dim(W.cloudCol, 0.2), NIGHT_HAZE, 0.3), stars: 0, moon: 0, lamps: 1, windows: 1, light: W.light * 0.35 };
+// The look of the weather A (weather.js) at the darkness k, written into `out`:
+//   gold, sunset, dark, late   the hour's shares (golden hour, sunset, night; `late`: the moon is the light)
+//   cloud, mist                 for the sky's own picture
+//   horizon [r,g,b]             the haze: the sky at the horizon, and the fog's colour
+//   skySun [x,y,z]              where the sun is in the sky;  lightDir: where the light comes from (never so
+//                               low that shadows run for ever: the moon's place by night)
+//   sun, sunCol                 the key light;  hemi, hemiSky, hemiGround: the sky's own light;  env: reflections
+//   fog [near, far]             how far one sees
+//   lamps, windows 0..1         floodlights along the road, lit windows;  light: how bright smoke and spray are
+//   rain, snowing, wet, snow, flash, heavy   passed on from the weather
+export function lookOf(A, k, out = {}) {
+  const o = A.cloud, lid = ss(o, 0.15, 0.9);
+  const gold = ss(k, 0, 0.26) * (1 - ss(k, 0.30, 0.58)), sunset = ss(k, 0.24, 0.52) * (1 - ss(k, 0.55, 0.77)), dark = ss(k, 0.715, 1), late = ss(k, 0.36, 0.85);
+  out.k = k; out.gold = gold; out.sunset = sunset; out.dark = dark; out.late = late; out.cloud = o; out.mist = A.fog;
+  // the haze
+  const h = (out.horizon = out.horizon || [0, 0, 0]);
+  h[0] = HAZE[0]; h[1] = HAZE[1]; h[2] = HAZE[2];
+  mix3(h, CLOUD, o); mix3(h, SNOW, A.snow * 0.45); mix3(h, MIST, A.fog * 0.8 * (1 - dark));
+  mix3(h, GOLD, gold * (1 - 0.68 * o)); mix3(h, CORAL, sunset * (1 - 0.53 * o)); mix3(h, BLUE, ss(k, 0.5, 0.78)); mix3(h, NIGHT_HAZE, dark); mix3(h, NIGHT_CLOUD, dark * o);
+  // the sun in the sky: down from its place at noon, and round to the west, as the evening comes
+  const el = lerp(DAY_ELEV, -0.13, ss(k, 0, 0.66)), west = ss(k, 0.02, 0.42);
+  let ax = lerp(Math.cos(AZ), WEST[0], west), az = lerp(Math.sin(AZ), WEST[1], west); const an = Math.hypot(ax, az) || 1; ax /= an; az /= an;
+  const s = (out.skySun = out.skySun || [0, 0, 0]);
+  s[0] = ax * Math.cos(el); s[1] = Math.sin(el); s[2] = az * Math.cos(el);
+  // the light: the sun's own direction while it is up (kept 12° clear of the ground), the moon's by night
+  const L = (out.lightDir = out.lightDir || [0, 0, 0]), ly = Math.max(0.21, s[1]), lh = Math.sqrt(1 - ly * ly);
+  L[0] = lerp(ax * lh, MOON_DIR[0], late); L[1] = lerp(ly, MOON_DIR[1], late); L[2] = lerp(az * lh, MOON_DIR[2], late);
+  const ln = Math.hypot(L[0], L[1], L[2]); L[0] /= ln; L[1] /= ln; L[2] /= ln;
+  // its strength and colour: less through cloud and fog, golden and then red as it sets, the moon's blue after
+  out.sun = Math.max(0.05, lerp(3.0 - 2.2 * ss(k, 0.1, 0.6), 0.45, late) * (1 - 0.9 * lid) * (1 - 0.4 * A.fog));
+  const c = (out.sunCol = out.sunCol || [0, 0, 0]);
+  c[0] = SUN[0]; c[1] = SUN[1]; c[2] = SUN[2];
+  mix3(c, SUN_GOLD, gold * 0.75); mix3(c, SUN_SET, sunset * 0.5); mix3(c, SUN_CLOUD, lid * (1 - k)); mix3(c, MOON, late);
+  // the sky's own light: more under cloud (it comes from everywhere), less in a storm; a little by night
+  const dayHemi = 0.22 + 0.33 * lid + 0.25 * A.fog + 0.15 * A.snow - 0.25 * Math.max(0, (A.rain - 0.6) / 0.4);
+  out.hemi = lerp(dayHemi, 0.42 - 0.08 * lid + 0.16 * (dayHemi - 0.22), ss(k, 0.25, 1));
+  const dayEnv = 0.45 + 0.3 * lid + 0.05 * A.fog - 0.2 * Math.max(0, (A.rain - 0.6) / 0.4);
+  out.env = lerp(dayEnv, lerp(0.35, dayEnv * 0.4, lid), late) * (1 - 0.1 * sunset);
+  // how far one sees: by the fog in the air, a little less far by night
+  const x = Math.max(0, A.fog), f = (x * 1.4) / (x + 0.4), near = 1 - 0.4 * late;   // (thick soon, with no jump as it starts)
+  const fg = (out.fog = out.fog || [0, 0]);
+  fg[0] = Math.exp(lerp(Math.log(700), Math.log(18), f)) * near; fg[1] = Math.exp(lerp(Math.log(4200), Math.log(280), f)) * near;
+  out.lamps = out.windows = ss(k, 0.15, 0.5);
+  out.light = (1 - 0.4 * lid) * lerp(1, 0.3, ss(k, 0.2, 0.9));
+  out.rain = A.rain; out.snowing = A.snowing; out.wet = A.wet; out.snow = A.snow; out.flash = A.flash; out.heavy = A.rain > 0.8;
+  return out;
 }
+// the look of a chosen weather at a chosen time of day (a changing one: fair with some cloud, until the race draws it)
+export const skyOf = (weather, time, out) => lookOf(weather === 'changing' ? PREVIEW : airOf(weather), nightOf(TIMES.includes(time) ? time : 'day'), out);
+// with lightning: the haze, lit for a moment
+export function flashed(horizon, f, out = [0, 0, 0]) { out[0] = horizon[0]; out[1] = horizon[1]; out[2] = horizon[2]; return mix3(out, FLASH, f * 0.3); }

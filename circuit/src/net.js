@@ -13,9 +13,9 @@
 //   guest → host  hello {name, color}   car {s}            emoji {e}
 //   host → guest  welcome {id, members, circuit}  members {list}  circuit {code}
 //                 start {seed, players}  lights  cars {list, phase}  done  emoji {id, e}
-import { cleanPlayerName, cleanTeamName, cleanNumber } from './names.js?v=53c9ffb.12141241';
-import { encodeCircuit, decodeCircuit } from './circuit.js?v=53c9ffb.12141241';
-import { COMPOUNDS } from './rules.js?v=53c9ffb.12141241';
+import { cleanPlayerName, cleanTeamName, cleanNumber } from './names.js?v=5c5c415.12141430';
+import { encodeCircuit, decodeCircuit } from './circuit.js?v=5c5c415.12141430';
+import { COMPOUNDS } from './rules.js?v=5c5c415.12141430';
 
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
@@ -57,10 +57,12 @@ export function packCar(c) {
   const r = (v, k = 100) => Math.round(v * k) / k;
   return [c.id, r(c.x), r(c.y), r(c.h), r(c.yaw, 1000), r(c.v), r(c.steer), r(c.prog), c.lap, flags, r(c.finishT), TYRES.indexOf(c.tyre.c), r(c.best), c.pit.stops, r(c.tyre.wear),
     // (added with the tyre model: sideways speed, turning rate, gear, engine speed, throttle; a game from before reads past them)
-    r(c.vl || 0), r(c.yr || 0), c.gear | 0, Math.round((c.rpm || 0) / 50), r(c.thr || 0, 10)];
+    r(c.vl || 0), r(c.yr || 0), c.gear | 0, Math.round((c.rpm || 0) / 50), r(c.thr || 0, 10),
+    // (added with the fuel: how full the tank is)
+    r(c.fuel ?? 1)];
 }
 export function unpackCar(car, a) {
-  const [, x, y, h, yaw, v, steer, prog, lap, flags, finishT, tyre, best, stops, wear, vl, yr, gear, rpm, thr] = a;
+  const [, x, y, h, yaw, v, steer, prog, lap, flags, finishT, tyre, best, stops, wear, vl, yr, gear, rpm, thr, fuel] = a;
   if (![x, y, h, yaw, v, prog].every(Number.isFinite)) return;
   const num = (n, d = 0) => (Number.isFinite(n) ? n : d);
   car.remote = { x, y, h, yaw, v, vl: num(vl), at: performance.now() };
@@ -71,6 +73,7 @@ export function unpackCar(car, a) {
   car.finished = !!(flags & 1); car.boosting = !!(flags & 2); car.drs = !!(flags & 4); car.ot.active = !!(flags & 8);
   car.pit.state = flags & 16 ? 'x' : ''; car.respawn = flags & 32 ? 0.3 : 0; car.ghost = flags & 64 ? 0.5 : 0;
   car.finishT = finishT || 0; car.tyre.c = TYRES[tyre] || car.tyre.c; car.best = best || 0; car.pit.stops = stops | 0; car.tyre.wear = wear || 0;
+  if (Number.isFinite(fuel)) car.fuel = clamp01(fuel);
 }
 
 // what a host says about who is in the room, cleaned (it is shown on screen)

@@ -1,22 +1,22 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=53c9ffb.12141241';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu } from './sim.js?v=53c9ffb.12141241';
-import { RaceStats } from './stats.js?v=53c9ffb.12141241';
-import { skyOf } from './atmosphere.js?v=53c9ffb.12141241';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=53c9ffb.12141241';
-import { Particles, SkidMarks } from './fx.js?v=53c9ffb.12141241';
-import { Mirrors } from './mirror.js?v=53c9ffb.12141241';
-import { PEAK_SLIP } from './vehicle.js?v=53c9ffb.12141241';
+import { THREE } from './gfx.js?v=5c5c415.12141430';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu } from './sim.js?v=5c5c415.12141430';
+import { RaceStats } from './stats.js?v=5c5c415.12141430';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=5c5c415.12141430';
+import { Particles, SkidMarks } from './fx.js?v=5c5c415.12141430';
+import { Mirrors } from './mirror.js?v=5c5c415.12141430';
+import { PEAK_SLIP } from './vehicle.js?v=5c5c415.12141430';
+const WX_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' };
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, roadIn } from './rules.js?v=53c9ffb.12141241';
-import { racingLine, speedProfile } from './line.js?v=53c9ffb.12141241';
-import { t, applyDom } from './i18n.js?v=53c9ffb.12141241';
-import { CAR } from './vehicle.js?v=53c9ffb.12141241';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=53c9ffb.12141241';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=53c9ffb.12141241';
-import { safetyCarModel } from './safetycar.js?v=53c9ffb.12141241';
+import { COMPOUNDS, aidsOf, tyresOf, pitsOpen } from './rules.js?v=5c5c415.12141430';
+import { racingLine, speedProfile } from './line.js?v=5c5c415.12141430';
+import { t, applyDom } from './i18n.js?v=5c5c415.12141430';
+import { CAR } from './vehicle.js?v=5c5c415.12141430';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=5c5c415.12141430';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=5c5c415.12141430';
+import { safetyCarModel } from './safetycar.js?v=5c5c415.12141430';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -95,7 +95,8 @@ export class Racer {
     this.secShown = '';
     this.scWas = '';
     this.scCar.group.visible = false;
-    this.fx.mat.uniforms.light.value = skyOf(circuit.rules.weather, circuit.rules.time).light;
+    this.fx.mat.uniforms.light.value = this.world.air.light;
+    this.fuelWarned = this.tyreWarned = false;
     this.race.cars.forEach((car, k) => {
       const m = carModel({ color: car.color, number: car.number, sponsor: circuit.sponsor, helmet: HELMETS[k % HELMETS.length] });
       setTyreColor(m, COMPOUNDS[car.tyre.c].color);
@@ -206,7 +207,7 @@ export class Racer {
           </div>
         </div>
         <div class="lights"><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="speedo"><div class="revs">${'<i></i>'.repeat(10)}</div><b class="gear">N</b><b class="spd">0</b><small data-t="kmh"></small><div class="tyre"><span class="tdot"></span><span class="twear"><i></i></span></div><div class="energy"><i></i></div></div>
+        <div class="speedo"><div class="revs">${'<i></i>'.repeat(10)}</div><b class="gear">N</b><b class="spd">0</b><small data-t="kmh"></small><div class="tyre"><span class="tdot"></span><span class="twear"><i></i></span></div><div class="fuel"><span class="ficon">⛽</span><span class="twear fbar"><i></i></span></div><div class="energy"><i></i></div></div>
         <div class="ctrl ctrl-l">
           <button class="pad steer-l" aria-label="left">◀</button>
           <button class="pad steer-r" aria-label="right">▶</button>
@@ -265,8 +266,10 @@ export class Racer {
     q('.gas').hidden = r.autoThrottle;
     q('.boost').hidden = !r.boost;
     q('.ot').hidden = r.overtake !== 'overtake';
-    q('.pitb').hidden = !(r.tyreWear > 0 || r.pitRequired || r.damage);
-    q('.nextt').hidden = q('.pitb').hidden || r.compounds.length < 2;
+    q('.pitb').hidden = !pitsOpen(r);
+    q('.nextt').hidden = q('.pitb').hidden || tyresOf(r).length < 2;
+    q('.fuel').hidden = !r.fuel;
+    q('.twear:not(.fbar)').hidden = !(r.tyreWear > 0);
     q('.energy').hidden = !r.boost;
     q('.ctrl-l').hidden = this.useTilt;
     // the pause stays reachable for a single player only; in a room the race goes on
@@ -349,9 +352,11 @@ export class Racer {
     if (this.me.pit.want) this.toast(t('pitThisLap'), 1400);
   }
   cycleTyre() {
-    const cs = this.race.rules.compounds, cur = this.me.tyre.next;
+    const cs = tyresOf(this.race.rules), cur = this.me.tyre.next;
     this.me.tyre.next = cs[(cs.indexOf(cur) + 1) % cs.length];
+    this.me.tyre.own = true;      // (the crew leaves a choice the driver made alone)
     sfx.click();
+    this.toast(t('tyre_' + this.me.tyre.next), 900);
   }
   resetCar() { if (this.me && this.me.respawn <= 0 && !this.me.pit.state) { this.me.respawn = 0.5; this.me.ghost = 2.5; } }
 
@@ -409,12 +414,13 @@ export class Racer {
     // (the dark under each car: all there is of a shadow when the sun casts none, a little of it when it does)
     shadowMat().opacity = this.world.sun.castShadow ? 0.6 : 0.9;
     for (const car of race.cars) { const m = this.models.get(car.id); if (m) m.shadow.visible = !car.air; }
+    if (race.rules.weather === 'changing') { this.world.setAir(race.air); this.fx.mat.uniforms.light.value = this.world.air.light; }
     this.world.update(dt, race);
     this.updateCamera(dt);
     // the mirrors, from the driver's seat (not on the lowest quality, nor in a headset: it is the scene drawn once more)
     const mir = this.camMode === 2 && this.world.quality.shadows > 0 && !this.world.renderer.xr.isPresenting && !this.paused;
     this.mirrors.show(this.camMode === 2 && this.world.quality.shadows > 0);
-    if (mir) this.mirrors.render(this.world.renderer, this.world.scene, this.me, [this.models.get(this.me.id).group, this.lineMesh, this.world.precip, this.fx.points].filter(Boolean));   // (not the car's own spray and smoke, which the mirrors' eye sits in)
+    if (mir) this.mirrors.render(this.world.renderer, this.world.scene, this.me, [this.models.get(this.me.id).group, this.lineMesh, this.world.rainFx, this.world.snowFx, this.fx.points].filter(Boolean));   // (not the car's own spray and smoke, which the mirrors' eye sits in)
     if (!this.paused) this.emit(dt);
     this.fx.update(dt, this.world.camera, this.world.renderer.domElement.height);
     this.updateHud();
@@ -434,13 +440,13 @@ export class Racer {
     } else othersSound(999, 4500);
     // tyres: sliding sideways, spinning under power, locked under the brakes
     const slide = me.air || me.pit.state || this.paused || Math.abs(me.v) + Math.abs(me.vl) < 6 ? 0 : Math.max((Math.abs(me.slipR) - 0.12) / 0.25, (Math.abs(me.slipF) - 0.16) / 0.3, me.wheelspin || 0, me.locked || 0);
-    tyreSound(me.surface === 'road' || me.surface === 'kerb' ? slide : 0, roadIn(race.rules.weather) !== 'sun');
+    tyreSound(me.surface === 'road' || me.surface === 'kerb' ? slide : 0, Math.max(race.air.wet, race.air.snow) > 0.4);
     if (race.phase === 'done' && !this.finishedShown) { this.finishedShown = true; setTimeout(() => this.showResults(), 1200); }
   }
 
   // smoke from locked or sliding tyres, dust off the grass, spray in the rain
   emit(dt) {
-    const rain = roadIn(this.race.rules.weather) === 'rain';
+    const rain = this.race.air.wet > 0.35;
     const cam = this.world.camera.position;
     for (const c of this.race.cars) {
       const m = this.models.get(c.id);
@@ -502,6 +508,10 @@ export class Racer {
       }
       case 'pitIn': if (mine) { this.toast(t('boxBox'), 1400); } break;
       case 'pitStop': if (mine) sfx.pit(); break;
+      // the pit wall: why to come in (with full or high help the car comes in by itself)
+      case 'crew': if (mine && e.why) { sfx.ready(); this.toast(t('crew_' + e.why), 2600, 'crew'); } break;
+      case 'fuelOut': if (mine) this.toast(t('fuelOut'), 2600, 'crew'); break;
+      case 'weather': if (e.kind !== e.was) this.toast(WX_ICON[e.kind] + ' ' + t('wx_' + e.kind), 2400); break;
       case 'otReady': if (mine) { sfx.ready(); this.toast(t('overtakeReady'), 1400, 'ot'); } break;
       case 'drs': if (mine) { sfx.ready(); this.toast(t('drsOpen'), 1200, 'drs'); } break;
       case 'lap':
@@ -698,8 +708,10 @@ export class Racer {
     q('.ot').classList.toggle('on', me.ot.active);
     q('.boost').classList.toggle('empty', me.energy < 0.05);
     q('.pitb').classList.toggle('on', me.pit.want);
+    q('.pitb').classList.toggle('call', !!me.crew && !me.pit.want && !me.pit.state);
+    if (race.rules.fuel) { const f = q('.fbar i'); f.style.width = `${Math.round(Math.min(1, me.fuel) * 100)}%`; f.style.background = me.fuel < 0.12 ? '#ff3b3b' : me.fuel < 0.25 ? '#ffb020' : '#22c55e'; }
     q('.nextt').innerHTML = `<span class="tdot" style="background:${COMPOUNDS[me.tyre.next]?.color}"></span>`;
-    if (!this.tyreWarned && race.rules.tyreWear && me.tyre.wear > 0.72) { this.tyreWarned = true; this.toast(t('tyresWorn'), 2000); }
+    if (!this.tyreWarned && race.rules.tyreWear && me.tyre.wear > 0.72 && !me.crew) { this.tyreWarned = true; this.toast(t('tyresWorn'), 2000); }
     if (me.tyre.wear < 0.2) this.tyreWarned = false;
     this.drawMinimap();
   }

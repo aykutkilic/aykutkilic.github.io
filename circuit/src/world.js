@@ -3,17 +3,18 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=53c9ffb.12141241';
-import { skyOf } from './atmosphere.js?v=53c9ffb.12141241';
-import { crowdSpots, crowdMeshes } from './crowd.js?v=53c9ffb.12141241';
-import { Sky } from '../vendor/addons/Sky.js?v=53c9ffb.12141241';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, cloud, puff, streak } from './textures.js?v=53c9ffb.12141241';
-import { pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER } from './track.js?v=53c9ffb.12141241';
-import { landOf, groundH, waterAt, overLake, CELL as LAND, WATER_DROP } from './terrain.js?v=53c9ffb.12141241';
-import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=53c9ffb.12141241';
-import { CITY, BIOMES } from './cities.js?v=53c9ffb.12141241';
-import { propModel } from './props.js?v=53c9ffb.12141241';
-import { zonesOf, barrierRuns } from './sim.js?v=53c9ffb.12141241';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=5c5c415.12141430';
+import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=5c5c415.12141430';
+import { airOf } from './weather.js?v=5c5c415.12141430';
+import { makeSky, setSky } from './sky.js?v=5c5c415.12141430';
+import { crowdSpots, crowdMeshes } from './crowd.js?v=5c5c415.12141430';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=5c5c415.12141430';
+import { pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=5c5c415.12141430';
+import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=5c5c415.12141430';
+import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=5c5c415.12141430';
+import { CITY, BIOMES } from './cities.js?v=5c5c415.12141430';
+import { propModel } from './props.js?v=5c5c415.12141430';
+import { zonesOf, barrierRuns, standsOf, STAND } from './sim.js?v=5c5c415.12141430';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
@@ -50,7 +51,7 @@ export class World {
     this.groundU = { time: { value: 0 } };
     this.waterU = { ripples: { value: waterNormal() }, time: { value: 0 }, cloud: { value: 0 }, rough: { value: 1 } };
     this.layers = {};
-    for (const k of ['sky', 'ground', 'road', 'props', 'live', 'crowd', 'cars', 'fx', 'editor']) {
+    for (const k of ['sky', 'ground', 'road', 'props', 'live', 'stands', 'crowd', 'cars', 'fx', 'editor']) {
       this.layers[k] = new THREE.Group();
       this.scene.add(this.layers[k]);
     }
@@ -98,77 +99,56 @@ export class World {
 
   buildSky() {
     this.clear('sky');
-    // daylight: the physical sky model; overcast and night: a graded dome
-    this.sky = new Sky();
+    // one dome for every weather at every hour (sky.js); drawn after everything solid, so only where the sky shows
+    this.sky = makeSky(1);
     this.sky.scale.setScalar(4500);
-    this.sky.material.depthWrite = false;
-    Object.assign(this.sky.material.uniforms, {});
-    const u = this.sky.material.uniforms;
-    u.turbidity.value = 1.6; u.rayleigh.value = 3.2; u.mieCoefficient.value = 0.0025; u.mieDirectionalG.value = 0.88;
+    this.sky.renderOrder = 1000;
+    this.sky.userData.own = true;
     this.layers.sky.add(this.sky);
-    this.dome = new THREE.Mesh(new THREE.SphereGeometry(2400, 32, 16), domeMaterial());
-    this.dome.userData.own = true;
-    this.layers.sky.add(this.dome);
-    // stars and a moon for the night
-    const n = 1500, pos = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2, e = Math.asin(0.08 + Math.random() * 0.92);
-      pos.set([Math.cos(a) * Math.cos(e) * 2200, Math.sin(e) * 2200, Math.sin(a) * Math.cos(e) * 2200], i * 3);
-    }
-    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false, fog: false, toneMapped: false, transparent: true, opacity: 0.85 }));
-    this.stars.userData.own = true;
-    this.layers.sky.add(this.stars);
-    this.moon = new THREE.Mesh(new THREE.CircleGeometry(40, 32), new THREE.MeshBasicMaterial({ color: '#f2f4ff', fog: false, toneMapped: false }));
-    this.moon.position.set(-900, 1200, -1500); this.moon.lookAt(0, 0, 0);
-    this.layers.sky.add(this.moon);
-    // clouds: soft billboards high up
-    this.clouds = new THREE.Group();
-    for (let i = 0; i < 28; i++) {
-      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloud(i % 4), transparent: true, depthWrite: false, fog: false, opacity: 0.85 }));
-      const a = Math.random() * Math.PI * 2, r = 700 + Math.random() * 1500;
-      m.position.set(Math.cos(a) * r, 260 + Math.random() * 260, Math.sin(a) * r);
-      const k = 260 + Math.random() * 380;
-      m.scale.set(k, k * 0.45, 1);
-      this.clouds.add(m);
-    }
-    this.layers.sky.add(this.clouds);
     this.scene.fog = new THREE.Fog('#c9dcef', 500, 3200);
   }
 
-  // sky, sun, fog and the reflections everything takes from them, for a weather at a time of day
-  applySky(w, time) {
-    const W = this.air = skyOf(w, time);
-    const el = THREE.MathUtils.degToRad(W.sunElev), az = THREE.MathUtils.degToRad(215);
-    this.sunDir.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
-    this.sky.material.uniforms.sunPosition.value.copy(this.sunDir);
-    const day = W.physical;
-    this.sky.visible = day;
-    this.dome.visible = !day;
-    if (!day) { const d = this.dome.material.uniforms; d.top.value.set(W.dome[0]); d.horizon.value.set(W.dome[1]); d.bottom.value.set(W.dome[2]); }
-    this.stars.visible = W.stars > 0; this.moon.visible = W.moon > 0;
-    this.sun.intensity = W.sun; this.sun.color.set(W.sunCol);
-    this.hemi.intensity = W.hemi;
-    for (const c of this.clouds.children) { c.material.color.set(W.cloudCol); c.material.opacity = W.clouds; }
-    this.clouds.visible = W.clouds > 0;
+  // The look (atmosphere.js: lookOf) onto the lights, the haze, the sky's picture, the road and what falls.
+  // Only numbers are set and nothing is built, so the weather can turn while a race is on. f: lightning, 0..1.
+  applyLook(f = 0) {
+    const W = this.air;
+    this.sunDir.set(W.lightDir[0], W.lightDir[1], W.lightDir[2]);
+    this.sun.intensity = W.sun; this.sun.color.setRGB(W.sunCol[0], W.sunCol[1], W.sunCol[2]);
+    this.hemi.intensity = W.hemi + f * 3.2;
+    setSky(this.sky.material.uniforms, W, f);
     // the fog takes the colour of the sky at the horizon
-    const horizon = new THREE.Color(W.fogCol);
-    this.scene.fog.color.copy(horizon);
+    flashed(W.horizon, f, HAZE);
+    this.scene.fog.color.setRGB(HAZE[0], HAZE[1], HAZE[2]);
     this.fogRange = W.fog;
     this.applyFog();
-    setWindowGlow(W.windows);
-    this.waterU.cloud.value = W.physical || W.stars ? 0 : 1;
-    this.waterU.rough.value = W.heavy ? 2.2 : W.precip === 'rain' ? 1.5 : 1;
-    // reflections: render the sky (without clouds) into an environment map
-    const env = new THREE.Scene();
-    const s = day ? new Sky() : new THREE.Mesh(new THREE.SphereGeometry(40, 32, 16), this.dome.material);
-    if (day) { s.scale.setScalar(80); s.material.uniforms = THREE.UniformsUtils.clone(this.sky.material.uniforms); }
-    env.add(s);
-    if (this.envRT) this.envRT.dispose();
-    this.envRT = this.pmrem.fromScene(env, 0.03, 0.1, 200);
-    this.scene.environment = this.envRT.texture;
+    this.waterU.cloud.value = THREE.MathUtils.smoothstep(W.cloud, 0.3, 0.85) * (1 - W.dark);
+    this.waterU.rough.value = 1 + 1.2 * W.rain;
+    // a wet road: darker and shiny
+    if (this.roadMat) {
+      this.roadMat.roughness = 1 - 0.62 * W.wet;
+      this.roadMat.color.setScalar(1 - 0.36 * W.wet);
+    }
+    // what falls: as many drops and flakes as it rains and snows
+    const dim = 1 - 0.4 * W.dark;
+    if (this.rainFx) { const n = this.rainFx.geometry.attributes.position.count; this.rainFx.geometry.setDrawRange(0, Math.round(n * Math.min(1, W.rain * (0.45 + 0.55 * W.rain)))); this.rainFx.material.opacity = 0.5 * dim; this.rainFx.material.size = 0.9 + 0.25 * Math.max(0, (W.rain - 0.6) / 0.4); }
+    if (this.snowFx) { const n = this.snowFx.geometry.attributes.position.count; this.snowFx.geometry.setDrawRange(0, Math.round(n * Math.min(1, W.snowing))); this.snowFx.material.opacity = 0.95 * dim; }
+    // reflections: the sky prefiltered once for a clear sky and once for a closed one; the nearer of the two
+    if (this.envs) {
+      const lid = this.envs.length > 1 && W.cloud > (this.envLid ? 0.42 : 0.58) ? 1 : 0;
+      if (lid !== this.envLid || this.scene.environment !== this.envs[lid].texture) { this.envLid = lid; this.scene.environment = this.envs[lid].texture; }
+    }
     this.scene.environmentIntensity = W.env;
-    if (day) s.material.dispose();
+  }
+  // the sky (without the sun's disc, the moon and the stars) as reflections, for a look
+  skyEnv(look) {
+    if (!this.envSky) { this.envSky = makeSky(0); this.envSky.scale.setScalar(80); this.envScene = new THREE.Scene(); this.envScene.add(this.envSky); }
+    setSky(this.envSky.material.uniforms, look, 0);
+    return this.pmrem.fromScene(this.envScene, 0.03, 0.1, 200);
+  }
+  // the weather as it is at this moment of a race (weather.js: weatherAt): the look follows it
+  setAir(A) {
+    lookOf(A, nightOf(this.time), this.air);
+    this.applyLook(this.flash || 0);
   }
 
   // ---- the plot ----------------------------------------------------------------------
@@ -401,7 +381,7 @@ export class World {
     this.sig.track = trackSig(c);
     this.shapeGround();
     this.settleProps();
-    if (!T) return;
+    if (!T) { this.runs = []; this.standSig = null; this.buildStands(); this.buildCrowd(); return; }   // (no road: no tribunes, nobody watching)
     const L = this.layers.road;
     const ground = decodeGround(c.ground);
     const half = T.width / 2;
@@ -411,6 +391,8 @@ export class World {
     this.roadMat = new THREE.MeshStandardMaterial({ map: A.map, normalMap: A.normalMap, roughnessMap: A.roughnessMap, roughness: 1, metalness: 0, normalScale: new THREE.Vector2(0.7, 0.7), side: THREE.DoubleSide });
     L.add(ribbon(T, -half, half, ROAD_Y, this.roadMat, 1 / T.width));
     this.buildSlopes(L, T);
+    // (a bridge's deck: a span over a crossing, or road over water)
+    const deck = deckOf(this.terrain, T);
     // kerbs on corners (inside always, outside on the sharp ones) and the child's own
     const kerbTex = canvasTex(64, 64, (g) => { g.fillStyle = '#c8202a'; g.fillRect(0, 0, 64, 32); g.fillStyle = '#ececec'; g.fillRect(0, 32, 64, 32); g.fillStyle = 'rgba(0,0,0,0.12)'; for (let k = 0; k < 140; k++) g.fillRect(Math.random() * 64, Math.random() * 64, 1, 1); }, [1, 1]);
     kerbTex.wrapS = kerbTex.wrapT = THREE.RepeatWrapping;
@@ -430,7 +412,7 @@ export class World {
     for (const side of [0, 1]) {
       let run = [];
       const flush = () => { if (run.length > 2) L.add(ribbon(T, side ? half : -half - 1.8, side ? half + 1.8 : -half, ROAD_Y + 0.03, kerbMat, 1 / 3, run)); run = []; };
-      for (let i = 0; i <= T.n; i++) { if (kerbOn[(i % T.n) * 2 + side] && T.h[i % T.n] < 1) run.push(i % T.n); else flush(); }
+      for (let i = 0; i <= T.n; i++) { if (kerbOn[(i % T.n) * 2 + side] && (T.h[i % T.n] < 1 || deck[i % T.n])) run.push(i % T.n); else flush(); }
       flush();
     }
     // the start line, the grid boxes
@@ -452,35 +434,43 @@ export class World {
       }
       this.buildStartGantry(L, T, s);
     }
-    // bridges: pillars under raised road and road over water; rails along both
+    // bridges: pillars under the deck (their tops below it: none stands up through the road), a deck wide
+    // enough to carry the kerb, and a rail on its outer edge
     const pillar = new THREE.CylinderGeometry(1.2, 1.4, 1, 8).translate(0, 0.5, 0);
     for (let i = 0; i < T.n; i += 5) {
       const water = overLake(this.terrain, T.x[i], T.y[i]);
       if ((T.h[i] < 1.5 || !isSpan(T, i)) && !water) continue; // (a raised road elsewhere stands on its earth bank)
       for (const s of [-1, 1]) {
-        const px = T.x[i] + T.nx[i] * s * (half - 1.5), pz = T.y[i] + T.ny[i] * s * (half - 1.5);
+        const px = T.x[i] + T.nx[i] * s * (half - 0.5), pz = T.y[i] + T.ny[i] * s * (half - 0.5);
         // (no pillar on the road that goes underneath)
         let onRoad = false;
         for (let j = 0; j < T.n && !onRoad; j++) onRoad = T.h[j] < T.h[i] - 3 && (T.x[j] - px) ** 2 + (T.y[j] - pz) ** 2 < (half + 2) ** 2;
         if (onRoad) continue;
         const p = new THREE.Mesh(pillar, mat('#c9c9c9'));
-        const hh = T.h[i] + ROAD_Y + (water ? 2 : 0), foot = this.heightAt(px, pz) - 1;
+        const hh = T.h[i] + ROAD_Y - 0.45, foot = this.heightAt(px, pz) - 1;
+        if (hh - foot < 0.3) continue;
         p.scale.y = hh - foot; p.position.set(px, foot, pz);
         L.add(p);
       }
     }
     const railIdx = [];
-    for (let i = 0; i < T.n; i++) if ((T.h[i] > 1.2 && isSpan(T, i)) || overLake(this.terrain, T.x[i], T.y[i])) railIdx.push(i);
+    for (let i = 0; i < T.n; i++) if (deck[i]) railIdx.push(i);
     if (railIdx.length) {
-      // the deck's underside and side walls
-      L.add(ribbon(T, -half - 0.6, -half, ROAD_Y + 1.0, mat('#e0e0e0', { side: THREE.DoubleSide }), 1, railIdx, true));
-      L.add(ribbon(T, half, half + 0.6, ROAD_Y + 1.0, mat('#e0e0e0', { side: THREE.DoubleSide }), 1, railIdx, true));
+      const concrete = mat('#b9bcc0', { side: THREE.DoubleSide, roughness: 0.9 }), railMat = mat('#e0e0e0', { side: THREE.DoubleSide });
+      for (const s of [-1, 1]) {
+        const a = s * half, b = s * (half + RAIL), c = s * (half + RAIL - PARAPET);
+        // the deck beside the road (the kerb lies on it), its edge beam below, and the rail on its outer edge
+        L.add(ribbon(T, Math.min(a, b), Math.max(a, b), ROAD_Y - 0.01, concrete, 1, railIdx));
+        L.add(ribbon(T, Math.min(a, b), Math.max(a, b), ROAD_Y - 0.02, concrete, 1, railIdx, true));
+        L.add(ribbon(T, Math.min(b, c), Math.max(b, c), ROAD_Y + 1.0, railMat, 1, railIdx, true));
+      }
     }
     // the pit lane, its wall and the garages
     this.buildPits(L, T);
     // barriers and catch fences on the outside of the corners, arrow boards on the sharp ones
     this.runs = this.buildBarriers(L, T);
     this.buildChevrons(L, T, this.runs);
+    this.standSig = null; this.buildStands();
     this.buildCrowd();
     // Overtake / DRS activation lines
     if (c.rules.overtake !== 'none') {
@@ -651,13 +641,68 @@ export class World {
   }
 
   // the spectators (crowd.js): only while racing
+  // The tribunes (sim.js: standsOf): steps of concrete with painted risers, a wall in front, a rail behind;
+  // the one on the start straight under a roof. Built again when the road or what stands on the plot changes.
+  buildStands() {
+    const T = this.T, stands = T ? standsOf(this.circuit, T, this.terrain, this.runs) : [];
+    const sig = JSON.stringify(stands.map((s) => [s.side, s.lat, s.rows, s.idx[0], s.idx.length]));
+    if (sig === this.standSig) return false;
+    this.standSig = sig; this.stands = stands;
+    this.clear('stands');
+    if (!stands.length) return true;
+    const pos = [], col = [], C = new THREE.Color();
+    const quad = (a, b, c, d, hex) => { C.set(hex); for (const p of [a, b, c, a, c, d]) { pos.push(p[0], p[1], p[2]); col.push(C.r, C.g, C.b); } };
+    const PAINT = ['#d8443c', '#2f6fd8', '#e8b62c', '#2fa866'];
+    stands.forEach((s, n) => {
+      const paint = PAINT[(n + (T.n % 4)) % 4], top = STAND.wall + s.rows * STAND.rise, back = s.lat + s.rows * STAND.depth;
+      const P = (k, lat, y) => { const i = s.idx[k]; return [T.x[i] + T.nx[i] * s.side * lat, s.base[k] + y, T.y[i] + T.ny[i] * s.side * lat]; };
+      // its outline, from the foot of the front wall over the steps to the foot of the back: [lat, height, colour of the face that ends here]
+      const line = [[s.lat - 0.25, -1.2, null], [s.lat - 0.25, STAND.wall + 0.35, paint], [s.lat, STAND.wall + 0.35, '#e6e8ec'], [s.lat, STAND.wall, '#aeb3ba']];
+      for (let r = 0; r < s.rows; r++) { line.push([s.lat + (r + 1) * STAND.depth, STAND.wall + r * STAND.rise, r % 2 ? '#cdd1d7' : '#c2c6cd']); line.push([s.lat + (r + 1) * STAND.depth, STAND.wall + (r + 1) * STAND.rise + (r === s.rows - 1 ? STAND.rail : 0), r === s.rows - 1 ? paint : '#9aa0a8']); }
+      line.push([back + 0.3, top + STAND.rail, '#e6e8ec'], [back + 0.3, -1.2, '#b4b9c0']);
+      for (let k = 1; k < s.idx.length; k++) for (let q = 1; q < line.length; q++) {
+        const a = line[q - 1], b = line[q];
+        quad(P(k - 1, a[0], a[1]), P(k, a[0], a[1]), P(k, b[0], b[1]), P(k - 1, b[0], b[1]), b[2]);
+      }
+      // the two ends, closed
+      for (const k of [0, s.idx.length - 1]) for (let q = 1; q < line.length; q++) {
+        const a = line[q - 1], b = line[q];
+        if (b[0] === a[0]) continue;
+        quad(P(k, a[0], a[1]), P(k, b[0], b[1]), P(k, b[0], -1.2), P(k, a[0], -1.2), '#b4b9c0');
+      }
+      if (s.roof) {
+        // a roof over the upper rows, on posts at the back
+        const ry = top + 4.2, r0 = s.lat + STAND.depth * 1.2, r1 = back + 0.9;
+        for (let k = 1; k < s.idx.length; k++) {
+          quad(P(k - 1, r0, ry + 0.9), P(k, r0, ry + 0.9), P(k, r1, ry), P(k - 1, r1, ry), '#f1f2f4');
+          quad(P(k - 1, r0, ry + 0.5), P(k, r0, ry + 0.5), P(k, r0, ry + 0.9), P(k - 1, r0, ry + 0.9), paint);
+        }
+        for (let k = 0; k < s.idx.length; k += 3) {
+          const i = s.idx[k], w = 0.22, tx = T.tx[i] * w, tz = T.ty[i] * w, a = P(k, back + 0.3, 0), b = P(k, back + 0.3, ry + 0.1);
+          quad([a[0] - tx, a[1], a[2] - tz], [a[0] + tx, a[1], a[2] + tz], [b[0] + tx, b[1], b[2] + tz], [b[0] - tx, b[1], b[2] - tz], '#8d939c');
+          const nx = T.nx[i] * w, nz = T.ny[i] * w;
+          quad([a[0] - nx, a[1], a[2] - nz], [a[0] + nx, a[1], a[2] + nz], [b[0] + nx, b[1], b[2] + nz], [b[0] - nx, b[1], b[2] - nz], '#8d939c');
+        }
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
+    m.userData.own = true; m.userData.ownMat = true;
+    m.castShadow = true; m.receiveShadow = true;
+    this.layers.stands.add(m);
+    return true;
+  }
+
   buildCrowd() {
     const L = this.layers.crowd;
     for (const c of L.children) c.userData.dispose?.();
     L.clear();
     this.crowd = null;
     if (this.look !== 'race' || !this.T || !this.quality.crowd) return;
-    const list = crowdSpots(this.circuit, this.T, this.terrain, this.runs || [], this.quality.crowd);
+    const list = crowdSpots(this.circuit, this.T, this.terrain, this.runs || [], this.quality.crowd, this.stands || []);
     if (!list.length) return;
     L.add(this.crowd = crowdMeshes(list));
     // (their shadows are as many triangles again: only where there is plenty to spare)
@@ -802,6 +847,8 @@ export class World {
       this.layers.props.add(im);
     }
     this.markShadows('props'); this.markShadows('live');
+    // (a tribune gives way to what is put where it stood, and comes back when that is gone)
+    if (this.buildStands()) this.buildCrowd();
   }
 
   // the ground under a prop (a wall: under its middle); nothing sinks into a lake
@@ -822,24 +869,29 @@ export class World {
   setWeather(w, time = this.time || 'day') {
     this.weather = w; this.time = time;
     this.clear('fx');
-    this.applySky(w, time);
-    const A = this.air;
-    // a wet road: darker and shiny
-    if (this.roadMat) {
-      this.roadMat.roughness = A.wet ? 0.38 : 1;
-      this.roadMat.color.set(A.wet ? '#9a9a9a' : '#ffffff');
-    }
-    if (A.precip) {
-      const rain = A.precip === 'rain', n = A.heavy ? 5500 : 3000, pos = new Float32Array(n * 3);
+    const changing = w === 'changing', k = nightOf(time);
+    const A = this.air = skyOf(w, time, {});
+    setWindowGlow(A.windows);
+    // rain and snow: both there when the weather may turn (how much of each is shown is the look's)
+    const fall = (n, map, color, size) => {
+      const pos = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * 160; pos[i * 3 + 1] = Math.random() * 60; pos[i * 3 + 2] = (Math.random() - 0.5) * 160; }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      this.precip = new THREE.Points(g, new THREE.PointsMaterial({ map: rain ? streak() : puff(), color: rain ? '#c6d4e4' : '#ffffff', size: rain ? (A.heavy ? 1.15 : 0.9) : 0.45, transparent: true, opacity: (rain ? 0.5 : 0.95) * (time === 'night' ? 0.6 : 1), depthWrite: false, fog: false }));
-      this.precip.userData.own = true;
-      this.precip.frustumCulled = false;
-      this.layers.fx.add(this.precip);
-    } else this.precip = null;
-    this.flash = 0; this.flashIn = 3;
+      const m = new THREE.Points(g, new THREE.PointsMaterial({ map, color, size, transparent: true, opacity: 0.5, depthWrite: false, fog: false }));
+      m.userData.own = true; m.userData.ownMat = true;
+      m.frustumCulled = false;
+      this.layers.fx.add(m);
+      return m;
+    };
+    this.rainFx = changing || A.rain > 0 ? fall(5500, streak(), '#c6d4e4', 0.9) : null;
+    this.snowFx = changing || A.snowing > 0 ? fall(3000, puff(), '#ffffff', 0.45) : null;
+    this.flash = 0; this.flashIn = 3; this.flashT = 0;
+    // reflections (a changing sky: a clear one and a closed one, made now, so that none is made in the race)
+    for (const e of this.envs || []) e.dispose();
+    this.envs = changing ? [this.skyEnv(lookOf(airOf('sun'), k)), this.skyEnv(lookOf(airOf('rain'), k))] : [this.skyEnv(A)];
+    this.envLid = -1;
+    this.applyLook(0);
     if (this.chevMat) this.chevMat.emissiveIntensity = 0.6 * A.lamps;
     if (A.lamps > 0) {
       // floodlights along the road, each with a pool of light on the asphalt (dimmer at dusk)
@@ -870,6 +922,8 @@ export class World {
     // the editor's handles, strokes and glows belong to building only (they were sized for its far camera)
     this.layers.editor.visible = mode !== 'race';
     if (was !== mode) this.buildCrowd();
+    // (back from a race whose weather turned: the editor's picture of a changing sky again, not the last shower)
+    if (was === 'race' && mode !== 'race' && this.weather === 'changing' && this.sky) this.setWeather('changing', this.time);
     this.applyShadows();
     this.applyFog();
   }
@@ -916,42 +970,46 @@ export class World {
       if (o.userData.spin) o.rotation.z += o.userData.spin * dt;
       if (o.userData.crowd) o.position.y = Math.abs(Math.sin(this.t * 6 + o.id)) * (race && race.phase !== 'grid' ? 0.4 : 0.1);
     }
-    if (this.clouds) this.clouds.rotation.y += dt * 0.002;
+    if (this.sky) { this.sky.material.uniforms.uTime.value = this.t; this.sky.position.copy(this.camera.position); }
     // lightning: now and then the whole sky is lit for a moment, twice in quick succession
-    if (this.air && this.air.flash) {
+    if (this.air && (this.air.flash > 0.5 || this.flash > 0)) {
       this.flashIn -= dt;
-      if (this.flashIn <= 0) { this.flashIn = 5 + Math.random() * 9; this.flashT = 0.42; }
+      if (this.flashIn <= 0 && this.air.flash > 0.5) { this.flashIn = 5 + Math.random() * 9; this.flashT = 0.42; }
       let f = 0;
       if (this.flashT > 0) { this.flashT -= dt; const u = 0.42 - this.flashT; f = u < 0.07 ? 1 : u < 0.16 ? 0.15 : u < 0.23 ? 0.8 : Math.max(0, 1 - (u - 0.23) / 0.19) * 0.5; }
-      if (f !== this.flash) {
-        this.flash = f;
-        const A = this.air, d = this.dome.material.uniforms, lit = new THREE.Color('#dfe6ff');
-        this.hemi.intensity = A.hemi + f * 3.2;
-        d.top.value.set(A.dome[0]).lerp(lit, f * 0.75); d.horizon.value.set(A.dome[1]).lerp(lit, f * 0.85);
-        this.scene.fog.color.set(A.fogCol).lerp(lit, f * 0.8);
-      }
+      if (f !== this.flash) { this.flash = f; this.applyLook(f); }
     }
     this.groundU.time.value = this.t;
     this.waterU.time.value = this.t;
-    if (this.crowd && this.air) this.crowd.userData.update(this.t, this.focus, this.air.precip === 'rain', this.air.lamps);
+    if (this.crowd && this.air) this.crowd.userData.update(this.t, this.focus, this.air.rain > 0.25, this.air.lamps);
     // the sun (and its shadows) follow the player
     const f = this.focus, cell = 140 / (this.sun.shadow.mapSize.x || 2048);
     const fx = f ? Math.round(f.x / cell) * cell : 0, fz = f ? Math.round(f.y / cell) * cell : 0, fy = f ? f.h || 0 : 0;
     this.sun.target.position.set(fx, fy, fz);
     this.sun.position.set(fx + this.sunDir.x * 600, fy + this.sunDir.y * 600, fz + this.sunDir.z * 600);
-    if (this.precip) {
-      const p = this.precip.geometry.attributes.position;
-      const A = this.air, snow = A.precip === 'snow', fall = snow ? 6 : A.heavy ? 58 : 40;
-      for (let i = 0; i < p.count; i++) {
-        let y = p.getY(i) - fall * dt;
+    const cam = this.camera.position;
+    if (this.rainFx && this.rainFx.geometry.drawRange.count > 0) {
+      const p = this.rainFx.geometry.attributes.position, a = p.array, n = this.rainFx.geometry.drawRange.count, heavy = Math.max(0, (this.air.rain - 0.6) / 0.4), fall = 40 + 18 * heavy;
+      for (let i = 0; i < n; i++) {
+        let y = a[i * 3 + 1] - fall * dt;
         if (y < 0) y += 60;
-        p.setY(i, y);
-        if (snow) p.setX(i, p.getX(i) + Math.sin(this.t + i) * dt);
+        a[i * 3 + 1] = y;
         // (a storm's rain is driven sideways by the wind)
-        else if (A.heavy) { let x = p.getX(i) + 14 * dt; if (x > 80) x -= 160; p.setX(i, x); }
+        if (heavy > 0) { let x = a[i * 3] + 14 * heavy * dt; if (x > 80) x -= 160; a[i * 3] = x; }
       }
       p.needsUpdate = true;
-      this.precip.position.set(this.camera.position.x, this.camera.position.y - 30, this.camera.position.z);
+      this.rainFx.position.set(cam.x, cam.y - 30, cam.z);
+    }
+    if (this.snowFx && this.snowFx.geometry.drawRange.count > 0) {
+      const p = this.snowFx.geometry.attributes.position, a = p.array, n = this.snowFx.geometry.drawRange.count;
+      for (let i = 0; i < n; i++) {
+        let y = a[i * 3 + 1] - 6 * dt;
+        if (y < 0) y += 60;
+        a[i * 3 + 1] = y;
+        a[i * 3] += Math.sin(this.t + i) * dt;
+      }
+      p.needsUpdate = true;
+      this.snowFx.position.set(cam.x, cam.y - 30, cam.z);
     }
     // marshals wave yellow near trouble, chequered at the end
     if (race && this.T) {
@@ -994,14 +1052,7 @@ function chequeredMat() {
   return chq;
 }
 
-function domeMaterial() {
-  return new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color('#7d8794') }, horizon: { value: new THREE.Color('#a7afba') }, bottom: { value: new THREE.Color('#5d646d') } },
-    vertexShader: 'varying vec3 vp; void main() { vp = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 horizon; uniform vec3 bottom; varying vec3 vp; void main() { float k = normalize(vp).y; vec3 c = k > 0.0 ? mix(horizon, top, pow(k, 0.55)) : mix(horizon, bottom, pow(-k, 0.4)); gl_FragColor = vec4(c, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
-  });
-}
+const HAZE = [0, 0, 0];
 
 // a strip along the track between lateral offsets a..b; `only` limits it to
 // some samples (runs of consecutive ones), `wall` makes it stand up

@@ -1,7 +1,27 @@
 {
   "app": "Circuit Maker",
-  "upTo": "98641d534415f6df27af6ddd1946c8e94f1a13a8",
+  "upTo": "278fd66a4867ed03453b374df0d130173c1a2c37",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "at": "2026-12-14T14:30:43.255Z",
+      "commit": "278fd66a4867ed03453b374df0d130173c1a2c37",
+      "features": [
+        "Cars now use fuel under the 2026, DRS and Classic rules, with a tank lasting two thirds of a race, or all of a one or two lap sprint.",
+        "A pit wall now calls you in for worn tyres, low fuel, a stop you still owe or a change of weather, and picks your tyres for the road ahead.",
+        "Weather can now change during a race, shaped by the season and the city's climate."
+      ],
+      "changes": [
+        "With Full or High driving help, your car now comes into the pits by itself when called.",
+        "The sky has a new look.",
+        "Tribunes are part of the trackside scenery.",
+        "Bridges now have kerbs."
+      ],
+      "improvements": [
+        "The race screen now shows a fuel bar beside tyre wear."
+      ],
+      "fixes": []
+    },
     {
       "date": "2026-12-14",
       "at": "2026-12-14T12:41:17.951Z",

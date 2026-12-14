@@ -1,6 +1,8 @@
 // Race rules: data, not code. A preset fills every field; the player (or the
 // room's host) can change any of them afterwards. The sim reads only these.
 
+import { SEASONS } from './weather.js?v=5c5c415.12141430';
+
 export const COMPOUNDS = {
   soft: { grip: 1.07, wear: 1.6, color: '#ff3b3b', top: 1.0 },
   medium: { grip: 1.0, wear: 1.0, color: '#ffd23b', top: 1.0 },
@@ -13,7 +15,7 @@ export const PRESETS = {
   // the one a six-year-old wants: nothing to lose, lots of boost
   fun: {
     laps: 3, ai: 5, aiLevel: 'easy', catchup: true,
-    tyreWear: 0, pitRequired: false, compounds: ['soft', 'medium', 'hard'],
+    tyreWear: 0, pitRequired: false, fuel: false, compounds: ['soft', 'medium', 'hard'],
     overtake: 'none', boost: true, boostRegen: 1.6,
     damage: false, collisions: 'bumper', offTrack: 'gentle',
     assist: 'full', autoThrottle: true, weather: 'sun', flags: true, safetyCar: 'both',
@@ -22,7 +24,7 @@ export const PRESETS = {
   // of the car ahead at a detection point) and a battery Boost button
   y2026: {
     laps: 5, ai: 9, aiLevel: 'normal', catchup: false,
-    tyreWear: 1, pitRequired: true, compounds: ['soft', 'medium', 'hard'],
+    tyreWear: 1, pitRequired: true, fuel: true, compounds: ['soft', 'medium', 'hard'],
     overtake: 'overtake', boost: true, boostRegen: 1,
     damage: false, collisions: 'bumper', offTrack: 'normal',
     assist: 'medium', autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
@@ -30,7 +32,7 @@ export const PRESETS = {
   // the DRS years: a flap opens on the straights when you're close
   drs: {
     laps: 5, ai: 9, aiLevel: 'normal', catchup: false,
-    tyreWear: 1, pitRequired: true, compounds: ['soft', 'medium', 'hard'],
+    tyreWear: 1, pitRequired: true, fuel: true, compounds: ['soft', 'medium', 'hard'],
     overtake: 'drs', boost: false, boostRegen: 1,
     damage: false, collisions: 'bumper', offTrack: 'normal',
     assist: 'medium', autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
@@ -38,7 +40,7 @@ export const PRESETS = {
   // old school: no helpers at all, tyres last the whole race
   classic: {
     laps: 4, ai: 9, aiLevel: 'normal', catchup: false,
-    tyreWear: 0.5, pitRequired: false, compounds: ['medium'],
+    tyreWear: 0.5, pitRequired: false, fuel: true, compounds: ['medium'],
     overtake: 'none', boost: false, boostRegen: 1,
     damage: true, collisions: 'bumper', offTrack: 'normal',
     assist: 'medium', autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
@@ -46,7 +48,7 @@ export const PRESETS = {
   // just you and one friend (or one computer car)
   duel: {
     laps: 3, ai: 1, aiLevel: 'normal', catchup: true,
-    tyreWear: 0, pitRequired: false, compounds: ['soft', 'medium', 'hard'],
+    tyreWear: 0, pitRequired: false, fuel: false, compounds: ['soft', 'medium', 'hard'],
     overtake: 'overtake', boost: true, boostRegen: 1.2,
     damage: false, collisions: 'bumper', offTrack: 'gentle',
     assist: 'high', autoThrottle: false, weather: 'sun', flags: true, safetyCar: 'both',
@@ -56,10 +58,18 @@ export const PRESET_ORDER = ['fun', 'y2026', 'drs', 'classic', 'duel'];
 
 export const AI_LEVELS = { easy: 0.8, normal: 0.9, pro: 0.985 };
 export const OVERTAKE = ['none', 'overtake', 'drs'];
-export const WEATHER = ['sun', 'rain', 'snow', 'fog', 'storm'];
+// (changing: a spell of one after another through the race, by the season and the city's climate: weather.js)
+export const WEATHER = ['sun', 'rain', 'snow', 'fog', 'storm', 'changing'];
+export { SEASONS };
 export const TIMES = ['day', 'evening', 'night'];     // the time of day, chosen apart from the weather
-// what the road is like for the tyres in a weather: a storm is rain, fog is a dry road
-export const roadIn = (weather) => (weather === 'storm' ? 'rain' : weather === 'fog' ? 'sun' : weather);
+// The tyres there are in the pits: the rules' own, and rain tyres when the weather can turn.
+export const tyresOf = (rules) => (rules.weather === 'changing' ? [...new Set([...rules.compounds, 'inter', 'wet'])] : rules.compounds);
+// is there anything to come into the pits for?
+export const pitsOpen = (rules) => rules.tyreWear > 0 || rules.pitRequired || rules.damage || rules.fuel || rules.weather === 'changing';
+// How many laps a full tank lasts: two thirds of the race, nearly (so a race of three laps or more needs one
+// stop for fuel, and one is enough wherever the pit entry lies), whatever the track's length. A sprint of one
+// or two laps is driven on the one tank: a stop would be half the race.
+export const tankLaps = (rules) => (rules.laps <= 2 ? Math.max(1.3, rules.laps * 1.2) : rules.laps * 0.65);
 export const SAFETY = ['off', 'vsc', 'sc', 'both'];   // after a big crash: a Virtual Safety Car, a Safety Car, either
 export const COLLISIONS = ['bumper', 'ghost'];
 // Driving aids, from a six-year-old's first race to none at all. The car is the same car at every
@@ -72,10 +82,11 @@ export const COLLISIONS = ['bumper', 'ghost'];
 //   abs     the wheels don't lock under braking;  tc: they don't spin under power
 //   esc     brakes single wheels to stop a spin
 //   line    the racing line on the road: 2 all of it, coloured by braking; 1 the braking zones only
+//   pit     the car goes into the pits by itself when the crew calls it in (others are told, and choose)
 export const ASSISTS = ['full', 'high', 'medium', 'low', 'off'];
 const AIDS = {
-  full: { steer: true, follow: true, keep: true, brake: true, pace: 0.86, abs: true, tc: true, esc: true, line: 2 },
-  high: { steer: true, follow: false, keep: true, brake: true, pace: 0.92, abs: true, tc: true, esc: true, line: 2 },
+  full: { steer: true, follow: true, keep: true, brake: true, pace: 0.86, abs: true, tc: true, esc: true, line: 2, pit: true },
+  high: { steer: true, follow: false, keep: true, brake: true, pace: 0.92, abs: true, tc: true, esc: true, line: 2, pit: true },
   medium: { steer: true, follow: false, keep: false, brake: false, abs: true, tc: true, esc: true, line: 2 },
   low: { steer: false, follow: false, keep: false, brake: false, abs: true, tc: true, esc: false, line: 1 },
   off: { steer: false, follow: false, keep: false, brake: false, abs: false, tc: false, esc: false, line: 0 },
@@ -107,6 +118,8 @@ export function sanitizeRules(r) {
     catchup: bool(r.catchup, base.catchup),
     tyreWear: num(r.tyreWear, 0, 3, base.tyreWear),
     pitRequired: bool(r.pitRequired, base.pitRequired),
+    // (circuits saved before there was fuel race without it)
+    fuel: bool(r.fuel, false),
     compounds: compounds.length ? [...new Set(compounds)] : ['medium'],
     overtake: pick(r.overtake, OVERTAKE, base.overtake),
     boost: bool(r.boost, base.boost),
@@ -120,6 +133,7 @@ export function sanitizeRules(r) {
     // (night used to be one of the weathers: a circuit saved then is a clear night)
     weather: r.weather === 'night' ? 'sun' : pick(r.weather, WEATHER, base.weather),
     time: pick(r.time, TIMES, r.weather === 'night' ? 'night' : 'day'),
+    season: pick(r.season, SEASONS, 'summer'),
     flags: bool(r.flags, base.flags),
     safetyCar: pick(r.safetyCar, SAFETY, base.safetyCar || 'both'),
   };

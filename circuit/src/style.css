@@ -110,7 +110,9 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .year { width: 100%; font-size: 38px; font-weight: 900; padding: 6px; background: var(--blue); color: #fff; text-shadow: 0 3px 0 var(--ink); }
 .year small { display: block; font-size: 11px; text-shadow: none; opacity: .9; }
 .weather { display: flex; gap: 4px; margin-top: 6px; }
-.weather button { flex: 1; font-size: 19px; border: 3px solid var(--ink); border-radius: 12px; background: #fff; padding: 3px 0; }
+#ed-weather { gap: 3px; }
+#ed-weather button { font-size: 15px; border-width: 2px; border-radius: 10px; padding: 4px 0; }   /* (six of them in the one row) */
+.weather button { flex: 1; min-width: 0; font-size: 19px; border: 3px solid var(--ink); border-radius: 12px; background: #fff; padding: 3px 0; }
 .weather button.on { background: var(--yellow); }
 .tools { bottom: 0; left: 0; right: 0; padding: 8px 10px calc(env(safe-area-inset-bottom) + 8px); overflow-x: auto; background: linear-gradient(#14244d00, #14244dcc); scrollbar-width: none; }
 .tools::-webkit-scrollbar { display: none; }
@@ -246,7 +248,11 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .revs i:nth-child(n+8).on { background: #ff3b3b; }
 .rule-info { margin: -2px 0 8px; font-size: 13px; font-weight: 700; opacity: 0.8; line-height: 1.3; }
 .speedo small { font-weight: 900; font-size: 14px; display: block; }
-.tyre { display: flex; gap: 6px; align-items: center; justify-content: center; margin-top: 4px; }
+.tyre, .fuel { display: flex; gap: 6px; align-items: center; justify-content: center; margin-top: 4px; }
+.fuel[hidden], .twear[hidden] { display: none; }
+.ficon { font-size: 15px; line-height: 1; width: 22px; text-shadow: none; }
+.pitb.call { animation: pitcall .7s ease-in-out infinite alternate; }
+@keyframes pitcall { from { background: #ffd23f; } to { background: #ff7a1a; transform: scale(1.08); } }
 .tdot { width: 22px; height: 22px; border-radius: 50%; border: 5px solid #222; display: inline-block; box-shadow: 0 0 0 2px #fff; }
 .twear, .energy { width: 90px; height: 10px; background: #0006; border-radius: 5px; overflow: hidden; border: 2px solid var(--ink); display: inline-block; }
 .energy { display: block; margin: 4px auto 0; }
@@ -297,6 +303,7 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
   .hud-top-btns { flex-direction: row; }
   .hud-tc { top: calc(env(safe-area-inset-top) + 62px); }
   .mini span { display: none; }
+  .mini span.tdot { display: inline-block; width: 20px; height: 20px; border-width: 4px; }   /* (the next tyres: a colour, not a label) */
   .results .podium { display: none; }
   .results h2, .pause-menu h2 { font-size: 24px; }
   .results, .pause-menu { gap: 6px; padding-top: 10px; padding-bottom: 10px; }

@@ -12,12 +12,14 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, isSpan, RAIL, SHOULDER, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=53c9ffb.12141241';
-import { landOf, standH, waterAt } from './terrain.js?v=53c9ffb.12141241';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, roadIn } from './rules.js?v=53c9ffb.12141241';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=53c9ffb.12141241';
-import { racingLine, lineLat, speedProfile } from './line.js?v=53c9ffb.12141241';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=53c9ffb.12141241';
+import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=5c5c415.12141430';
+import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=5c5c415.12141430';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps } from './rules.js?v=5c5c415.12141430';
+import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=5c5c415.12141430';
+import { CITY } from './cities.js?v=5c5c415.12141430';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=5c5c415.12141430';
+import { racingLine, lineLat, speedProfile } from './line.js?v=5c5c415.12141430';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=5c5c415.12141430';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
@@ -82,8 +84,76 @@ export function barrierRuns(circuit, T) {
   return runs;
 }
 
-export function buildColliders(circuit, T) {
+// The tribunes: stepped stands for the spectators. A long covered one along the start straight (the side away
+// from the pits) and open ones behind the barriers on the outside of the longest corners; only where the ground
+// is free: no water, no other piece of road, nothing the child has put there, not on a bridge or a bank.
+// Each: { side, lat (its front, from the centre line), rows, roof, idx (consecutive samples), base (the ground
+// under it at each) }. One function for the picture, the people on it and the walls a car hits.
+export const STAND = { rise: 0.55, depth: 1.05, wall: 0.9, rail: 1.0 };
+export function standsOf(circuit, T, terrain, runs = null) {
+  if (!T || !terrain) return [];
+  runs = runs || barrierRuns(circuit, T);
+  const half = T.width / 2, out = [];
+  const solid = circuit.props.filter((p) => !['bush', 'flowers', 'marshal', 'balloon'].includes(p.t));
+  const segD = (x, y, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy || 1, u = clamp(((x - ax) * dx + (y - ay) * dy) / l, 0, 1); return Math.hypot(x - ax - dx * u, y - ay - dy * u); };
+  const at = (i, side, lat) => [T.x[i] + T.nx[i] * side * lat, T.y[i] + T.ny[i] * side * lat];
+  const clear = (i, side, lat) => {
+    const [x, y] = at(i, side, lat);
+    if (Math.abs(x) > HALF - 3 || Math.abs(y) > HALF - 3 || waterAt(terrain, x, y) !== null) return false;
+    if (nearest(T, x, y).d < lat - 1.5) return false;          // (another piece of road is nearer than this one)
+    for (const p of solid) {
+      if (p.t === 'wall') { if (segD(x, y, p.x, p.y, p.x2 ?? p.x, p.y2 ?? p.y) < 3) return false; }
+      else if (Math.hypot(p.x - x, p.y - y) < footprint(p) + 2) return false;
+    }
+    return true;
+  };
+  const fits = (i, side, lat, rows) => {
+    if (T.h[i] > 0.4 || isSpan(T, i)) return false;
+    const back = lat + rows * STAND.depth + 1;
+    if (side * T.k[i] > 0 && Math.abs(T.k[i]) * back > 0.45) return false;       // (the inside of a tight corner: no room to fan out)
+    for (const l of [lat, (lat + back) / 2, back]) if (!clear(i, side, l)) return false;
+    const [mx, my] = at(i, side, (lat + back) / 2);
+    return Math.abs(groundH(terrain, mx, my) - T.h[i]) < 1.5;
+  };
+  // of these samples (in order round the lap): the runs that fit, cut into stands with an aisle between
+  const cut = (idx, side, lat, rows, roof, len, most) => {
+    let run = [], made = 0;
+    const flush = () => {
+      while (run.length >= 5 && made < most) {
+        const part = run.splice(0, len);
+        if (part.length >= 5) { out.push({ side, lat, rows, roof, idx: part, base: part.map((i) => { const [mx, my] = at(i, side, lat + rows * STAND.depth / 2); return groundH(terrain, mx, my); }) }); made++; }
+        run.shift();
+      }
+      run = [];
+    };
+    for (const i of idx) { if (fits(i, side, lat, rows)) run.push(i); else flush(); }
+    flush();
+    return made;
+  };
+  // the start straight
+  const main = Array.from({ length: 27 }, (_, k) => wrap(T, T.start - 13 + k));
+  const sides = T.pit ? [-T.pit.side] : [1, -1];
+  for (const side of sides) if (cut(main, side, half + 9, 6, true, 13, 2)) break;
+  // the corners: the longest barriers first
+  let left = 3;
+  for (const r of [...runs].sort((a, b) => b.idx.length - a.idx.length)) {
+    if (left <= 0 || r.idx.length < 9) break;
+    const mid = r.idx.length >> 1, idx = r.idx.slice(Math.max(1, mid - 5), Math.min(r.idx.length - 1, mid + 5));
+    // (not where the start straight's own stand already is)
+    if (out.some((s) => s.side === r.side && s.idx.some((i) => idx.includes(i)))) continue;
+    left -= cut(idx, r.side, r.off + 2.2, 4, false, 10, 1);
+  }
+  return out;
+}
+
+export function buildColliders(circuit, T, terrain = null) {
   const circles = [], walls = [];
+  // the tribunes: their front and their two ends
+  for (const s of standsOf(circuit, T, terrain)) {
+    const back = s.lat + s.rows * STAND.depth + 0.4, P = (i, lat) => [T.x[i] + T.nx[i] * s.side * lat, T.y[i] + T.ny[i] * s.side * lat];
+    for (let k = 1; k < s.idx.length; k++) walls.push([...P(s.idx[k - 1], s.lat - 0.2), ...P(s.idx[k], s.lat - 0.2)]);
+    for (const i of [s.idx[0], s.idx[s.idx.length - 1]]) walls.push([...P(i, s.lat - 0.2), ...P(i, back)]);
+  }
   for (const p of circuit.props) {
     if (p.t === 'wall') { walls.push([p.x, p.y, p.x2 ?? p.x, p.y2 ?? p.y]); continue; }
     if (['marshal', 'balloon', 'bush', 'flowers'].includes(p.t)) continue;
@@ -151,13 +221,18 @@ export function makeRace(circuit, players = [], opts = {}) {
     t: 0, phase: 'grid', lightsT: 0, goAt: LIGHTS + 0.4 + R() * 0.8, doneT: 0,
     T, rules, circuit,
     ground, terrain,
-    col: buildColliders(circuit, T),
+    col: buildColliders(circuit, T, terrain),
     zones: zonesOf(circuit, T),
     cars: [], events: [], yellows: [], finishOrder: [], leaderDone: false,
     // the safety car: '' racing, 'vsc' everyone slows, 'sc' the field queues behind it, 'in' it comes in this lap
     sc: { state: '', prog: 0, v: 0, until: 0, cool: 0, n: 0 },
     host: opts.host !== false,
+    // the weather as it is now (weather.js): a pure function of the rules, the city's climate, this seed and
+    // the race's clock, so every player of a room has the same
+    seed: opts.seed ?? circuit.seed ?? 1, biome: (CITY[circuit.city] || {}).biome || 'temperate',
   };
+  race.air = weatherAt(rules, race.biome, race.seed, 0);
+  race.wx = race.air.kind;
   const humans = players.slice(0, 12);
   const nAI = clamp(Math.min(rules.ai, 12 - humans.length), 0, 12);
   // (the computer drivers' names: the player's own for them, if they gave any)
@@ -193,7 +268,9 @@ function newCar(race, p, slot) {
   const { T, rules } = race;
   const g = gridSlot(T, slot);
   const q = pointAt(T, g.f, g.lat);
-  const compound = roadIn(rules.weather) === 'rain' && rules.compounds.includes('inter') ? 'inter' : (rules.compounds.includes('medium') ? 'medium' : rules.compounds[0]);
+  // (the tyre for the road as it is at the start: rain tyres when the weather is one that changes, or when the rules list them)
+  const wetStart = race.air.wet > 0.5 && race.air.snow < 0.5;
+  const compound = (rules.weather === 'changing' && tyreFor(race.air, tyresOf(rules))) || (wetStart && rules.compounds.includes('inter') ? 'inter' : (rules.compounds.includes('medium') ? 'medium' : rules.compounds[0]));
   return {
     id: p.id, name: p.name || 'Racer', team: p.team || '', color: p.color, number: p.number, human: !!p.human, local: !!p.local,
     x: q.x, y: q.y, h: q.h, yaw: Math.atan2(q.ty, q.tx), v: 0, vl: 0, yr: 0, steer: 0, thr: 0, brk: 0, roll: 0, pitch: 0,
@@ -203,6 +280,8 @@ function newCar(race, p, slot) {
     tyre: { c: compound, wear: 0, next: rules.compounds.find((c) => c !== compound) || compound },
     energy: 1, boosting: false, ot: { ready: false, active: false, left: 0 }, drs: false,
     pit: { want: false, state: '', t: 0, stops: 0 }, spin: 0, respawn: 0, ghost: 0, stuck: 0, wrong: 0,
+    // (fuel: 1 a full tank. A race shorter than a tank starts with what it needs and a little over.)
+    fuel: rules.fuel ? Math.min(1, (rules.laps * 1.06 + 0.1) / tankLaps(rules)) : 1, burnK: 0.92, crew: '',
     damage: 0, flag: '', offT: 0, aiWobble: 0, aiSide: 0, lastHit: 0,
   };
 }
@@ -225,10 +304,15 @@ export function step(race, inputs, dt = DT) {
     }
   }
   const racing = race.phase === 'race' || race.phase === 'done';
+  // the weather now (its clock starts with the race)
+  race.wxT = racing ? race.t - race.raceT0 : 0;
+  weatherAt(race.rules, race.biome, race.seed, race.wxT, race.air);
+  if (race.air.kind !== race.wx) { race.events.push({ type: 'weather', kind: race.air.kind, was: race.wx }); race.wx = race.air.kind; }
   for (const car of race.cars) {
     if (!car.local) continue;
     let inp = inputs.get(car.id) || NO_INPUT;
     const robot = !car.human || car.finished, aids = robot ? AI_AIDS : aidsOf(race.rules);
+    pitWall(race, car, robot || !!aids.pit);
     if (robot) inp = aiInput(race, car);
     else inp = assisted(race, car, inp, aids);
     // on the grid the cars wait: no creeping, no rolling back (the engine can rev)
@@ -346,12 +430,9 @@ const SURFACE = {
 };
 // the tyres' grip in this weather, at their wear, as a share of a fresh slick's on a dry road
 export function tyreMu(race, car) {
-  const c = car.tyre.c, comp = COMPOUNDS[c] || COMPOUNDS.medium, w = roadIn(race.rules.weather);
-  let mu = comp.grip;
-  // (a slick on a wet road has little to offer; a rain tyre on a dry one overheats)
-  if (w === 'rain') mu = c === 'wet' ? 0.84 : c === 'inter' ? 0.8 : comp.grip * 0.6;
-  else if (w === 'snow') mu = c === 'wet' ? 0.6 : c === 'inter' ? 0.55 : comp.grip * 0.4;
-  else if (c === 'wet' || c === 'inter') mu = comp.grip * 0.95;
+  const c = car.tyre.c, comp = COMPOUNDS[c] || COMPOUNDS.medium;
+  // (a slick on a wet road has little to offer; a rain tyre on a dry one overheats: weather.js, for the road as it is now)
+  const mu = roadGrip(c, comp.grip, race.air || airOf(race.rules.weather));
   const wear = car.tyre.wear;
   return mu * (1 - 0.08 * wear - (wear > 0.7 ? (0.25 * (wear - 0.7)) / 0.3 : 0));
 }
@@ -448,7 +529,8 @@ function moveCar(race, car, inp, dt, aids) {
   drive(car, { delta, thr: car.thr, brk: reverse ? 0 : car.brk, reverse }, {
     mu, crr: (rL + rR) * 0.5, crrL: rL, crrR: rR,
     gn: car.air ? 0 : car.gn, slopeX: GRAV * Math.sin(car.pitch || 0), slopeY: GRAV * Math.sin(car.roll || 0),
-    dragK, downK, powerK: car.human ? 1 : car.power * (rules.catchup ? catchup(race, car) ** 2.5 : 1),
+    // (a full tank is weight to carry: a twentieth less go; an empty one leaves a car that crawls home)
+    dragK, downK, powerK: (car.human ? 1 : car.power * (rules.catchup ? catchup(race, car) ** 2.5 : 1)) * (rules.fuel ? (car.fuel > 0 ? 1 - 0.05 * car.fuel : 0.22) : 1),
     extraPower: (boostOn ? 120e3 : 0) + (car.ot.active ? 90e3 : 0),
     tc: aids.tc, abs: aids.abs, esc: aids.esc,
   }, dt);
@@ -463,9 +545,11 @@ function moveCar(race, car, inp, dt, aids) {
     const g = nearest(T, car.x, car.y);
     if (Math.abs(g.lat) < T.width / 2 + 2 && Math.abs(T.h[g.i] - car.h) < 2) q = g;
   }
-  // up on a bridge's span (by the car's own height: a car on the grass below is not): its rails are walls
-  const onBridge = isSpan(T, q.i) && car.h > T.h[q.i] - 1.5, railAt = T.width / 2 + RAIL - 0.95;
-  if (onBridge && Math.abs(q.lat) > railAt) {
+  // up on a bridge's deck (by the car's own height: a car on the grass below is not): its rails are walls.
+  // (Road over water is a deck too. There the land beside it is at the road's height, so only a car at the
+  // rail from the road's side is held: one in the water beside the bridge is not pulled onto it.)
+  const onBridge = deckOf(race.terrain, T)[q.i] && car.h > T.h[q.i] - 1.5, railAt = T.width / 2 + RAIL - PARAPET - 0.95;
+  if (onBridge && Math.abs(q.lat) > railAt && (isSpan(T, q.i) || Math.abs(q.lat) < railAt + 2.5)) {
     const side = Math.sign(q.lat), over = Math.abs(q.lat) - railAt, nx = -T.nx[q.i] * side, ny = -T.ny[q.i] * side;
     car.x += nx * over; car.y += ny * over; q.lat = side * railAt;
     crash(race, car, hitWall(car, car.x - nx * 0.95, car.y - ny * 0.95, nx, ny, 0.1, 0.25));
@@ -487,7 +571,17 @@ function moveCar(race, car, inp, dt, aids) {
 
   // tyres wear: by how much of their grip is asked of them, far more when they slide
   const speed = Math.hypot(car.v, car.vl);
-  if (rules.tyreWear > 0 && race.phase === 'race') car.tyre.wear = Math.min(1, car.tyre.wear + dt * rules.tyreWear * comp.wear * (0.0019 + 0.0032 * car.use * car.use + 0.015 * (car.wheelspin + car.locked)));
+  // (a rain tyre on a road that has dried overheats, and is gone in a lap or two)
+  const hot = car.tyre.c === 'wet' || car.tyre.c === 'inter' ? 1 + 2.2 * (1 - Math.min(1, Math.max(race.air.wet, race.air.snow) * 1.6)) : 1;
+  if (rules.tyreWear > 0 && race.phase === 'race') car.tyre.wear = Math.min(1, car.tyre.wear + dt * rules.tyreWear * comp.wear * hot * (0.0019 + 0.0032 * car.use * car.use + 0.015 * (car.wheelspin + car.locked)));
+  // fuel: burnt by the distance and by the foot (lifting early saves some; the boost costs more)
+  if (rules.fuel && race.phase === 'race' && !car.finished && car.fuel > 0) {
+    const rate = (0.3 + 0.75 * car.thr) * (car.boosting ? 1.25 : 1);
+    car.fuel = Math.max(0, car.fuel - ((speed * dt) / (tankLaps(rules) * T.length)) * rate);
+    // (how this driver burns it, against the tank's nominal laps: what the pit wall reckons with)
+    if (speed > 10) car.burnK += (rate - car.burnK) * Math.min(1, dt / 25);
+    if (car.fuel <= 0) race.events.push({ type: 'fuelOut', car: car.id });
+  }
 
   // a spin: the car going more sideways than forwards (the marshals wave yellow)
   if (speed > 12 && Math.abs(car.vl) > Math.abs(car.v) * 0.7) {
@@ -688,14 +782,22 @@ function pitDrive(race, car, dt) {
   else if (into > len - ramp) lat = side * (off - (off - T.width * 0.2) * ((into - (len - ramp)) / ramp));
   else lat = side * off;
   if (st.state === 'in') {
-    if (into >= box - 1) { st.state = 'stop'; st.t = 0; race.events.push({ type: 'pitStop', car: car.id }); }
+    if (into >= box - 1) {
+      st.state = 'stop'; st.t = 0;
+      // (the wheels take a moment; the fuel for the rest of the race and a little over goes in meanwhile,
+      // and takes longer than the wheels when the tank was low)
+      const r = race.rules, quick = r.preset === 'fun' ? 1.6 : 2.4, toGo = Math.max(0, r.laps - car.prog / T.length);
+      st.fill = r.fuel ? Math.max(car.fuel, Math.min(1, ((toGo * Math.max(0.9, car.burnK)) / tankLaps(r)) * 1.05 + 0.04)) : car.fuel;
+      st.work = Math.max(quick, (st.fill - car.fuel) * (r.preset === 'fun' ? 3 : 5));
+      race.events.push({ type: 'pitStop', car: car.id });
+    }
     else speed = Math.min(speed, 4 + (box - into) * 0.9);
   }
   if (st.state === 'stop') {
     speed = 0;
-    const work = race.rules.preset === 'fun' ? 1.6 : 2.4;
-    if (st.t > work) {
+    if (st.t > (st.work || 1.6)) {
       car.tyre.c = car.tyre.next || car.tyre.c; car.tyre.wear = 0; car.damage = 0; st.stops++;
+      car.fuel = st.fill ?? car.fuel; car.crew = ''; car.tyre.at = car.prog; car.tyre.own = false;
       const cs = race.rules.compounds;
       car.tyre.next = cs.find((c) => c !== car.tyre.c) || car.tyre.c;
       st.state = 'out'; st.t = 0;
@@ -804,13 +906,65 @@ function aiInput(race, car) {
   // off the road, or pointing the wrong way after a spin: gently, until it is back
   const facing = Math.cos(car.yaw) * T.tx[car.i] + Math.sin(car.yaw) * T.ty[car.i];
   if (facing < 0.3 || car.surface === 'grass' || car.surface === 'sand') { thr = Math.min(thr, car.v > 22 ? 0 : 0.5); }
-  // pit when the tyres are gone, or when a stop is still owed past half way
-  const r = race.rules;
-  if (!car.pit.want && !car.finished && race.phase === 'race') {
-    if ((r.tyreWear > 0 && car.tyre.wear > 0.72) || (r.pitRequired && car.pit.stops === 0 && car.lap >= Math.ceil(r.laps / 2) && car.lap < r.laps)) car.pit.want = true;
-  }
   const straight = Math.abs(T.k[wrap(T, car.i + 20)]) < 1 / 250;
   return { steer, thr, brk, boost: straight && car.energy > 0.35 && race.phase === 'race', ot: true };
+}
+
+const WET_ROAD = { wet: 1, snow: 0 };
+// The pit wall: is it time to come in, and for which tyres? Worn tyres, a stop still owed, fuel that will
+// not last, or the wrong tyres for the road as it has become. The computer's drivers do as it says, and so
+// does a player's car with the help that drives into the pits (`go`); other players are told (the event),
+// and choose. car.crew: what it last asked for.
+function pitWall(race, car, go) {
+  const r = race.rules, { T } = race;
+  if (car.pit.state || car.finished || race.phase !== 'race') return;
+  const A = race.air, rainTyre = car.tyre.c === 'wet' || car.tyre.c === 'inter', road = Math.max(A.wet, A.snow);
+  const toGo = r.laps - car.prog / T.length, last = toGo < 1;     // (laps still to drive; on the last one)
+  let why = '', next = '';
+  if (r.tyreWear > 0 && car.tyre.wear > 0.72 && !last) why = 'tyres';
+  if (r.pitRequired && car.pit.stops === 0 && car.lap >= Math.ceil(r.laps / 2) && car.lap < r.laps) why = why || 'owed';
+  if (r.fuel) {
+    // (laps a full tank lasts and laps left in it, at the rate this car burns; laps to the pit entry coming)
+    const tank = tankLaps(r) / Math.max(0.6, car.burnK), left = car.fuel * tank;
+    // (a car that has just passed the entry is still at it: that is where it turns in)
+    let d1 = ahead(T, car.i, pitRange(T).entry); if (T.length - d1 < 8) d1 = 0; d1 /= T.length;
+    // It will not last to the flag, nor to the pit entry after the one coming: in at this one. (Called as the
+    // car comes up to it, with the tank low: one fill then lasts the rest, the tank being most of a race.)
+    if (left < toGo + 0.04 && left < d1 + 1.12 && d1 < 0.45) why = 'fuel';
+  }
+  if (r.weather === 'changing') {
+    const best = tyreFor(A, tyresOf(r));           // (the rain tyre for the road as it is, or '': a slick)
+    // (the radar: a stop is worth it for weather that stays a while, not for a shower that is nearly over)
+    const turn = turnsIn(r, race.biome, race.seed, race.wxT || 0), wetNow = isWet(A.kind);
+    // (once called, the call stands unless the turn is nearly here: no dithering on the way to the pits)
+    // (and not with the flag nearly in sight: a stop for the weather in the last lap and a half never pays)
+    const worth = toGo > (car.crew === 'rain' || car.crew === 'dry' ? 1 : 1.5);
+    if (best && !rainTyre && worth && wetNow && turn > (car.crew === 'rain' ? 25 : 45)) why = 'rain';
+    else if (!best && rainTyre && road < 0.25 && worth && !wetNow && turn > (car.crew === 'dry' ? 25 : 40)) why = 'dry';
+    // Whatever the stop is for, the tyres that go on are the ones for the road the car will leave the pits on:
+    // as it is now, or as the radar says it will be in a moment.
+    const then = turn < 25 ? (wetNow ? '' : tyreFor(WET_ROAD, tyresOf(r))) : best;
+    if (then) next = then;
+    else if (rainTyre || car.tyre.next === 'wet' || car.tyre.next === 'inter') next = r.compounds.find((c) => c !== car.tyre.c) || r.compounds[0];
+  }
+  // (a call for fuel, worn tyres or the stop that is owed stands until the car has been in; one for the weather is taken back if the weather turns again)
+  if (!why && (car.crew === 'fuel' || car.crew === 'tyres' || car.crew === 'owed')) why = car.crew;
+  // With no rain tyre to fit: the softest of the rules' tyres that lasts what is left of the race, going by how
+  // this set has worn here.
+  if (why && !next && r.tyreWear > 0 && r.compounds.length > 1) {
+    const onIt = Math.max(0.3, (car.prog - (car.tyre.at || 0)) / T.length), per = car.tyre.wear / onIt / (COMPOUNDS[car.tyre.c] || COMPOUNDS.medium).wear;
+    const order = ['soft', 'medium', 'hard'].filter((c) => r.compounds.includes(c));
+    next = order.find((c) => per * COMPOUNDS[c].wear * toGo < 0.66) || order[order.length - 1] || '';
+  }
+  // (the crew's choice of tyres, kept up with the weather until the car is in; a driver's own choice is left alone)
+  if (why && next && !car.tyre.own) car.tyre.next = next;
+  if (why !== car.crew) {
+    car.crew = why;
+    if (why) race.events.push({ type: 'crew', car: car.id, why });
+  }
+  if (why && go) { car.pit.want = true; car.pit.by = why; }
+  // (a call for the weather that was taken back: the car stays out)
+  else if (!why && go && car.pit.want && (car.pit.by === 'rain' || car.pit.by === 'dry')) { car.pit.want = false; car.pit.by = ''; }
 }
 
 // The player's inputs, with the driving aids the rules give (rules.js's levels). The car is not
@@ -846,7 +1000,7 @@ function assisted(race, car, inp, aids) {
     // a press that does nothing reads as a wheel that does not work. On a wet or snowy road, or on worn-out
     // tyres, the car cannot change its line like that in a corner without sliding off: there it stays a fifth,
     // and three quarters of a second.)
-    const dry = roadIn(race.rules.weather) === 'sun' ? clamp((mu - 0.84) / 0.08, 0, 1) : 0;
+    const dry = (1 - Math.min(1, Math.max(race.air.wet, race.air.snow) * 2.5)) * clamp((mu - 0.84) / 0.08, 0, 1);
     const free = clamp((vmin / Math.max(12, car.v) - 1.02) / 0.25, 0.2 + 0.25 * dry, 1), quick = DT * (1.3 + 2.7 * dry);
     // (the car is moved across smoothly, a lane change and not a swerve, and looks further up the road)
     car.lane = clamp((car.lane || 0) + clamp(clamp(inp.steer || 0, -1, 1) - (car.lane || 0), -quick, quick), -1, 1);
