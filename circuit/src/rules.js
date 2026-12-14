@@ -1,7 +1,7 @@
 // Race rules: data, not code. A preset fills every field; the player (or the
 // room's host) can change any of them afterwards. The sim reads only these.
 
-import { SEASONS } from './weather.js?v=5c5c415.12141430';
+import { SEASONS } from './weather.js?v=6011673.12141609';
 
 export const COMPOUNDS = {
   soft: { grip: 1.07, wear: 1.6, color: '#ff3b3b', top: 1.0 },
@@ -64,6 +64,9 @@ export { SEASONS };
 export const TIMES = ['day', 'evening', 'night'];     // the time of day, chosen apart from the weather
 // The tyres there are in the pits: the rules' own, and rain tyres when the weather can turn.
 export const tyresOf = (rules) => (rules.weather === 'changing' ? [...new Set([...rules.compounds, 'inter', 'wet'])] : rules.compounds);
+// The 2026 cars (the rules with Overtake mode) have wings that move: flat along the straights (straight mode),
+// up again for the corners (corner mode).
+export const activeAero = (rules) => rules.overtake === 'overtake';
 // is there anything to come into the pits for?
 export const pitsOpen = (rules) => rules.tyreWear > 0 || rules.pitRequired || rules.damage || rules.fuel || rules.weather === 'changing';
 // How many laps a full tank lasts: two thirds of the race, nearly (so a race of three laps or more needs one

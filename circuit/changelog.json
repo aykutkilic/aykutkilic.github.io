@@ -1,7 +1,23 @@
 {
   "app": "Circuit Maker",
-  "upTo": "278fd66a4867ed03453b374df0d130173c1a2c37",
+  "upTo": "d01293fcc5c9d30f339f33a691f255a3f5522ce5",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "at": "2026-12-14T16:08:47.160Z",
+      "commit": "d01293fcc5c9d30f339f33a691f255a3f5522ce5",
+      "features": [
+        "2026 cars now have a straight mode that lays the wings flat on straights for less drag and downforce, and switches back to corner mode when you brake or turn."
+      ],
+      "changes": [
+        "Overtake and DRS are now enabled from lap 2.",
+        "Straight mode stays off in the wet, off the road and behind a safety car."
+      ],
+      "improvements": [
+        "A label under the speedometer and the rear flap show which mode your car is in, and friends' cars show theirs too."
+      ],
+      "fixes": []
+    },
     {
       "date": "2026-12-14",
       "at": "2026-12-14T14:30:43.255Z",

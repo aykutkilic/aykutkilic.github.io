@@ -1,22 +1,22 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=5c5c415.12141430';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu } from './sim.js?v=5c5c415.12141430';
-import { RaceStats } from './stats.js?v=5c5c415.12141430';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=5c5c415.12141430';
-import { Particles, SkidMarks } from './fx.js?v=5c5c415.12141430';
-import { Mirrors } from './mirror.js?v=5c5c415.12141430';
-import { PEAK_SLIP } from './vehicle.js?v=5c5c415.12141430';
+import { THREE } from './gfx.js?v=6011673.12141609';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu } from './sim.js?v=6011673.12141609';
+import { RaceStats } from './stats.js?v=6011673.12141609';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=6011673.12141609';
+import { Particles, SkidMarks } from './fx.js?v=6011673.12141609';
+import { Mirrors } from './mirror.js?v=6011673.12141609';
+import { PEAK_SLIP } from './vehicle.js?v=6011673.12141609';
 const WX_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' };
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, tyresOf, pitsOpen } from './rules.js?v=5c5c415.12141430';
-import { racingLine, speedProfile } from './line.js?v=5c5c415.12141430';
-import { t, applyDom } from './i18n.js?v=5c5c415.12141430';
-import { CAR } from './vehicle.js?v=5c5c415.12141430';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=5c5c415.12141430';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=5c5c415.12141430';
-import { safetyCarModel } from './safetycar.js?v=5c5c415.12141430';
+import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=6011673.12141609';
+import { racingLine, speedProfile } from './line.js?v=6011673.12141609';
+import { t, applyDom } from './i18n.js?v=6011673.12141609';
+import { CAR } from './vehicle.js?v=6011673.12141609';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=6011673.12141609';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=6011673.12141609';
+import { safetyCarModel } from './safetycar.js?v=6011673.12141609';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -207,7 +207,7 @@ export class Racer {
           </div>
         </div>
         <div class="lights"><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="speedo"><div class="revs">${'<i></i>'.repeat(10)}</div><b class="gear">N</b><b class="spd">0</b><small data-t="kmh"></small><div class="tyre"><span class="tdot"></span><span class="twear"><i></i></span></div><div class="fuel"><span class="ficon">⛽</span><span class="twear fbar"><i></i></span></div><div class="energy"><i></i></div></div>
+        <div class="speedo"><div class="revs">${'<i></i>'.repeat(10)}</div><b class="gear">N</b><b class="spd">0</b><small data-t="kmh"></small><div class="aero" hidden></div><div class="tyre"><span class="tdot"></span><span class="twear"><i></i></span></div><div class="fuel"><span class="ficon">⛽</span><span class="twear fbar"><i></i></span></div><div class="energy"><i></i></div></div>
         <div class="ctrl ctrl-l">
           <button class="pad steer-l" aria-label="left">◀</button>
           <button class="pad steer-r" aria-label="right">▶</button>
@@ -247,7 +247,7 @@ export class Racer {
       b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
     };
     hold('.steer-l', 'left'); hold('.steer-r', 'right'); hold('.gas', 'gas'); hold('.brake', 'brake'); hold('.boost', 'boost');
-    r.querySelector('.ot').addEventListener('pointerdown', (e) => { e.preventDefault(); this.touch.ot = true; setTimeout(() => { this.touch.ot = false; }, 300); });
+    r.querySelector('.pad.ot').addEventListener('pointerdown', (e) => { e.preventDefault(); this.touch.ot = true; setTimeout(() => { this.touch.ot = false; }, 300); });
     r.querySelector('.pitb').addEventListener('click', () => this.togglePit());
     r.querySelector('.nextt').addEventListener('click', () => this.cycleTyre());
     r.querySelector('.resetb').addEventListener('click', () => this.resetCar());
@@ -265,10 +265,12 @@ export class Racer {
     const q = (s) => this.hud.querySelector(s);
     q('.gas').hidden = r.autoThrottle;
     q('.boost').hidden = !r.boost;
-    q('.ot').hidden = r.overtake !== 'overtake';
+    q('.pad.ot').hidden = r.overtake !== 'overtake';
     q('.pitb').hidden = !pitsOpen(r);
     q('.nextt').hidden = q('.pitb').hidden || tyresOf(r).length < 2;
     q('.fuel').hidden = !r.fuel;
+    q('.aero').hidden = !activeAero(r);
+    this.aeroShown = null;
     q('.twear:not(.fbar)').hidden = !(r.tyreWear > 0);
     q('.energy').hidden = !r.boost;
     q('.ctrl-l').hidden = this.useTilt;
@@ -512,6 +514,7 @@ export class Racer {
       case 'crew': if (mine && e.why) { sfx.ready(); this.toast(t('crew_' + e.why), 2600, 'crew'); } break;
       case 'fuelOut': if (mine) this.toast(t('fuelOut'), 2600, 'crew'); break;
       case 'weather': if (e.kind !== e.was) this.toast(WX_ICON[e.kind] + ' ' + t('wx_' + e.kind), 2400); break;
+      case 'otEnabled': sfx.ready(); this.toast(t(this.race.rules.overtake === 'drs' ? 'drsEnabled' : 'otEnabled'), 2200, 'ot'); break;
       case 'otReady': if (mine) { sfx.ready(); this.toast(t('overtakeReady'), 1400, 'ot'); } break;
       case 'drs': if (mine) { sfx.ready(); this.toast(t('drsOpen'), 1200, 'drs'); } break;
       case 'lap':
@@ -704,8 +707,10 @@ export class Racer {
     q('.twear i').style.width = `${Math.round((1 - me.tyre.wear) * 100)}%`;
     q('.twear i').style.background = me.tyre.wear > 0.7 ? '#ff3b3b' : '#22c55e';
     q('.energy i').style.width = `${Math.round(me.energy * 100)}%`;
-    q('.ot').classList.toggle('ready', me.ot.ready);
-    q('.ot').classList.toggle('on', me.ot.active);
+    q('.pad.ot').classList.toggle('ready', me.ot.ready);
+    q('.pad.ot').classList.toggle('off', !race.otOn);
+    if (activeAero(race.rules)) { const st = (me.aero || 0) > 0.5; if (st !== this.aeroShown) { this.aeroShown = st; const e = q('.aero'); e.textContent = t(st ? 'aero_straight' : 'aero_corner'); e.classList.toggle('on', st); } }
+    q('.pad.ot').classList.toggle('on', me.ot.active);
     q('.boost').classList.toggle('empty', me.energy < 0.05);
     q('.pitb').classList.toggle('on', me.pit.want);
     q('.pitb').classList.toggle('call', !!me.crew && !me.pit.want && !me.pit.state);

@@ -13,9 +13,9 @@
 //   guest → host  hello {name, color}   car {s}            emoji {e}
 //   host → guest  welcome {id, members, circuit}  members {list}  circuit {code}
 //                 start {seed, players}  lights  cars {list, phase}  done  emoji {id, e}
-import { cleanPlayerName, cleanTeamName, cleanNumber } from './names.js?v=5c5c415.12141430';
-import { encodeCircuit, decodeCircuit } from './circuit.js?v=5c5c415.12141430';
-import { COMPOUNDS } from './rules.js?v=5c5c415.12141430';
+import { cleanPlayerName, cleanTeamName, cleanNumber } from './names.js?v=6011673.12141609';
+import { encodeCircuit, decodeCircuit } from './circuit.js?v=6011673.12141609';
+import { COMPOUNDS } from './rules.js?v=6011673.12141609';
 
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
@@ -53,7 +53,7 @@ export const cleanCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z]/g,
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 // a car as a short array, and back
 export function packCar(c) {
-  const flags = (c.finished ? 1 : 0) | (c.boosting ? 2 : 0) | (c.drs ? 4 : 0) | (c.ot.active ? 8 : 0) | (c.pit.state ? 16 : 0) | (c.respawn > 0 ? 32 : 0) | (c.ghost > 0 ? 64 : 0);
+  const flags = (c.finished ? 1 : 0) | (c.boosting ? 2 : 0) | (c.drs ? 4 : 0) | (c.ot.active ? 8 : 0) | (c.pit.state ? 16 : 0) | (c.respawn > 0 ? 32 : 0) | (c.ghost > 0 ? 64 : 0) | ((c.aero || 0) > 0.5 ? 128 : 0);
   const r = (v, k = 100) => Math.round(v * k) / k;
   return [c.id, r(c.x), r(c.y), r(c.h), r(c.yaw, 1000), r(c.v), r(c.steer), r(c.prog), c.lap, flags, r(c.finishT), TYRES.indexOf(c.tyre.c), r(c.best), c.pit.stops, r(c.tyre.wear),
     // (added with the tyre model: sideways speed, turning rate, gear, engine speed, throttle; a game from before reads past them)
@@ -70,7 +70,7 @@ export function unpackCar(car, a) {
   // (a game from before the gears sends none: about the right note for its speed)
   car.gear = Number.isFinite(gear) ? Math.min(8, Math.max(0, gear | 0)) : Math.min(8, 1 + Math.floor(Math.abs(v) / 11)); car.rpm = Number.isFinite(rpm) ? Math.min(14000, Math.max(0, rpm * 50)) : 6000 + ((Math.abs(v) % 11) / 11) * 6000;
   car.v = v; car.steer = steer; car.prog = prog; car.lap = lap | 0;
-  car.finished = !!(flags & 1); car.boosting = !!(flags & 2); car.drs = !!(flags & 4); car.ot.active = !!(flags & 8);
+  car.finished = !!(flags & 1); car.boosting = !!(flags & 2); car.drs = !!(flags & 4); car.ot.active = !!(flags & 8); car.aero = flags & 128 ? 1 : 0;
   car.pit.state = flags & 16 ? 'x' : ''; car.respawn = flags & 32 ? 0.3 : 0; car.ghost = flags & 64 ? 0.5 : 0;
   car.finishT = finishT || 0; car.tyre.c = TYRES[tyre] || car.tyre.c; car.best = best || 0; car.pit.stops = stops | 0; car.tyre.wear = wear || 0;
   if (Number.isFinite(fuel)) car.fuel = clamp01(fuel);

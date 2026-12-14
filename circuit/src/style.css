@@ -268,6 +268,10 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .pad.brake { background: #ffb3b3d9; }
 .pad.act { width: 74px; height: 74px; font-size: 28px; }
 .pad.ot { opacity: .45; }
+.pad.ot.off { opacity: .2; filter: grayscale(1); }
+.aero { display: inline-block; margin-top: 4px; padding: 1px 9px; border-radius: 9px; border: 2px solid var(--ink); background: #0007; color: #cfd6df; font-weight: 900; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; text-shadow: none; }
+.aero[hidden] { display: none; }
+.aero.on { background: #22c55e; color: #06220f; }
 .pad.ot.ready { opacity: 1; background: var(--pink); animation: wave .3s infinite alternate; }
 .pad.ot.on { opacity: 1; background: var(--pink); }
 .pad.boost.empty { opacity: .4; }
@@ -304,6 +308,9 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
   .hud-tc { top: calc(env(safe-area-inset-top) + 62px); }
   .mini span { display: none; }
   .mini span.tdot { display: inline-block; width: 20px; height: 20px; border-width: 4px; }   /* (the next tyres: a colour, not a label) */
+  /* (a low screen has no room for one more line over the car: the wings' mode takes the place of "km/h") */
+  .speedo:has(.aero:not([hidden])) small { display: none; }
+  .aero { display: block; width: fit-content; margin: 0 auto 2px; font-size: 10px; padding: 0 8px; }
   .results .podium { display: none; }
   .results h2, .pause-menu h2 { font-size: 24px; }
   .results, .pause-menu { gap: 6px; padding-top: 10px; padding-bottom: 10px; }

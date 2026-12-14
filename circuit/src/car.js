@@ -9,8 +9,8 @@
 // once and shared by every car (merged by part, so a car is a handful of draw
 // calls); only its materials differ. carModel() returns the same pieces as
 // before ({ group, body, wheels, flap, glow, shadow, helm }) for updateCar().
-import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=5c5c415.12141430';
-import { carbon, rim } from './textures.js?v=5c5c415.12141430';
+import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=6011673.12141609';
+import { carbon, rim } from './textures.js?v=6011673.12141609';
 
 export const WHEEL_R = 0.36;
 
@@ -399,7 +399,8 @@ export function updateCar(m, car, dt, interp = null) {
     w.w.rotation.z = -m.spinA;
     w.pivot.rotation.y = w.front ? -shown * 0.35 : 0;
   }
-  m.flap.rotation.z = car.drs ? 0.5 : 0;
+  // (the rear wing's flap: open with DRS, laid flat in straight mode)
+  m.flap.rotation.z = Math.max(car.drs ? 0.5 : 0, (car.aero || 0) * 0.5);
   const boost = !!(car.boosting || (car.ot && car.ot.active));
   m.glow.visible = boost;
   if (boost) {

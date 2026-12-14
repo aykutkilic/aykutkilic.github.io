@@ -1,26 +1,26 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=5c5c415.12141430';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=5c5c415.12141430';
-import { Globe } from './globe.js?v=5c5c415.12141430';
-import { World } from './world.js?v=5c5c415.12141430';
-import { Post } from './post.js?v=5c5c415.12141430';
-import { Editor } from './editor.js?v=5c5c415.12141430';
-import { Racer } from './racer.js?v=5c5c415.12141430';
-import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=5c5c415.12141430';
-import { XR } from './xr.js?v=5c5c415.12141430';
-import { CITIES, CITY, flagOf } from './cities.js?v=5c5c415.12141430';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=5c5c415.12141430';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=5c5c415.12141430';
-import { PIECES, build } from './track.js?v=5c5c415.12141430';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=5c5c415.12141430';
+import { THREE, drawLogo } from './gfx.js?v=6011673.12141609';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=6011673.12141609';
+import { Globe } from './globe.js?v=6011673.12141609';
+import { World } from './world.js?v=6011673.12141609';
+import { Post } from './post.js?v=6011673.12141609';
+import { Editor } from './editor.js?v=6011673.12141609';
+import { Racer } from './racer.js?v=6011673.12141609';
+import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=6011673.12141609';
+import { XR } from './xr.js?v=6011673.12141609';
+import { CITIES, CITY, flagOf } from './cities.js?v=6011673.12141609';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=6011673.12141609';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=6011673.12141609';
+import { PIECES, build } from './track.js?v=6011673.12141609';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=6011673.12141609';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=5c5c415.12141430';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=5c5c415.12141430';
-import { startLights, COLORS, AI_NAMES } from './sim.js?v=5c5c415.12141430';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=5c5c415.12141430';
-import { initAppInfo } from './appinfo.js?v=5c5c415.12141430';
-import { LogoPad } from './logo.js?v=5c5c415.12141430';
+import { PROP_ICONS } from './props.js?v=6011673.12141609';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=6011673.12141609';
+import { startLights, COLORS, AI_NAMES } from './sim.js?v=6011673.12141609';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=6011673.12141609';
+import { initAppInfo } from './appinfo.js?v=6011673.12141609';
+import { LogoPad } from './logo.js?v=6011673.12141609';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];

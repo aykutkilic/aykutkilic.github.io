@@ -2,10 +2,10 @@
 // straight, some with a flag, umbrellas up in the rain. They hop, and throw their arms up, as the
 // player's car comes by. Race only. (After nanoprix's client/crowd.js: one small figure drawn many
 // times over, moved in the shader. The flags are plain colours.)
-import { THREE } from './gfx.js?v=5c5c415.12141430';
-import { groundH, waterAt } from './terrain.js?v=5c5c415.12141430';
-import { nearest, isSpan, HALF, STEP } from './track.js?v=5c5c415.12141430';
-import { STAND } from './sim.js?v=5c5c415.12141430';
+import { THREE } from './gfx.js?v=6011673.12141609';
+import { groundH, waterAt } from './terrain.js?v=6011673.12141609';
+import { nearest, isSpan, HALF, STEP } from './track.js?v=6011673.12141609';
+import { STAND } from './sim.js?v=6011673.12141609';
 
 const SHIRT = ['#e0343a', '#f2b705', '#2a55c4', '#f2f2ee', '#22252b', '#2f9f5b', '#e0559b', '#6fb1d8', '#e87722', '#8a57b8', '#f5d76e', '#1aa7a1'].map((c) => new THREE.Color(c));
 const BROLLY = ['#22252b', '#e0343a', '#2a55c4', '#f2b705', '#2f9f5b', '#e0559b'].map((c) => new THREE.Color(c));

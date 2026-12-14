@@ -14,8 +14,8 @@
 // what a perfect lap does under it with the engine the car has.
 // The computer drivers aim for lim, the brake assist brakes for it, and the
 // line painted on the road is coloured by it: one model, three users.
-import { wrap, curvature3, BANK_TILT } from './track.js?v=5c5c415.12141430';
-import { CAR, G, gripAccel, driveForceAt, dragForce, downForce } from './vehicle.js?v=5c5c415.12141430';
+import { STEP, wrap, curvature3, BANK_TILT } from './track.js?v=6011673.12141609';
+import { CAR, G, gripAccel, driveForceAt, dragForce, downForce } from './vehicle.js?v=6011673.12141609';
 
 const MARGIN = 1.35; // m kept between the line and the road's edge (half a car and a bit)
 
@@ -126,6 +126,33 @@ export function speedProfile(T, mu = 1, downK = 1, dragK = 1, powerK = 1) {
   const out = { lim, ideal, time };
   L.profiles.set(key, out);
   return out;
+}
+
+// Straight mode's zones: where a 2026 car may lay its wings flat (STRAIGHT: that much of their drag and of
+// their downforce is left). A sample is in a zone where the car, at the speed of a fresh car on a dry day, asks
+// for little of the grip it would have left with the wings flat, here and for a moment ahead, and is not yet
+// braking for the next corner; runs shorter than 60 m are no zone. → Uint8Array, 1 in a zone.
+// (From the speed plan as it is, with the wings up: the plan's braking points and corner speeds stay true,
+// because the wings are up again before either.)
+export const STRAIGHT = { drag: 0.62, down: 0.6 };
+export function straightZones(T) {
+  const L = racingLine(T);
+  if (L.straights) return L.straights;
+  const P = speedProfile(T), n = T.n, ok = new Uint8Array(n), out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { const v = P.ideal[i]; ok[i] = v > 18 && v * v * Math.abs(L.k[i]) < 0.4 * gripAccel(v, 1, STRAIGHT.down) ? 1 : 0; }
+  // (straight enough for the 32 m ahead and the 8 m behind, so the wing is up before the corner and not in
+  // it; and not yet where the plan brakes)
+  const calm = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { let c = P.lim[i] > P.ideal[i] + 1.5 ? 1 : 0; for (let o = -2; o <= 8 && c; o++) c = ok[wrap(T, i + o)]; calm[i] = c; }
+  let start = -1;
+  for (let i = 0; i < n; i++) if (!calm[i]) { start = i; break; }
+  if (start < 0) { out.fill(1); return (L.straights = out); }      // (a circuit with no corner to speak of)
+  for (let m = 1, run = []; m <= n; m++) {
+    const i = (start + m) % n;
+    if (calm[i]) run.push(i);
+    else { if (run.length * STEP >= 60) for (const j of run) out[j] = 1; run = []; }
+  }
+  return (L.straights = out);
 }
 
 // The lap's fastest stretches and its slowest corners, for a fresh car on a dry day: up to `count` of
