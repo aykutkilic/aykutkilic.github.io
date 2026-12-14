@@ -2,7 +2,7 @@
 // a child would draw them. Each builder returns a group standing on y = 0,
 // centred, about LANDMARK_R (28 m) across unless it is a bridge or a
 // mountain. landmark(id) gives a fresh group (outlined).
-import { THREE, box, cyl, cone, sphere, dome, torus, group, at, mat, outlineAll } from './gfx.js?v=e363533.12132357';
+import { THREE, box, cyl, cone, sphere, dome, torus, group, at, mat, outlineAll } from './gfx.js?v=063585d.12140122';
 
 const W = '#ffffff', CREAM = '#f3e6c4', STONE = '#d9c9a3', GREY = '#9aa3ad', DARK = '#3b3f4a', RED = '#e04848', GOLD = '#ffcc33', GREEN = '#4caf50', BLUE = '#4f8de0', BROWN = '#8b5a3c', COPPER = '#5fb8a0', ROSE = '#f2a7a0';
 
@@ -63,7 +63,7 @@ function suspension(len, towerH, color, deck = '#c9c9c9') {
 
 function skyscraper(w, h, color, top = null) {
   const g = group(box(w, h, w, color));
-  for (let y = 6; y < h - 3; y += 6) g.add(box(w + 0.4, 0.8, w + 0.4, '#bfe4ff', 0, y, 0));
+  for (let y = 6, f = 0; y < h - 3; y += 6, f++) g.add(box(w + 0.4, 0.8, w + 0.4, f % 4 === 2 ? '#bfe4fe' : '#bfe4ff', 0, y, 0));
   if (top) g.add(top);
   return g;
 }

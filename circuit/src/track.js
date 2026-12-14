@@ -21,6 +21,8 @@ export const BRIDGE_SPAN = 8;     // samples each side of a crossing that are a 
 export const HILL_MAX = 24;       // m: as high as hills piled on one another go
 export const HILL_GRADE = 0.12;   // and as steep as the road over them gets
 export const ROAD_GRADE = 0.17;   // the steepest the road gets anywhere (a bridge's ramp at its middle)
+export const CREST_R = 160;       // m: no crest of the road is sharper than this radius,
+export const DIP_R = 140;         //    and no dip than this (where a hill runs into a ramp, or two ramps meet)
 export const DEFAULT_WIDTH = 14;  // m
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -552,6 +554,80 @@ function relax(pts, minR) {
   return pts;
 }
 
+// The road's heights round the lap, made to bend gently: no steeper than `fall` from one sample to
+// the next, no crest sharper than CREST_R, no dip sharper than DIP_R, and otherwise as close to what
+// it was as it can be, over the whole lap at once: a notch is part filled and its edges part cut, a
+// point is rounded off, where pushing only one way would leave a kink beside whatever it mended.
+// A road that keeps the limits already is left exactly as it is.
+// (After citymaker's solve_profile: a least-squares fit under limits on the differences, by the
+// alternating direction method of multipliers. Each round solves one system for the heights and then
+// clamps the climbs and the bends. Here the road is a loop and every height counts alike, so that
+// system is the same all the way round and solving it is one short weighted sum per height.)
+const COS = Float64Array.from({ length: 512 }, (_, m) => Math.cos((2 * Math.PI * m) / 512)), GREEN = new Map();
+function green(rho) {
+  let g = GREEN.get(rho);
+  if (g) return g;
+  const M = 512, inv = new Float64Array(M), out = [];
+  for (let m = 0; m < M; m++) { const c = 2 - 2 * COS[m]; inv[m] = 1 / (1 + rho * c + rho * c * c); }
+  for (let k = 0; k <= M / 2; k++) {
+    let v = 0;
+    for (let m = 0; m < M; m++) v += COS[(m * k) % M] * inv[m];
+    out.push(v / M);
+    if (k > 6 && Math.abs(out[k]) + Math.abs(out[k - 1]) + Math.abs(out[k - 2]) < 1e-8 * out[0]) break;
+  }
+  GREEN.set(rho, g = Float64Array.from(out));
+  return g;
+}
+export function easeProfile(h, fall) {
+  const n = h.length, crest = (STEP * STEP) / CREST_R, dip = (STEP * STEP) / DIP_R;
+  const at = (i) => (i + n) % n;
+  let rough = false;
+  for (let i = 0; i < n && !rough; i++) {
+    const b = h[at(i - 1)] - 2 * h[i] + h[at(i + 1)];
+    rough = b < -crest - 1e-5 || b > dip + 1e-5 || Math.abs(h[at(i + 1)] - h[i]) > fall + 1e-5;
+  }
+  if (!rough || n < 8) return h;
+  const z = Float64Array.from(h), rhs = new Float64Array(n);
+  const a = new Float64Array(n), b = new Float64Array(n), u = new Float64Array(n), v = new Float64Array(n);
+  for (let i = 0; i < n; i++) { a[i] = clamp(z[at(i + 1)] - z[i], -fall, fall); b[i] = clamp(z[at(i - 1)] - 2 * z[i] + z[at(i + 1)], -crest, dip); }
+  // (RLX: a little of where a clamped difference was is mixed in, which brings the rounds to rest sooner)
+  const RLX = 1.6, TOL = 5e-4;
+  let rho = 8, g = green(rho), ring = null;
+  for (let round = 0; round < 240; round++) {
+    // (the sums are taken from a copy of the lap with its ends repeated, so that none has to wrap)
+    const taps = g.length - 1;
+    if (!ring || ring.length !== n + 2 * taps) ring = new Float64Array(n + 2 * taps);
+    for (let i = 0; i < n; i++) {
+      const p = i ? i - 1 : n - 1, q = i + 1 < n ? i + 1 : 0;
+      rhs[i] = h[i] + rho * ((a[p] - u[p]) - (a[i] - u[i]) + (b[p] - v[p]) - 2 * (b[i] - v[i]) + (b[q] - v[q]));
+    }
+    for (let j = 0; j < ring.length; j++) ring[j] = rhs[(((j - taps) % n) + n) % n];
+    for (let i = 0; i < n; i++) {
+      const c = i + taps;
+      let sum = g[0] * ring[c];
+      for (let k = 1; k <= taps; k++) sum += g[k] * (ring[c + k] + ring[c - k]);
+      z[i] = sum > -1e-9 && sum < 1e-9 ? 0 : sum;   // (far from any hill the sums die away to numbers too small to reckon with quickly)
+    }
+    let apart = 0, settled = 0;
+    for (let i = 0; i < n; i++) {
+      const zp = z[i ? i - 1 : n - 1], zq = z[i + 1 < n ? i + 1 : 0];
+      const d = RLX * (zq - z[i]) + (1 - RLX) * a[i], ca = d + u[i] < -fall ? -fall : d + u[i] > fall ? fall : d + u[i];
+      settled = Math.max(settled, Math.abs(ca - a[i])); a[i] = ca; u[i] += d - ca; apart = Math.max(apart, Math.abs(zq - z[i] - ca));
+      const e = RLX * (zp - 2 * z[i] + zq) + (1 - RLX) * b[i], cb = e + v[i] < -crest ? -crest : e + v[i] > dip ? dip : e + v[i];
+      settled = Math.max(settled, Math.abs(cb - b[i])); b[i] = cb; v[i] += e - cb; apart = Math.max(apart, Math.abs(zp - 2 * z[i] + zq - cb));
+    }
+    if (round > 4 && apart < TOL && settled < TOL) break;
+    // the weight that ties the heights to their clamped differences: heavier where the limits are
+    // kept worse than the heights have settled, lighter the other way about
+    if (round % 8 === 7) {
+      const change = apart > 10 * settled && rho < 128 ? 2 : settled > 10 * apart && rho > 0.5 ? 0.5 : 1;
+      if (change !== 1) { rho *= change; g = green(rho); for (let i = 0; i < n; i++) { u[i] /= change; v[i] /= change; } }
+    }
+  }
+  for (let i = 0; i < n; i++) h[i] = z[i];
+  return h;
+}
+
 // signed curvature through three points (1/m, positive = turning right in plot coords with y south... sign only matters relatively)
 export function curvature3(a, b, c) {
   const abx = b[0] - a[0], aby = b[1] - a[1], bcx = c[0] - b[0], bcy = c[1] - b[1];
@@ -710,7 +786,10 @@ export function build(track, opts = {}) {
     }
   };
   settle();
-  for (let round = 0; round < 6 && crossings.length; round++) {
+  // (the last rounds are on the road as it is once its bends are eased: if that took a little off a
+  // bridge, or put a little under one, the bridge is lifted by as much)
+  let eased = false;
+  for (let round = 0; round < 9 && crossings.length; round++) {
     let changed = false;
     for (const c of crossings) {
       let below = -Infinity, above = Infinity;
@@ -722,7 +801,8 @@ export function build(track, opts = {}) {
       const need = clamp(c.lift + below + BRIDGE_H - above, 0, BRIDGE_H * 3);
       if (need > c.lift + 0.02) { c.lift = need; changed = true; }
     }
-    if (!changed) break;
+    if (!changed && eased) break;
+    if (!changed) { easeProfile(hs, ROAD_GRADE * STEP); eased = true; continue; }
     lift = new Float32Array(n);
     for (const c of crossings) {
       if (c.lift <= 0) continue;
@@ -733,8 +813,9 @@ export function build(track, opts = {}) {
         lift[i] = Math.max(lift[i], c.lift * sh);
       }
     }
-    settle();
+    settle(); eased = false;
   }
+  if (!eased) easeProfile(hs, ROAD_GRADE * STEP);
 
   // the road is cambered into its corners, as race tracks are (at most ~3°)
   const bank0 = new Float32Array(n);

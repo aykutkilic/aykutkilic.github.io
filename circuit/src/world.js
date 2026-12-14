@@ -3,15 +3,17 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines } from './gfx.js?v=e363533.12132357';
-import { Sky } from '../vendor/addons/Sky.js?v=e363533.12132357';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, cloud, puff, streak } from './textures.js?v=e363533.12132357';
-import { pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER } from './track.js?v=e363533.12132357';
-import { landOf, groundH, waterAt, overLake, CELL as LAND, WATER_DROP } from './terrain.js?v=e363533.12132357';
-import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=e363533.12132357';
-import { CITY, BIOMES } from './cities.js?v=e363533.12132357';
-import { propModel } from './props.js?v=e363533.12132357';
-import { zonesOf, barrierRuns } from './sim.js?v=e363533.12132357';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=063585d.12140122';
+import { skyOf } from './atmosphere.js?v=063585d.12140122';
+import { crowdSpots, crowdMeshes } from './crowd.js?v=063585d.12140122';
+import { Sky } from '../vendor/addons/Sky.js?v=063585d.12140122';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, cloud, puff, streak } from './textures.js?v=063585d.12140122';
+import { pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER } from './track.js?v=063585d.12140122';
+import { landOf, groundH, waterAt, overLake, CELL as LAND, WATER_DROP } from './terrain.js?v=063585d.12140122';
+import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=063585d.12140122';
+import { CITY, BIOMES } from './cities.js?v=063585d.12140122';
+import { propModel } from './props.js?v=063585d.12140122';
+import { zonesOf, barrierRuns } from './sim.js?v=063585d.12140122';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
@@ -20,14 +22,6 @@ const ROAD_Y = 0.12;
 const GROUND_COL = { 1: '#1d4552', 2: '#cdbb8e', 3: '#8f8a82', 4: '#b8b3aa', 5: '#5f8f45' };
 // a cartoon colour, calmed down to something that could be real
 function natural(hex, ds = -0.2, dl = -0.1) { return '#' + new THREE.Color(hex).offsetHSL(0, ds, dl).getHexString(); }
-
-// weather → light, sky and fog
-const WEATHER = {
-  sun: { sun: 3.0, sunCol: '#fff1dc', hemi: 0.22, elev: 38, env: 0.45, fog: [700, 4200], clouds: 0.7, cloudCol: '#ffffff' },
-  rain: { sun: 0.35, sunCol: '#dfe6ee', hemi: 0.55, elev: 50, env: 0.7, fog: [120, 1100], clouds: 1, cloudCol: '#8d96a2', dome: ['#7d8794', '#a7afba', '#5d646d'] },
-  snow: { sun: 0.6, sunCol: '#f4f7ff', hemi: 0.7, elev: 45, env: 0.8, fog: [160, 1300], clouds: 1, cloudCol: '#c9d0da', dome: ['#b9c3cf', '#e3e8ee', '#8a919a'] },
-  night: { sun: 0.45, sunCol: '#a9bcff', hemi: 0.42, elev: 40, env: 0.35, fog: [300, 2600], clouds: 0.25, cloudCol: '#3a4256', dome: ['#03060f', '#14203b', '#05070c'] },
-};
 
 export class World {
   constructor(renderer) {
@@ -45,12 +39,13 @@ export class World {
     this.sun.shadow.normalBias = 0.03;
     this.scene.add(this.hemi, this.sun, this.sun.target);
     this.look = 'build';
-    this.quality = { shadows: 2048 };
+    this.quality = { shadows: 2048, crowd: 600 };
     this.focus = null;
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.groundU = { time: { value: 0 } };
+    this.waterU = { ripples: { value: waterNormal() }, time: { value: 0 }, cloud: { value: 0 }, rough: { value: 1 } };
     this.layers = {};
-    for (const k of ['sky', 'ground', 'road', 'props', 'live', 'cars', 'fx', 'editor']) {
+    for (const k of ['sky', 'ground', 'road', 'props', 'live', 'crowd', 'cars', 'fx', 'editor']) {
       this.layers[k] = new THREE.Group();
       this.scene.add(this.layers[k]);
     }
@@ -85,7 +80,7 @@ export class World {
     this.buildGround();
     this.buildTrack();
     this.buildProps();
-    this.setWeather(c.rules.weather);
+    this.setWeather(c.rules.weather, c.rules.time);
   }
 
   // ---- sky -----------------------------------------------------------------------
@@ -130,25 +125,29 @@ export class World {
     this.scene.fog = new THREE.Fog('#c9dcef', 500, 3200);
   }
 
-  // sky, sun, fog and the reflections everything takes from them, for a weather
-  applySky(w) {
-    const W = WEATHER[w] || WEATHER.sun;
-    const el = THREE.MathUtils.degToRad(W.elev), az = THREE.MathUtils.degToRad(215);
+  // sky, sun, fog and the reflections everything takes from them, for a weather at a time of day
+  applySky(w, time) {
+    const W = this.air = skyOf(w, time);
+    const el = THREE.MathUtils.degToRad(W.sunElev), az = THREE.MathUtils.degToRad(215);
     this.sunDir.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
     this.sky.material.uniforms.sunPosition.value.copy(this.sunDir);
-    const day = !W.dome;
+    const day = W.physical;
     this.sky.visible = day;
     this.dome.visible = !day;
     if (!day) { const d = this.dome.material.uniforms; d.top.value.set(W.dome[0]); d.horizon.value.set(W.dome[1]); d.bottom.value.set(W.dome[2]); }
-    this.stars.visible = this.moon.visible = w === 'night';
+    this.stars.visible = W.stars > 0; this.moon.visible = W.moon > 0;
     this.sun.intensity = W.sun; this.sun.color.set(W.sunCol);
     this.hemi.intensity = W.hemi;
     for (const c of this.clouds.children) { c.material.color.set(W.cloudCol); c.material.opacity = W.clouds; }
+    this.clouds.visible = W.clouds > 0;
     // the fog takes the colour of the sky at the horizon
-    const horizon = day ? new THREE.Color('#b9d0e8') : new THREE.Color(W.dome[1]);
+    const horizon = new THREE.Color(W.fogCol);
     this.scene.fog.color.copy(horizon);
     this.fogRange = W.fog;
     this.applyFog();
+    setWindowGlow(W.windows);
+    this.waterU.cloud.value = W.physical || W.stars ? 0 : 1;
+    this.waterU.rough.value = W.heavy ? 2.2 : W.precip === 'rain' ? 1.5 : 1;
     // reflections: render the sky (without clouds) into an environment map
     const env = new THREE.Scene();
     const s = day ? new Sky() : new THREE.Mesh(new THREE.SphereGeometry(40, 32, 16), this.dome.material);
@@ -255,11 +254,13 @@ export class World {
     beyond.userData.own = true;
     this.layers.ground.add(beyond);
     const w = this.city?.water;
-    const wn = waterNormal().clone(); wn.repeat.set(60, 60); wn.needsUpdate = true;
-    this.seaNormal = wn;
-    const sea = this.seaMat = new THREE.MeshStandardMaterial({ color: '#0b2a35', roughness: 0.04, metalness: 0, normalMap: wn, normalScale: new THREE.Vector2(0.35, 0.35) });
+    const sea = this.seaMat = this.seaMat || this.waterMat(false);
     // (the sea lies a finger under a lake's level, so where the two overlap at the shore only one shows)
-    const seaRect = (x, z, sx, sz) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz).rotateX(-Math.PI / 2), sea); m.position.set(x, -WATER_DROP - 0.06, z); m.userData.own = true; this.layers.ground.add(m); };
+    const seaRect = (x, z, sx, sz) => {
+      const geo = new THREE.PlaneGeometry(sx, sz).rotateX(-Math.PI / 2);
+      geo.setAttribute('depth', new THREE.Float32BufferAttribute([6, 6, 6, 6], 1));
+      const m = new THREE.Mesh(geo, sea); m.position.set(x, -WATER_DROP - 0.06, z); m.userData.own = true; this.layers.ground.add(m);
+    };
     const far = 2600, band = 7 * (PLOT / GRID);
     if (w === 'N') seaRect(0, -HALF - far / 2 + band, far * 2, far);
     if (w === 'S') seaRect(0, HALF + far / 2 - band, far * 2, far);
@@ -299,11 +300,12 @@ export class World {
     plot.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), PLOT);
     if (this.waterMesh) { this.layers.ground.remove(this.waterMesh); this.waterMesh.geometry.dispose(); this.waterMesh = null; }
     if (!Tr || !Tr.lakes.length) return;
-    const wpos = [], wuv = [], wind = [], at = new Map();
+    const wpos = [], wdeep = [], wind = [], at = new Map();
+    // (each point of the sheet knows how deep the water under it is: the shallows are paler and clearer)
     const vert = (i, j, y) => {
       const key = j * N + i;
       let k = at.get(key);
-      if (k === undefined) { k = wpos.length / 3; at.set(key, k); const x = i * LAND - HALF, z = j * LAND - HALF; wpos.push(x, y, z); wuv.push(x / 2600, z / 2600); }
+      if (k === undefined) { k = wpos.length / 3; at.set(key, k); const x = i * LAND - HALF, z = j * LAND - HALF; wpos.push(x, y, z); wdeep.push(Math.max(0, y - Tr.h[key])); }
       return k;
     };
     for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
@@ -317,14 +319,51 @@ export class World {
     if (!wind.length) return;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(wpos, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(wuv, 2));
+    geo.setAttribute('depth', new THREE.Float32BufferAttribute(wdeep, 1));
     geo.setIndex(wind);
     geo.computeVertexNormals();
-    if (!this.lakeMat) this.lakeMat = new THREE.MeshStandardMaterial({ color: '#0b2a35', roughness: 0.04, metalness: 0, transparent: true, opacity: 0.9 });
-    this.lakeMat.normalMap = this.seaNormal; this.lakeMat.normalScale = new THREE.Vector2(0.35, 0.35);
+    if (!this.lakeMat) this.lakeMat = this.waterMat(true);
     const m = this.waterMesh = new THREE.Mesh(geo, this.lakeMat);
     m.receiveShadow = true; m.userData.own = true;
     this.layers.ground.add(m);
+  }
+
+  // Water, for the sea and for the lakes: flat, and alive. Its colour goes from pale and clear in the
+  // shallows to deep blue; two sets of ripples cross each other, so no pattern is seen to slide by;
+  // broad patches of lighter and darker water; a line of foam that comes and goes at the shore; and
+  // under a lid of cloud it turns slate grey. (The recipe after nanoprix's sea, without its swell,
+  // wakes and river mouths: this water only has to lie beside a race track.)
+  waterMat(clear) {
+    const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.05, metalness: 0, transparent: clear });
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.waterU);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float depth;\nvarying float vDeep;\nvarying vec3 vWat;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDeep = depth; vWat = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+          uniform sampler2D ripples; uniform float time, cloud, rough;
+          varying float vDeep; varying vec3 vWat;`)
+        .replace('#include <map_fragment>', `
+          float deep = smoothstep(0.0, 2.4, vDeep);
+          vec3 wc = mix(vec3(0.075, 0.30, 0.33), vec3(0.012, 0.085, 0.17), deep);
+          wc = mix(wc, vec3(0.085, 0.125, 0.145), (0.35 + 0.65 * deep) * cloud);
+          vec3 broad = texture2D(ripples, vWat.xz * 0.0031 + time * 0.0007).rgb;
+          wc *= 0.78 + broad.r * 0.44;
+          // the shore: foam in a broken line that breathes in and out
+          vec3 fine = texture2D(ripples, vWat.xz * 0.19 + vec2(time * 0.011, -time * 0.008)).rgb;
+          float lap = sin(vDeep * 13.0 - time * 1.1 + broad.g * 14.0);
+          float foam = (1.0 - smoothstep(0.02, 0.5, vDeep)) * smoothstep(0.55, 0.95, fine.r * 0.75 + lap * 0.22 + (1.0 - smoothstep(0.0, 0.16, vDeep)) * 0.4);
+          diffuseColor.rgb = mix(wc, vec3(0.9, 0.94, 0.95), foam * 0.85);
+          ${clear ? 'diffuseColor.a = mix(mix(0.5, 0.94, smoothstep(0.0, 1.5, vDeep)), 1.0, foam);' : ''}`)
+        .replace('#include <normal_fragment_maps>', `
+          // (flat water: the ripples tilt its upward normal, two sets crossing)
+          vec2 r1 = texture2D(ripples, vWat.xz * 0.023 + time * vec2(0.0042, 0.0026)).xy - 0.5;
+          vec2 r2 = texture2D(ripples, vWat.xz * 0.061 - time * vec2(0.0061, -0.0038)).xy - 0.5;
+          vec2 tilt = (r1 + r2 * 0.6) * 0.7 * rough;
+          normal = normalize((viewMatrix * vec4(normalize(vec3(tilt.x, 1.0, tilt.y)), 0.0)).xyz);`);
+    };
+    return m;
   }
 
   // the ground's height at a plot point (what stands on the plot stands on this)
@@ -427,8 +466,10 @@ export class World {
     }
     // the pit lane, its wall and the garages
     this.buildPits(L, T);
-    // barriers and catch fences on the outside of the corners
-    this.buildBarriers(L, T);
+    // barriers and catch fences on the outside of the corners, arrow boards on the sharp ones
+    this.runs = this.buildBarriers(L, T);
+    this.buildChevrons(L, T, this.runs);
+    this.buildCrowd();
     // Overtake / DRS activation lines
     if (c.rules.overtake !== 'none') {
       for (const zi of zonesOf(c, T)) {
@@ -519,7 +560,7 @@ export class World {
 
   buildBarriers(L, T) {
     const runs = barrierRuns(this.circuit, T);
-    if (!runs.length) return;
+    if (!runs.length) return runs;
     const bm = new THREE.MeshStandardMaterial({ map: barrier(), roughness: 0.6 });
     const fm = new THREE.MeshStandardMaterial({ map: fence(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.6 });
     const posts = [];
@@ -558,6 +599,54 @@ export class World {
     posts.forEach((p, k) => pi.setMatrixAt(k, m4.makeTranslation(p[0], p[1], p[2])));
     pi.userData.own = true;
     L.add(pi);
+    return runs;
+  }
+
+  // Arrow boards on the fence round the outside of a sharp bend: red arrows on white, pointing the
+  // way the road goes, one every 16 m from a little before the bend to its end. (All of them one mesh.)
+  buildChevrons(L, T, runs) {
+    this.chevMat = null;
+    const pos = [], uv = [], ind = [];
+    for (const r of runs) {
+      let sharp = 0;
+      for (const i of r.idx) sharp = Math.max(sharp, Math.abs(T.k[i]));
+      if (sharp < 1 / 75) continue;
+      r.idx.forEach((i, k) => {
+        if (k % 4 !== 2) return;
+        // (where the bend itself is, and the 40 m before it)
+        let bend = false;
+        for (let o = 0; o <= 10 && !bend; o++) bend = Math.abs(T.k[(i + o) % T.n]) > 1 / 110;
+        if (!bend) return;
+        const lat = r.side * (r.off + 0.42), x = T.x[i] + T.nx[i] * lat, z = T.y[i] + T.ny[i] * lat, y = T.h[i], b = pos.length / 3;
+        for (const [a, h, u, v] of [[-1.9, 1.5, 0, 0], [1.9, 1.5, 1, 0], [1.9, 2.75, 1, 1], [-1.9, 2.75, 0, 1]]) { pos.push(x + T.tx[i] * a, y + h, z + T.ty[i] * a); uv.push(u, v); }
+        ind.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      });
+    }
+    if (!ind.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(ind); g.computeVertexNormals();
+    const tex = canvasTex(256, 84, (c) => {
+      c.fillStyle = '#ffffff'; c.fillRect(0, 0, 256, 84); c.fillStyle = '#e0242a';
+      for (let k = 0; k < 4; k++) { const x = 14 + k * 62; c.beginPath(); c.moveTo(x, 8); c.lineTo(x + 26, 8); c.lineTo(x + 52, 42); c.lineTo(x + 26, 76); c.lineTo(x, 76); c.lineTo(x + 26, 42); c.closePath(); c.fill(); }
+      c.strokeStyle = '#1b1b2f'; c.lineWidth = 6; c.strokeRect(0, 0, 256, 84);
+    });
+    const m = this.chevMat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: 0.6 * (this.air ? this.air.lamps : 0), side: THREE.DoubleSide, roughness: 0.6 });
+    const mesh = new THREE.Mesh(g, m);
+    mesh.userData.own = true; mesh.userData.ownMat = true; mesh.userData.flat = true;
+    L.add(mesh);
+  }
+
+  // the spectators (crowd.js): only while racing
+  buildCrowd() {
+    const L = this.layers.crowd;
+    for (const c of L.children) c.userData.dispose?.();
+    L.clear();
+    this.crowd = null;
+    if (this.look !== 'race' || !this.T || !this.quality.crowd) return;
+    const list = crowdSpots(this.circuit, this.T, this.terrain, this.runs || [], this.quality.crowd);
+    if (list.length) L.add(this.crowd = crowdMeshes(list));
   }
 
   // The verge: from each edge of the road, the shoulder at the road's own height and then down (or
@@ -693,31 +782,34 @@ export class World {
 
   // ---- weather ---------------------------------------------------------------------------
 
-  setWeather(w) {
-    this.weather = w;
+  // the weather and the time of day (each kept when the other is left out)
+  setWeather(w, time = this.time || 'day') {
+    this.weather = w; this.time = time;
     this.clear('fx');
-    this.applySky(w);
+    this.applySky(w, time);
+    const A = this.air;
     // a wet road: darker and shiny
     if (this.roadMat) {
-      const wet = w === 'rain';
-      this.roadMat.roughness = wet ? 0.38 : 1;
-      this.roadMat.color.set(wet ? '#9a9a9a' : '#ffffff');
+      this.roadMat.roughness = A.wet ? 0.38 : 1;
+      this.roadMat.color.set(A.wet ? '#9a9a9a' : '#ffffff');
     }
-    if (w === 'rain' || w === 'snow') {
-      const n = 3000, pos = new Float32Array(n * 3);
+    if (A.precip) {
+      const rain = A.precip === 'rain', n = A.heavy ? 5500 : 3000, pos = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * 160; pos[i * 3 + 1] = Math.random() * 60; pos[i * 3 + 2] = (Math.random() - 0.5) * 160; }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      this.precip = new THREE.Points(g, new THREE.PointsMaterial({ map: w === 'rain' ? streak() : puff(), color: w === 'rain' ? '#c6d4e4' : '#ffffff', size: w === 'rain' ? 0.9 : 0.45, transparent: true, opacity: w === 'rain' ? 0.5 : 0.95, depthWrite: false }));
+      this.precip = new THREE.Points(g, new THREE.PointsMaterial({ map: rain ? streak() : puff(), color: rain ? '#c6d4e4' : '#ffffff', size: rain ? (A.heavy ? 1.15 : 0.9) : 0.45, transparent: true, opacity: (rain ? 0.5 : 0.95) * (time === 'night' ? 0.6 : 1), depthWrite: false, fog: false }));
       this.precip.userData.own = true;
       this.precip.frustumCulled = false;
       this.layers.fx.add(this.precip);
     } else this.precip = null;
-    if (w === 'night') {
-      // floodlights along the road, each with a pool of light on the asphalt
+    this.flash = 0; this.flashIn = 3;
+    if (this.chevMat) this.chevMat.emissiveIntensity = 0.6 * A.lamps;
+    if (A.lamps > 0) {
+      // floodlights along the road, each with a pool of light on the asphalt (dimmer at dusk)
       const T = this.T;
       const head = new THREE.MeshBasicMaterial({ color: '#fff4d6', toneMapped: false });
-      const poolMat = new THREE.MeshBasicMaterial({ map: puff(), color: '#ffdca0', transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+      const poolMat = new THREE.MeshBasicMaterial({ map: puff(), color: '#ffdca0', transparent: true, opacity: 0.75 * A.lamps, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
       if (T) for (let i = 0; i < T.n; i += 8) {
         const out = T.k[i] > 0 ? -1 : 1, half = T.width / 2 + 4;
         const x = T.x[i] + T.nx[i] * out * half, z = T.y[i] + T.ny[i] * out * half;
@@ -732,6 +824,7 @@ export class World {
       }
     }
   }
+  setTime(time) { this.setWeather(this.weather || 'sun', time); }
 
   // building (outlines, no shadows) or racing (no outlines, real shadows)
   setLook(mode) {
@@ -739,6 +832,7 @@ export class World {
     setOutlines(mode !== 'race');
     // the editor's handles, strokes and glows belong to building only (they were sized for its far camera)
     this.layers.editor.visible = mode !== 'race';
+    this.buildCrowd();
     this.applyShadows();
     this.applyFog();
   }
@@ -749,7 +843,13 @@ export class World {
     this.scene.fog.near = race ? this.fogRange[0] : Math.max(1800, this.fogRange[0] * 3);
     this.scene.fog.far = race ? this.fogRange[1] : Math.max(6500, this.fogRange[1] * 2);
   }
-  setQuality(q) { this.quality = { ...this.quality, ...q }; this.applyShadows(); }
+  setQuality(q) {
+    const crowd = this.quality.crowd;
+    this.quality = { ...this.quality, ...q };
+    this.applyShadows();
+    // (a race that steps down a level sheds spectators too)
+    if (this.quality.crowd !== crowd && this.look === 'race') this.buildCrowd();
+  }
   applyShadows() {
     const size = this.quality.shadows, on = this.look === 'race' && size > 0;
     if (on && this.sun.shadow.mapSize.x !== size) {
@@ -780,8 +880,23 @@ export class World {
       if (o.userData.crowd) o.position.y = Math.abs(Math.sin(this.t * 6 + o.id)) * (race && race.phase !== 'grid' ? 0.4 : 0.1);
     }
     if (this.clouds) this.clouds.rotation.y += dt * 0.002;
+    // lightning: now and then the whole sky is lit for a moment, twice in quick succession
+    if (this.air && this.air.flash) {
+      this.flashIn -= dt;
+      if (this.flashIn <= 0) { this.flashIn = 5 + Math.random() * 9; this.flashT = 0.42; }
+      let f = 0;
+      if (this.flashT > 0) { this.flashT -= dt; const u = 0.42 - this.flashT; f = u < 0.07 ? 1 : u < 0.16 ? 0.15 : u < 0.23 ? 0.8 : Math.max(0, 1 - (u - 0.23) / 0.19) * 0.5; }
+      if (f !== this.flash) {
+        this.flash = f;
+        const A = this.air, d = this.dome.material.uniforms, lit = new THREE.Color('#dfe6ff');
+        this.hemi.intensity = A.hemi + f * 3.2;
+        d.top.value.set(A.dome[0]).lerp(lit, f * 0.75); d.horizon.value.set(A.dome[1]).lerp(lit, f * 0.85);
+        this.scene.fog.color.set(A.fogCol).lerp(lit, f * 0.8);
+      }
+    }
     this.groundU.time.value = this.t;
-    if (this.seaNormal) this.seaNormal.offset.set(this.t * 0.004, this.t * 0.0025);
+    this.waterU.time.value = this.t;
+    if (this.crowd && this.air) this.crowd.userData.update(this.t, this.focus, this.air.precip === 'rain', this.air.lamps);
     // the sun (and its shadows) follow the player
     const f = this.focus, cell = 140 / (this.sun.shadow.mapSize.x || 2048);
     const fx = f ? Math.round(f.x / cell) * cell : 0, fz = f ? Math.round(f.y / cell) * cell : 0, fy = f ? f.h || 0 : 0;
@@ -789,12 +904,14 @@ export class World {
     this.sun.position.set(fx + this.sunDir.x * 600, fy + this.sunDir.y * 600, fz + this.sunDir.z * 600);
     if (this.precip) {
       const p = this.precip.geometry.attributes.position;
-      const fall = this.weather === 'rain' ? 40 : 6;
+      const A = this.air, snow = A.precip === 'snow', fall = snow ? 6 : A.heavy ? 58 : 40;
       for (let i = 0; i < p.count; i++) {
         let y = p.getY(i) - fall * dt;
         if (y < 0) y += 60;
         p.setY(i, y);
-        if (this.weather === 'snow') p.setX(i, p.getX(i) + Math.sin(this.t + i) * dt);
+        if (snow) p.setX(i, p.getX(i) + Math.sin(this.t + i) * dt);
+        // (a storm's rain is driven sideways by the wind)
+        else if (A.heavy) { let x = p.getX(i) + 14 * dt; if (x > 80) x -= 160; p.setX(i, x); }
       }
       p.needsUpdate = true;
       this.precip.position.set(this.camera.position.x, this.camera.position.y - 30, this.camera.position.z);

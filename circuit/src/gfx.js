@@ -1,7 +1,7 @@
 // The look: chunky shapes in physically based materials; thin outlines on the
 // things that matter (landmarks) while building, none while racing. Small helpers that
 // landmarks.js, props.js, world.js and car.js build everything from.
-import * as THREE from '../vendor/three.module.min.js?v=e363533.12132357';
+import * as THREE from '../vendor/three.module.min.js?v=063585d.12140122';
 
 export { THREE };
 
@@ -14,6 +14,17 @@ export function mat(color, opts = {}) {
   const m = new THREE.MeshStandardMaterial({ color, roughness: 0.78, metalness: 0, ...opts });
   mats.set(key, m);
   return m;
+}
+// Windows: glass that is lit from inside when it gets dark. A model takes its window colour from
+// here; of the two shades one stays dark at night, so a building's floors are not all lit alike.
+export const GLASS = { lit: ['#bfe4ff', '#a9d6ff'], dark: ['#bfe4fe', '#a9d6fe'] };
+let glow = 0;
+export function setWindowGlow(k) {
+  glow = k;
+  for (const c of GLASS.lit) { const m = mat(c); m.emissive.set('#ffcf7a'); m.emissiveIntensity = 1.2 * k; }
+  // (the dark ones lose their daytime sky-blue too)
+  for (const c of GLASS.dark) mat(c).color.set(c).lerp(new THREE.Color('#2b3a4d'), k * 0.8);
+  for (const c of GLASS.lit) mat(c).color.set(c).lerp(new THREE.Color('#ffe2a8'), k * 0.6);
 }
 export function basic(color, opts = {}) {
   const key = 'b' + color + JSON.stringify(opts);
@@ -208,19 +219,22 @@ export function mergeByMaterial(root) {
     if (!byMat.has(key)) byMat.set(key, { mat: m.material, geos: [] });
     const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
     g.applyMatrix4(m.matrixWorld);
-    for (const k of Object.keys(g.attributes)) if (!['position', 'normal'].includes(k)) g.deleteAttribute(k);
+    // (a material marked rich draws from a picture and has colours of its own at each point: those are kept)
+    const keep = m.material.userData.rich ? ['position', 'normal', 'uv', 'color'] : ['position', 'normal'];
+    for (const k of Object.keys(g.attributes)) if (!keep.includes(k)) g.deleteAttribute(k);
     byMat.get(key).geos.push(g);
   });
   const out = new THREE.Group();
   for (const { mat: mm, geos: gs } of byMat.values()) {
     let total = 0;
     for (const g of gs) total += g.attributes.position.count;
-    const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3);
-    let o = 0;
-    for (const g of gs) { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; }
     const bg = new THREE.BufferGeometry();
-    bg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    bg.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    for (const [name, size] of mm.userData.rich ? [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]] : [['position', 3], ['normal', 3]]) {
+      const arr = new Float32Array(total * size);
+      let o = 0;
+      for (const g of gs) { arr.set(g.attributes[name].array, o * size); o += g.attributes.position.count; }
+      bg.setAttribute(name, new THREE.BufferAttribute(arr, size));
+    }
     bg.computeBoundingSphere();
     out.add(new THREE.Mesh(bg, mm));
   }

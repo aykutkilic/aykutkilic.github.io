@@ -88,8 +88,8 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .tyre-btn.off { opacity: .3; }
 .year { width: 100%; font-size: 38px; font-weight: 900; padding: 6px; background: var(--blue); color: #fff; text-shadow: 0 3px 0 var(--ink); }
 .year small { display: block; font-size: 11px; text-shadow: none; opacity: .9; }
-.weather { display: flex; gap: 4px; margin-top: 8px; }
-.weather button { flex: 1; font-size: 22px; border: 3px solid var(--ink); border-radius: 12px; background: #fff; padding: 4px 0; }
+.weather { display: flex; gap: 4px; margin-top: 6px; }
+.weather button { flex: 1; font-size: 19px; border: 3px solid var(--ink); border-radius: 12px; background: #fff; padding: 3px 0; }
 .weather button.on { background: var(--yellow); }
 .tools { bottom: 0; left: 0; right: 0; padding: 8px 10px calc(env(safe-area-inset-bottom) + 8px); overflow-x: auto; background: linear-gradient(#14244d00, #14244dcc); scrollbar-width: none; }
 .tools::-webkit-scrollbar { display: none; }
@@ -194,6 +194,24 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .hud-tr { position: absolute; top: calc(env(safe-area-inset-top) + 10px); right: calc(env(safe-area-inset-right) + 12px); display: flex; flex-direction: column; align-items: flex-end; gap: 10px; text-align: right; color: #fff; font-weight: 900; text-shadow: 0 2px 0 var(--ink); }
 .minimap { width: 130px; height: 130px; display: block; margin-left: auto; filter: drop-shadow(0 3px 0 var(--ink)); }
 .times { font-size: 18px; font-variant-numeric: tabular-nums; }
+/* the lap's three sectors: purple the best of anyone, green my best, yellow slower; then the lap against my best */
+.secs { display: flex; gap: 3px; justify-content: flex-end; align-items: center; margin-top: 3px; font-size: 12px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.secs i { font-style: normal; min-width: 34px; padding: 2px 4px; border-radius: 6px; text-align: center; background: #0006; color: #fff9; }
+.secs i.now { background: #fff; color: #111; }
+.secs i.purple { background: #b95cff; color: #fff; }
+.secs i.green { background: #2fd07a; color: #06280f; }
+.secs i.yellow { background: #f2c230; color: #3a2c00; }
+.secs b { margin-left: 4px; text-shadow: 0 1px 2px #000a; }
+.secs b.up { color: #5cf09c; }
+.secs b.down { color: #ffd84a; }
+.timing { text-align: left; }
+.timing summary { cursor: pointer; font-weight: 900; padding: 4px 0; }
+.timing .sect td.pur { color: #8b2fd6; }
+.timing small { display: block; text-align: center; opacity: 0.7; font-weight: 800; }
+.gapchart { width: 100%; height: auto; margin-top: 6px; }
+.gapchart .gr { stroke: #0002; stroke-width: 1; }
+.gapchart .ax { font: 800 11px system-ui, sans-serif; fill: #0009; }
+.gapchart .ax.me { fill: #000; font-size: 13px; }
 .lights { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; background: var(--ink); padding: 12px; border-radius: 20px; }
 .lights i { width: 46px; height: 46px; border-radius: 50%; background: #3a1414; display: block; }
 .lights i.on { background: #ff2020; box-shadow: 0 0 24px #ff2020; }

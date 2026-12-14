@@ -12,12 +12,12 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, isSpan, RAIL, SHOULDER, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=e363533.12132357';
-import { landOf, standH, waterAt } from './terrain.js?v=e363533.12132357';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS } from './rules.js?v=e363533.12132357';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=e363533.12132357';
-import { racingLine, lineLat, speedProfile } from './line.js?v=e363533.12132357';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=e363533.12132357';
+import { bankLift, surfaceH, isSpan, RAIL, SHOULDER, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=063585d.12140122';
+import { landOf, standH, waterAt } from './terrain.js?v=063585d.12140122';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, roadIn } from './rules.js?v=063585d.12140122';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=063585d.12140122';
+import { racingLine, lineLat, speedProfile } from './line.js?v=063585d.12140122';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=063585d.12140122';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
@@ -193,7 +193,7 @@ function newCar(race, p, slot) {
   const { T, rules } = race;
   const g = gridSlot(T, slot);
   const q = pointAt(T, g.f, g.lat);
-  const compound = rules.weather === 'rain' && rules.compounds.includes('inter') ? 'inter' : (rules.compounds.includes('medium') ? 'medium' : rules.compounds[0]);
+  const compound = roadIn(rules.weather) === 'rain' && rules.compounds.includes('inter') ? 'inter' : (rules.compounds.includes('medium') ? 'medium' : rules.compounds[0]);
   return {
     id: p.id, name: p.name || 'Racer', team: p.team || '', color: p.color, number: p.number, human: !!p.human, local: !!p.local,
     x: q.x, y: q.y, h: q.h, yaw: Math.atan2(q.ty, q.tx), v: 0, vl: 0, yr: 0, steer: 0, thr: 0, brk: 0, roll: 0, pitch: 0,
@@ -346,7 +346,7 @@ const SURFACE = {
 };
 // the tyres' grip in this weather, at their wear, as a share of a fresh slick's on a dry road
 export function tyreMu(race, car) {
-  const c = car.tyre.c, comp = COMPOUNDS[c] || COMPOUNDS.medium, w = race.rules.weather;
+  const c = car.tyre.c, comp = COMPOUNDS[c] || COMPOUNDS.medium, w = roadIn(race.rules.weather);
   let mu = comp.grip;
   // (a slick on a wet road has little to offer; a rain tyre on a dry one overheats)
   if (w === 'rain') mu = c === 'wet' ? 0.84 : c === 'inter' ? 0.8 : comp.grip * 0.6;

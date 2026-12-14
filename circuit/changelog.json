@@ -1,7 +1,27 @@
 {
   "app": "Circuit Maker",
-  "upTo": "3e037836af8d5b7ce3e9e7b2710d6dd1c95dff28",
+  "upTo": "f0d393b4561df2198c46ca2a58f94c8c9e91b384",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "at": "2026-12-14T01:22:06.909Z",
+      "commit": "f0d393b4561df2198c46ca2a58f94c8c9e91b384",
+      "features": [
+        "Sector times under the lap time light up purple, green or yellow, with the gap to your best lap.",
+        "Race results now show every car's best sectors, top speed and a chart of the gaps.",
+        "Weather (sun, rain, snow, fog or storm) and time of day (day, evening or night) can now be chosen separately.",
+        "Windows and lamps light up after dark, and lightning flashes during storms.",
+        "Trees, spectators and mirrors have been added."
+      ],
+      "changes": [
+        "Older circuits that had night as their weather now open as a clear night."
+      ],
+      "improvements": [
+        "The game has a richer look.",
+        "Road crests are now gentler."
+      ],
+      "fixes": []
+    },
     {
       "date": "2026-12-13",
       "at": "2026-12-13T23:57:39.919Z",

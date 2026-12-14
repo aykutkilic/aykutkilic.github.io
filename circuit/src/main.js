@@ -1,24 +1,26 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=e363533.12132357';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=e363533.12132357';
-import { Globe } from './globe.js?v=e363533.12132357';
-import { World } from './world.js?v=e363533.12132357';
-import { Editor } from './editor.js?v=e363533.12132357';
-import { Racer } from './racer.js?v=e363533.12132357';
-import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=e363533.12132357';
-import { XR } from './xr.js?v=e363533.12132357';
-import { CITIES, CITY, flagOf } from './cities.js?v=e363533.12132357';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=e363533.12132357';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=e363533.12132357';
-import { PIECES, build } from './track.js?v=e363533.12132357';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS } from './rules.js?v=e363533.12132357';
-import { PROP_ICONS } from './props.js?v=e363533.12132357';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=e363533.12132357';
-import { startLights, COLORS, AI_NAMES } from './sim.js?v=e363533.12132357';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=e363533.12132357';
-import { initAppInfo } from './appinfo.js?v=e363533.12132357';
-import { LogoPad } from './logo.js?v=e363533.12132357';
+import { THREE, drawLogo } from './gfx.js?v=063585d.12140122';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=063585d.12140122';
+import { Globe } from './globe.js?v=063585d.12140122';
+import { World } from './world.js?v=063585d.12140122';
+import { Post } from './post.js?v=063585d.12140122';
+import { Editor } from './editor.js?v=063585d.12140122';
+import { Racer } from './racer.js?v=063585d.12140122';
+import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=063585d.12140122';
+import { XR } from './xr.js?v=063585d.12140122';
+import { CITIES, CITY, flagOf } from './cities.js?v=063585d.12140122';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=063585d.12140122';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=063585d.12140122';
+import { PIECES, build } from './track.js?v=063585d.12140122';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, TIMES } from './rules.js?v=063585d.12140122';
+const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
+import { PROP_ICONS } from './props.js?v=063585d.12140122';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=063585d.12140122';
+import { startLights, COLORS, AI_NAMES } from './sim.js?v=063585d.12140122';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=063585d.12140122';
+import { initAppInfo } from './appinfo.js?v=063585d.12140122';
+import { LogoPad } from './logo.js?v=063585d.12140122';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -53,11 +55,13 @@ resize();
 
 // Graphics quality: phones and tablets start in the middle, computers at the
 // top; a race that runs slowly steps down by itself.
-const TIERS = [{ shadows: 0, pr: 1 }, { shadows: 1024, pr: 1.5 }, { shadows: 2048, pr: 2 }];
+// (post: the race drawn through post.js – shade in the corners, glow, grading; only on the top tier)
+const TIERS = [{ shadows: 0, pr: 1, crowd: 220 }, { shadows: 1024, pr: 1.5, crowd: 450 }, { shadows: 2048, pr: 2, crowd: 750, post: true }];
+const post = new URLSearchParams(location.search).get('post') === '0' ? null : new Post(renderer);
 let tier = matchMedia('(pointer: coarse)').matches ? 1 : 2;
 function applyTier() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, TIERS[tier].pr));
-  world.setQuality({ shadows: TIERS[tier].shadows });
+  world.setQuality({ shadows: TIERS[tier].shadows, crowd: TIERS[tier].crowd });
   resize();
 }
 applyTier();
@@ -428,8 +432,11 @@ function fillEditorUi(light = false) {
     if (has && cc.rules.compounds.length > 1) cc.rules.compounds = cc.rules.compounds.filter((x) => x !== k);
     else if (!has) cc.rules.compounds.push(k);
   })));
-  $('#ed-weather').innerHTML = ['sun', 'rain', 'night', 'snow'].map((w) => `<button data-w="${w}" class="${c.rules.weather === w ? 'on' : ''}" title="${t('weather_' + w)}">${{ sun: '☀️', rain: '🌧️', night: '🌙', snow: '❄️' }[w]}</button>`).join('');
-  $$('[data-w]').forEach((b) => b.addEventListener('click', () => { editor.change([], (cc) => { cc.rules.weather = b.dataset.w; }); world.setWeather(b.dataset.w); }));
+  // the weather, and the time of day: two rows, chosen apart
+  $('#ed-weather').innerHTML = WEATHER.map((w) => `<button data-w="${w}" class="${c.rules.weather === w ? 'on' : ''}" title="${t('weather_' + w)}">${WEATHER_ICON[w]}</button>`).join('');
+  $('#ed-time').innerHTML = TIMES.map((w) => `<button data-time="${w}" class="${c.rules.time === w ? 'on' : ''}" title="${t('time_' + w)}">${TIME_ICON[w]}</button>`).join('');
+  $$('[data-w]').forEach((b) => b.addEventListener('click', () => { editor.change([], (cc) => { cc.rules.weather = b.dataset.w; }); world.setWeather(b.dataset.w, c.rules.time); fillEditorUi(true); }));
+  $$('[data-time]').forEach((b) => b.addEventListener('click', () => { editor.change([], (cc) => { cc.rules.time = b.dataset.time; }); world.setWeather(c.rules.weather, b.dataset.time); fillEditorUi(true); }));
   if (light) return;
   const bld = ['hotel', 'waterfront', 'house', 'block', 'skyscraper', 'ferris', 'fountain', 'statue', 'balloon', 'marshal'];
   $('#ed-buildings').innerHTML = bld.map((k) => `<button class="tool" data-tool="place:${k}">${PROP_ICONS[k]}<small data-t="prop_${k}"></small></button>`).join('');
@@ -546,7 +553,8 @@ function showRules() {
     ${seg('assist', ASSISTS.map((a) => [a, t('assist_' + a)]), t('assist'))}<p class="rule-info" id="ru-assist"></p>
     ${yn('autoThrottle', t('autoThrottle'))}${yn('catchup', t('catchup'))}${yn('flags', t('flags'))}
     ${seg('safetyCar', [['off', '❌'], ['vsc', 'VSC'], ['sc', '🚨 SC'], ['both', 'SC + VSC']], t('safetyCar'))}
-    ${seg('weather', [['sun', '☀️'], ['rain', '🌧️'], ['night', '🌙'], ['snow', '❄️']], t('weather'))}
+    ${seg('weather', WEATHER.map((w) => [w, WEATHER_ICON[w]]), t('weather'))}
+    ${seg('time', TIMES.map((w) => [w, TIME_ICON[w]]), t('timeOfDay'))}
     <h3 data-t="flags"></h3>
     <p style="font-size:14px;line-height:1.6">🟩 ${t('flag_green')}<br>🟨 ${t('flag_yellow')}<br>🟦 ${t('flag_blue')}<br>🟥 ${t('flag_red')}<br>⬜ ${t('flag_white')}<br>🏁 ${t('flag_chequered')}</p>
     ${host ? '' : `<p><b>${t('onlyHost')}</b></p>`}
@@ -561,7 +569,7 @@ function showRules() {
       $('#ru-assist', b).textContent = t('assistInfo_' + r.assist);
     };
     if (host) {
-      $$('[data-p]', b).forEach((x) => x.addEventListener('click', () => { r = makeRules(x.dataset.p, { weather: r.weather }); paint(); }));
+      $$('[data-p]', b).forEach((x) => x.addEventListener('click', () => { r = makeRules(x.dataset.p, { weather: r.weather, time: r.time }); paint(); }));
       $$('[data-key]', b).forEach((s) => $$('button', s).forEach((x) => x.addEventListener('click', () => {
         const k = s.dataset.key, cur = r[k];
         r[k] = typeof cur === 'boolean' ? x.dataset.v === '1' : (k === 'tyreWear' ? +x.dataset.v : x.dataset.v);
@@ -576,9 +584,9 @@ function showRules() {
     $('#ru-ok', b).addEventListener('click', () => {
       close();
       if (!host) return;
-      const weatherChanged = r.weather !== c.rules.weather, otChanged = r.overtake !== c.rules.overtake;
+      const weatherChanged = r.weather !== c.rules.weather || r.time !== c.rules.time, otChanged = r.overtake !== c.rules.overtake;
       editor.change(otChanged ? ['track'] : [], (cc) => { cc.rules = sanitizeRules(r); });
-      if (weatherChanged) world.setWeather(r.weather);
+      if (weatherChanged) world.setWeather(r.weather, r.time);
       fillEditorUi();
     });
     paint();
@@ -831,7 +839,8 @@ renderer.setAnimationLoop((now) => {
       room.tick(dt, racer.race);
       if (room.isHost && racer.race.phase === 'done' && !racer.raceDoneSent) { racer.raceDoneSent = true; room.done(); }
     }
-    renderer.render(world.scene, world.camera);
+    if (post && TIERS[tier].post && post.on !== false) { post.bloom = 0.05 + 0.4 * (world.air ? world.air.lamps : 0); post.render(world.scene, world.camera); }
+    else renderer.render(world.scene, world.camera);
   }
 });
 
@@ -896,4 +905,4 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && ro
 addEventListener('beforeunload', () => { if (current && screen === 'editor') saveCurrent(true); });
 export { newCircuit };
 // for automated checks: ?debug exposes the parts
-if (new URLSearchParams(location.search).has('debug')) window.__cm = { editor, racer, world, globe, xr, appInfo, get room() { return room; }, get current() { return current; }, startRace, setTool, showRules };
+if (new URLSearchParams(location.search).has('debug')) window.__cm = { post, editor, racer, world, globe, xr, appInfo, get room() { return room; }, get current() { return current; }, startRace, setTool, showRules, renderer, get tier() { return tier; }, set tier(v) { tier = v; applyTier(); } };

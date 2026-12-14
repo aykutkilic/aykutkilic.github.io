@@ -56,7 +56,10 @@ export const PRESET_ORDER = ['fun', 'y2026', 'drs', 'classic', 'duel'];
 
 export const AI_LEVELS = { easy: 0.8, normal: 0.9, pro: 0.985 };
 export const OVERTAKE = ['none', 'overtake', 'drs'];
-export const WEATHER = ['sun', 'rain', 'night', 'snow'];
+export const WEATHER = ['sun', 'rain', 'snow', 'fog', 'storm'];
+export const TIMES = ['day', 'evening', 'night'];     // the time of day, chosen apart from the weather
+// what the road is like for the tyres in a weather: a storm is rain, fog is a dry road
+export const roadIn = (weather) => (weather === 'storm' ? 'rain' : weather === 'fog' ? 'sun' : weather);
 export const SAFETY = ['off', 'vsc', 'sc', 'both'];   // after a big crash: a Virtual Safety Car, a Safety Car, either
 export const COLLISIONS = ['bumper', 'ghost'];
 // Driving aids, from a six-year-old's first race to none at all. The car is the same car at every
@@ -114,7 +117,9 @@ export function sanitizeRules(r) {
     // (circuits saved before the levels have yes / no here: yes was all the help there was)
     assist: r.assist === true ? 'full' : r.assist === false ? 'medium' : pick(r.assist, ASSISTS, base.assist),
     autoThrottle: bool(r.autoThrottle, base.autoThrottle),
-    weather: pick(r.weather, WEATHER, base.weather),
+    // (night used to be one of the weathers: a circuit saved then is a clear night)
+    weather: r.weather === 'night' ? 'sun' : pick(r.weather, WEATHER, base.weather),
+    time: pick(r.time, TIMES, r.weather === 'night' ? 'night' : 'day'),
     flags: bool(r.flags, base.flags),
     safetyCar: pick(r.safetyCar, SAFETY, base.safetyCar || 'both'),
   };

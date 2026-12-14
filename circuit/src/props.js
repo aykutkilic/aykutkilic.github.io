@@ -1,48 +1,12 @@
 // The ordinary things on the plot – trees, houses, the hotel, grandstands –
 // as cartoon models. propModel(p, biome) gives a group for one prop; the
 // world merges the static ones so a phone draws them in a few calls.
-import { THREE, box, cyl, cone, sphere, dome, torus, group, mat, outlineAll } from './gfx.js?v=e363533.12132357';
-import { landmark } from './landmarks.js?v=e363533.12132357';
-import { BIOMES } from './cities.js?v=e363533.12132357';
+import { THREE, box, cyl, cone, sphere, dome, torus, group, mat, outlineAll } from './gfx.js?v=063585d.12140122';
+import { landmark } from './landmarks.js?v=063585d.12140122';
+import { BIOMES } from './cities.js?v=063585d.12140122';
+import { floraModel } from './flora.js?v=063585d.12140122';
 
-const LEAF = ['#3fa34d', '#56b947', '#2f8f46'];
 const pickBy = (arr, k) => arr[Math.abs(Math.floor(k * 997)) % arr.length];
-
-function tree(seed) {
-  const g = group(cyl(0.5, 0.8, 4, '#8b5a3c', 6));
-  g.add(sphere(3.2, pickBy(LEAF, seed), 0, 5.5, 0, 8), sphere(2.4, pickBy(LEAF, seed + 0.3), 1.4, 7.3, 0.4, 8));
-  return g;
-}
-function pine(seed, snowy) {
-  const c = pickBy(['#2f7d4a', '#2a6e44', '#3a8a55'], seed);
-  const g = group(cyl(0.5, 0.7, 3, '#7a4a2c', 6), cone(3.4, 5, c, 7, 0, 2, 0), cone(2.6, 4.5, c, 7, 0, 5, 0), cone(1.8, 3.8, c, 7, 0, 8, 0));
-  if (snowy) g.add(cone(1.0, 2, '#ffffff', 7, 0, 10, 0));
-  return g;
-}
-function palmTree(seed) {
-  const h = 9 + (seed * 7) % 4;
-  const g = group();
-  const trunk = cyl(0.45, 0.7, h, '#9a6b42', 6);
-  trunk.rotation.z = 0.12;
-  g.add(trunk);
-  for (let i = 0; i < 6; i++) {
-    const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.3, 5.5).translate(0, 0, 2.6), mat(pickBy(LEAF, seed + i)));
-    leaf.position.set(h * 0.12, h, 0);
-    leaf.rotation.set(-0.45, (i / 6) * Math.PI * 2, 0, 'YXZ');
-    g.add(leaf);
-  }
-  g.add(sphere(0.6, '#7a4a2c', h * 0.12, h - 0.4, 0, 6));
-  return g;
-}
-function cypress(seed) {
-  const m = sphere(1.6, pickBy(['#2f6e3a', '#3a7d45'], seed), 0, 5, 0, 8);
-  m.scale.set(1, 3, 1);
-  return group(cyl(0.3, 0.4, 1.5, '#7a4a2c', 5), m);
-}
-function acacia() {
-  return group(cyl(0.5, 0.7, 5, '#8b5a3c', 6), cyl(5, 4, 1.8, '#7a9a3a', 10, 0, 5, 0));
-}
-function bush(seed) { return group(sphere(1.6, pickBy(LEAF, seed), 0, 0.9, 0, 7), sphere(1.2, pickBy(LEAF, seed + 0.5), 1.2, 0.8, 0.3, 7)); }
 
 function house(seed, roofs) {
   const wall = pickBy(['#fff3d6', '#ffe0e0', '#e0f0ff', '#e8ffe0', '#fff'], seed);
@@ -55,7 +19,8 @@ function flats(seed) {
   const c = pickBy(['#f2d0a9', '#cfd8e3', '#e9c7c7', '#d6e9c7', '#f6e7a1'], seed);
   const h = 18 + Math.floor(seed * 13) % 4 * 6;
   const g = group(box(16, h, 14, c));
-  for (let y = 3; y < h - 2; y += 4.5) g.add(box(16.3, 1.6, 14.3, '#a9d6ff', 0, y, 0));
+  // (some floors' lights are out at night)
+  for (let y = 3, f = 0; y < h - 2; y += 4.5, f++) g.add(box(16.3, 1.6, 14.3, (f * 7 + Math.floor(seed * 31)) % 3 === 0 ? '#a9d6fe' : '#a9d6ff', 0, y, 0));
   g.add(box(17, 1, 15, '#8a8f99', 0, h, 0));
   return g;
 }
@@ -150,12 +115,9 @@ export function propModel(p, biome = 'temperate') {
   const seed = Math.abs(Math.sin(p.x * 12.9898 + p.y * 78.233)) % 1;
   let g;
   switch (p.t) {
-    case 'tree': g = tree(seed); break;
-    case 'pine': g = pine(seed, biome === 'cold'); break;
-    case 'palm': g = palmTree(seed); break;
-    case 'cypress': g = cypress(seed); break;
-    case 'acacia': g = acacia(); break;
-    case 'bush': g = bush(seed); break;
+    // (what grows is made of branches and leaves: flora.js. In a cold place a pine is a spruce.)
+    case 'tree': case 'palm': case 'cypress': case 'acacia': case 'bush': g = floraModel(p.t, seed); break;
+    case 'pine': g = floraModel(biome === 'cold' ? 'snowspruce' : biome === 'temperate' ? 'spruce' : 'pine', seed); break;
     case 'house': g = house(seed, b.roof); break;
     case 'block': g = flats(seed); break;
     case 'skyscraper': g = skyscraper(seed); break;

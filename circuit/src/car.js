@@ -9,8 +9,8 @@
 // once and shared by every car (merged by part, so a car is a handful of draw
 // calls); only its materials differ. carModel() returns the same pieces as
 // before ({ group, body, wheels, flap, glow, shadow, helm }) for updateCar().
-import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=e363533.12132357';
-import { carbon, rim } from './textures.js?v=e363533.12132357';
+import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=063585d.12140122';
+import { carbon, rim } from './textures.js?v=063585d.12140122';
 
 export const WHEEL_R = 0.36;
 
@@ -208,8 +208,10 @@ function shape() {
   P.black.push(halo, rod([0.5, 0.93, 0], [0.76, 0.6, 0], 0.03));
   // mirrors on stalks
   for (const s of [-1, 1]) {
-    P.paint.push(new THREE.BoxGeometry(0.07, 0.04, 0.11).translate(0.66, 0.72, s * 0.47));
-    P.black.push(rod([0.66, 0.71, s * 0.42], [0.72, 0.6, s * 0.34], 0.01));
+    // (their glass is put on for the car one drives: mirror.js)
+    // (out beyond the halo, where the driver sees them past it)
+    P.paint.push(new THREE.BoxGeometry(0.07, 0.095, 0.19).translate(0.66, 0.8, s * 0.72));
+    P.black.push(rod([0.66, 0.765, s * 0.66], [0.72, 0.58, s * 0.36], 0.012));
   }
   // suspension arms (front and rear, both sides)
   for (const s of [-1, 1]) {
@@ -331,9 +333,10 @@ export function carModel({ color = '#ff3b3b', number = 1, sponsor = null, helmet
     body.add(pivot); // (the wheels lean with the car: on a slope all four stand on the ground)
     wheels.push({ pivot, w, hub, front: !!front });
   }
-  // a soft round shadow, for when there are no real shadows
+  // the dark under the car, where the road sees little sky: under the floor, darkest under each tyre.
+  // (The sun's own shadow is the light's doing and comes and goes with the quality; this stays.)
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shadowMat());
-  shadow.scale.set(6.2, 1, 2.4);
+  shadow.scale.set(CONTACT.long, 1, CONTACT.wide);
   shadow.position.y = 0.05;
   shadow.renderOrder = -1;
   body.add(shadow);
@@ -344,11 +347,29 @@ export function carModel({ color = '#ff3b3b', number = 1, sponsor = null, helmet
   return { group: g, body, wheels, flap, glow, shadow, light, helm: null, spinA: 0, blink: 0 };
 }
 
+const CONTACT = { long: 7.0, wide: 3.3 };
 let shadowM = null;
-function shadowMat() {
+export function shadowMat() {
   if (shadowM) return shadowM;
-  const t = canvasTex(64, 64, (c, w, h) => { const gr = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); });
-  shadowM = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false });
+  const t0 = canvasTex(64, 64, (c, w, h) => { const gr = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); });
+  t0.dispose();
+  // (after nanoprix's client/car-shadow.js: how much of the sky each point of the road under the car is hidden from)
+  const cols = 160, rows = 72, data = new Uint8Array(rows * cols * 4), { long, wide } = CONTACT;
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const x = ((i + 0.5) / cols - 0.5) * long, z = ((j + 0.5) / rows - 0.5) * wide;
+    const u = z / 0.82, v = (x - 0.05) / 2.8;
+    let light = 1 - (0.47 * Math.exp(-1.65 * (u ** 4 + v ** 6)) + 0.2 * Math.exp(-1.15 * (u * u + v * v)));
+    for (const [a, b, ww] of [[1.8, 0.8, 0.3], [1.8, -0.8, 0.3], [-1.75, 0.78, 0.4], [-1.75, -0.78, 0.4]]) {
+      const d = ((z - b) / (0.51 * ww + 0.14)) ** 2 + ((x - a) / (0.42 * WHEEL_R + 0.2)) ** 2;
+      light *= 1 - 0.69 * Math.exp(-1.4 * d) - 0.25 * Math.exp(-0.28 * d);
+    }
+    const edge = Math.min(long / 2 - Math.abs(x), wide / 2 - Math.abs(z)), k = (j * cols + i) * 4;
+    data[k] = data[k + 1] = data[k + 2] = 255;
+    data[k + 3] = Math.round(255 * (1 - light) * Math.min(1, edge / 0.5));
+  }
+  const t = new THREE.DataTexture(data, cols, rows);
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+  shadowM = new THREE.MeshBasicMaterial({ map: t, color: '#141522', transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -3 });
   return shadowM;
 }
 

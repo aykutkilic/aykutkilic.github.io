@@ -1,17 +1,22 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=e363533.12132357';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu } from './sim.js?v=e363533.12132357';
-import { carModel, updateCar, setTyreColor } from './car.js?v=e363533.12132357';
-import { Particles } from './fx.js?v=e363533.12132357';
-import { COMPOUNDS, aidsOf } from './rules.js?v=e363533.12132357';
-import { racingLine, speedProfile } from './line.js?v=e363533.12132357';
-import { t, applyDom } from './i18n.js?v=e363533.12132357';
-import { CAR } from './vehicle.js?v=e363533.12132357';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=e363533.12132357';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=e363533.12132357';
-import { safetyCarModel } from './safetycar.js?v=e363533.12132357';
+import { THREE } from './gfx.js?v=063585d.12140122';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu } from './sim.js?v=063585d.12140122';
+import { RaceStats } from './stats.js?v=063585d.12140122';
+import { skyOf } from './atmosphere.js?v=063585d.12140122';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=063585d.12140122';
+import { Particles, SkidMarks } from './fx.js?v=063585d.12140122';
+import { Mirrors } from './mirror.js?v=063585d.12140122';
+import { PEAK_SLIP } from './vehicle.js?v=063585d.12140122';
+const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
+import { COMPOUNDS, aidsOf, roadIn } from './rules.js?v=063585d.12140122';
+import { racingLine, speedProfile } from './line.js?v=063585d.12140122';
+import { t, applyDom } from './i18n.js?v=063585d.12140122';
+import { CAR } from './vehicle.js?v=063585d.12140122';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=063585d.12140122';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=063585d.12140122';
+import { safetyCarModel } from './safetycar.js?v=063585d.12140122';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -28,6 +33,9 @@ export class Racer {
     this.models = new Map();
     this.fx = new Particles();
     world.scene.add(this.fx.points);
+    this.skid = new SkidMarks();
+    world.scene.add(this.skid.mesh);
+    this.mirrors = new Mirrors();
     this.scCar = safetyCarModel();
     world.scene.add(this.scCar.group);
     // the racing line painted on the road ahead of the player's car (a driving aid)
@@ -80,10 +88,14 @@ export class Racer {
     this.models.clear();
     this.world.clear('cars');
     this.fx.clear();
+    this.skid.clear(); this.skid.mesh.visible = true;
     this.towerReset();
+    // the timing: checkpoints round the lap, sectors, top speeds (each screen keeps its own)
+    this.stats = new RaceStats(this.race.T.length, circuit.rules.laps, this.race.cars.map((c) => ({ id: c.id, name: c.name, color: c.color })));
+    this.secShown = '';
     this.scWas = '';
     this.scCar.group.visible = false;
-    this.fx.mat.uniforms.light.value = { night: 0.3, rain: 0.75, snow: 0.9 }[circuit.rules.weather] || 1;
+    this.fx.mat.uniforms.light.value = skyOf(circuit.rules.weather, circuit.rules.time).light;
     this.race.cars.forEach((car, k) => {
       const m = carModel({ color: car.color, number: car.number, sponsor: circuit.sponsor, helmet: HELMETS[k % HELMETS.length] });
       setTyreColor(m, COMPOUNDS[car.tyre.c].color);
@@ -94,6 +106,8 @@ export class Racer {
     });
     this.me = this.race.cars.find((c) => c.id === this.localId) || this.race.cars[0];
     this.buildLine();
+    this.mirrors.fit(this.models.get(this.me.id));
+    this.mirrors.show(false);
     this.camMode = 0;
     this.finishedShown = false;
     this.results.hidden = true;
@@ -115,6 +129,8 @@ export class Racer {
     if (this.lineMesh) this.lineMesh.visible = false;
     this.root.hidden = true;
     silence();
+    this.mirrors.unfit();
+    this.skid.mesh.visible = false;
     this.world.clear('cars');
     this.models.clear();
   }
@@ -178,7 +194,7 @@ export class Racer {
         <div class="fl-banner" hidden></div>
         <div class="hud-tc"><div class="flag-banner" hidden></div><div class="toast" hidden></div></div>
         <div class="hud-tr">
-          <div class="tr-info"><canvas class="minimap" width="170" height="170"></canvas><div class="times"></div></div>
+          <div class="tr-info"><canvas class="minimap" width="170" height="170"></canvas><div class="times"></div><div class="secs"></div></div>
           <div class="hud-top-btns">
             <button class="mini pitb" data-tt="pitBtn">🔧<span data-t="pitBtn"></span></button>
             <button class="mini nextt" data-tt="nextTyres"></button>
@@ -214,6 +230,7 @@ export class Racer {
         <h2 class="res-title"></h2>
         <div class="podium"></div>
         <table class="standings"></table>
+        <details class="timing"></details>
         <div class="row"><button class="big again" data-t="raceAgain"></button><button class="big edit" data-t="editCircuit"></button><button class="big quit" data-t="quitRace"></button></div>
       </div>`;
     applyDom(r);
@@ -389,10 +406,15 @@ export class Racer {
       if (m.tyreC !== car.tyre.c) { m.tyreC = car.tyre.c; setTyreColor(m, COMPOUNDS[car.tyre.c]?.color || '#fff'); }
     }
     this.world.focus = this.me;
-    const blob = !this.world.sun.castShadow;
-    for (const m of this.models.values()) m.shadow.visible = blob;
+    // (the dark under each car: all there is of a shadow when the sun casts none, a little of it when it does)
+    shadowMat().opacity = this.world.sun.castShadow ? 0.6 : 0.9;
+    for (const car of race.cars) { const m = this.models.get(car.id); if (m) m.shadow.visible = !car.air; }
     this.world.update(dt, race);
     this.updateCamera(dt);
+    // the mirrors, from the driver's seat (not on the lowest quality, nor in a headset: it is the scene drawn once more)
+    const mir = this.camMode === 2 && this.world.quality.shadows > 0 && !this.world.renderer.xr.isPresenting && !this.paused;
+    this.mirrors.show(this.camMode === 2 && this.world.quality.shadows > 0);
+    if (mir) this.mirrors.render(this.world.renderer, this.world.scene, this.me, [this.models.get(this.me.id).group, this.lineMesh, this.world.precip, this.fx.points].filter(Boolean));   // (not the car's own spray and smoke, which the mirrors' eye sits in)
     if (!this.paused) this.emit(dt);
     this.fx.update(dt, this.world.camera, this.world.renderer.domElement.height);
     this.updateHud();
@@ -412,13 +434,13 @@ export class Racer {
     } else othersSound(999, 4500);
     // tyres: sliding sideways, spinning under power, locked under the brakes
     const slide = me.air || me.pit.state || this.paused || Math.abs(me.v) + Math.abs(me.vl) < 6 ? 0 : Math.max((Math.abs(me.slipR) - 0.12) / 0.25, (Math.abs(me.slipF) - 0.16) / 0.3, me.wheelspin || 0, me.locked || 0);
-    tyreSound(me.surface === 'road' || me.surface === 'kerb' ? slide : 0, race.rules.weather === 'rain' || race.rules.weather === 'snow');
+    tyreSound(me.surface === 'road' || me.surface === 'kerb' ? slide : 0, roadIn(race.rules.weather) !== 'sun');
     if (race.phase === 'done' && !this.finishedShown) { this.finishedShown = true; setTimeout(() => this.showResults(), 1200); }
   }
 
   // smoke from locked or sliding tyres, dust off the grass, spray in the rain
   emit(dt) {
-    const rain = this.race.rules.weather === 'rain';
+    const rain = roadIn(this.race.rules.weather) === 'rain';
     const cam = this.world.camera.position;
     for (const c of this.race.cars) {
       const m = this.models.get(c.id);
@@ -429,6 +451,21 @@ export class Racer {
       const off = c.surface === 'grass' || c.surface === 'sand';
       // (tyres smoke when they slide: sideways past their grip, spinning under power, locked under the brakes)
       const slide = Math.abs(c.vl || 0) > 1.5 + v * 0.13 || c.spin > 0 || (c.wheelspin || 0) > 0.35 || (c.locked || 0) > 0.35;
+      // and leave rubber on the road: the rear tyres when they slide or spin, the fronts when they slide or lock
+      {
+        const P = PEAK_SLIP, side = Math.abs(c.vl || 0) > 1.5 + v * 0.13 ? 0.5 : 0, lock = ((c.locked || 0) - 0.25) / 0.5, wet = rain ? 0.45 : 1;
+        const rear = off || c.air ? 0 : clamp(Math.max((Math.abs(c.slipR || 0) - P) / (P * 1.2), ((c.wheelspin || 0) - 0.25) / 0.5, lock, side, c.spin > 0 ? 0.8 : 0), 0, 1) * 0.62 * wet;
+        const front = off || c.air ? 0 : clamp(Math.max((Math.abs(c.slipF || 0) - P) / (P * 1.2), lock, c.spin > 0 ? 0.8 : 0), 0, 1) * 0.55 * wet;
+        if (rear > 0.02 || front > 0.02 || c.skidding) {
+          c.skidding = rear > 0.02 || front > 0.02;
+          m.group.updateMatrixWorld(true);
+          const up = SK_UP.setFromMatrixColumn(m.body.matrixWorld, 1), sd = SK_SIDE.setFromMatrixColumn(m.body.matrixWorld, 2);
+          m.wheels.forEach((w, k) => {
+            const p = w.pivot.getWorldPosition(SK_P).addScaledVector(up, -WHEEL_R + 0.035);
+            this.skid.mark(c.id + ':' + k, p.x, p.y, p.z, sd.x, sd.z, w.front ? 0.15 : 0.2, w.front ? front : rear);
+          });
+        }
+      }
       const kind = off ? 'dust' : slide ? 'smoke' : rain && v > 14 ? 'spray' : null;
       if (!kind) continue;
       c.fxAcc = (c.fxAcc || 0) + dt * (kind === 'spray' ? 55 : kind === 'dust' ? 10 : 34) * Math.min(1, v / 30);
@@ -643,6 +680,15 @@ export class Racer {
     if (lit !== this.revsShown) { this.revsShown = lit; this.hud.querySelectorAll('.revs i').forEach((el, k) => el.classList.toggle('on', k < lit)); }
     const cur = race.raceT0 ? race.t - me.lapStart : 0;
     q('.times').innerHTML = `${fmt(race.phase === 'race' ? cur : 0)}<br><small>⭐ ${fmt(me.best)}</small>`;
+    // the three sectors of this lap (purple: the best of anyone, green: my best, yellow: slower), and
+    // how the lap stands against my best
+    const st = this.stats;
+    if (st && race.raceT0) {
+      for (const c of race.cars) if (!c.finished || st.cars.get(c.id).t.length <= st.laps * st.N) st.sample(c.id, race.t - race.raceT0, c.prog, Math.abs(c.v));
+      const n = st.lapNow(me.id), now = [0, 1, 2].map((s) => [st.sector(me.id, n, s), st.colour(me.id, n, s)]), k = now.findIndex((x) => !x[0]), d = me.finished ? null : st.delta(me.id);
+      const html = now.map(([v, c], s) => `<i class="${c || (s === k ? 'now' : '')}">${v ? v.toFixed(1) : 'S' + (s + 1)}</i>`).join('') + (d !== null ? `<b class="${d < 0 ? 'up' : 'down'}">${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}</b>` : '');
+      if (html !== this.secShown) { this.secShown = html; q('.secs').innerHTML = html; }
+    }
     const comp = COMPOUNDS[me.tyre.c];
     q('.tdot').style.background = comp.color;
     q('.twear i').style.width = `${Math.round((1 - me.tyre.wear) * 100)}%`;
@@ -724,6 +770,40 @@ export class Racer {
     if (shake) cam.position.y += (Math.random() - 0.5) * shake;
   }
 
+  // ---- timing: every car's best sectors and top speed, and how the gaps went ---------------------
+  timingHtml(list, me) {
+    const st = this.stats;
+    if (!st) return '';
+    const s1 = (v) => (v ? v.toFixed(2) : '–');
+    const bs = [0, 1, 2].map((s) => Math.min(...list.map((c) => st.bestSector(c.id, s) || Infinity)));
+    const top = Math.max(...list.map((c) => st.cars.get(c.id).top));
+    const rows = list.map((c) => {
+      const q = st.cars.get(c.id);
+      return `<tr class="${c === me ? 'me' : ''}"><td><span class="dot" style="background:${c.color}"></span>${code(c.name)}</td>${[0, 1, 2].map((s) => { const v = st.bestSector(c.id, s); return `<td class="${v && v <= bs[s] + 1e-9 ? 'pur' : ''}">${s1(v)}</td>`; }).join('')}<td class="${q.top >= top - 1e-9 ? 'pur' : ''}">${Math.round(q.top * 3.6)}</td></tr>`;
+    }).join('');
+    // the gaps to whoever led, checkpoint by checkpoint
+    const g = st.gaps();
+    let chart = '';
+    if (g.length > 2) {
+      const W = 520, H = 190, L = 34, R = 40, T = 12, B = 22;
+      let max = 1;
+      for (const r of g) for (const c of list) if (r[c.id] !== undefined) max = Math.max(max, r[c.id]);
+      max = Math.min(max, 60);
+      const step = [0.5, 1, 2, 5, 10, 20].find((s) => max / s <= 4) || 20, hi = Math.ceil(max / step) * step;
+      const X = (lap) => L + (lap / st.laps) * (W - L - R), Y = (v) => T + (Math.min(v, hi) / hi) * (H - T - B);
+      let grid = '';
+      for (let v = 0; v <= hi + 1e-9; v += step) grid += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="gr"/><text x="${L - 5}" y="${Y(v) + 4}" class="ax" text-anchor="end">${v ? '+' + +v.toFixed(1) : '0'}</text>`;
+      for (let n = 0; n < st.laps; n++) grid += `<line x1="${X(n)}" x2="${X(n)}" y1="${T}" y2="${H - B}" class="gr"/><text x="${(X(n) + X(n + 1)) / 2}" y="${H - 6}" class="ax" text-anchor="middle">${n + 1}</text>`;
+      const lines = [...list].sort((a, b) => (a === me) - (b === me)).map((c) => {
+        let d = '', pen = false, end = null;
+        for (const r of g) { const v = r[c.id]; if (v === undefined) { pen = false; continue; } d += `${pen ? 'L' : 'M'}${X(r.lap).toFixed(1)} ${Y(v).toFixed(1)}`; pen = true; end = [X(r.lap), Y(v)]; }
+        return `<path d="${d}" fill="none" stroke="${c.color}" stroke-width="${c === me ? 4 : 2.2}" stroke-linejoin="round" stroke-linecap="round"/>` + (end ? `<text x="${end[0] + 4}" y="${end[1] + 4}" class="ax nm${c === me ? ' me' : ''}">${code(c.name)}</text>` : '');
+      }).join('');
+      chart = `<svg class="gapchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t('gapChart'))}">${grid}${lines}</svg><small>${esc(t('gapChart'))}</small>`;
+    }
+    return `<summary>⏱ ${esc(t('timing'))}</summary><table class="standings sect"><tr><th></th><th>S1</th><th>S2</th><th>S3</th><th>${esc(t('topSpeed'))}</th></tr>${rows}</table>${chart}`;
+  }
+
   // ---- results -----------------------------------------------------------------------------------
 
   showResults() {
@@ -738,6 +818,7 @@ export class Racer {
       const gap = c.finished ? (c === leader ? fmt(c.finishT) : '+' + (c.finishT - leader.finishT).toFixed(2)) : (c.lap < leader.lap ? `+${leader.lap - c.lap} 🔁` : '…');
       return `<tr class="${c === me ? 'me' : ''}"><td>${c.place}</td><td><span class="dot" style="background:${c.color}"></span>${esc(c.name)}${c.team ? ` <small class="team">${esc(c.team)}</small>` : ''}</td><td>${gap}</td><td>${fmt(c.best)}</td></tr>`;
     }).join('');
+    this.results.querySelector('.timing').innerHTML = this.timingHtml(list, me);
     this.results.querySelector('.again').hidden = !!this.net && !this.net.isHost;
     this.results.hidden = false;
     confetti(this.root);

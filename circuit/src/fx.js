@@ -1,8 +1,8 @@
 // Particles for the race: tyre smoke under hard braking and slides, dust off
 // the grass and sand, spray behind cars in the rain. Soft points that grow and
 // fade; one draw call for all of them.
-import { THREE } from './gfx.js?v=e363533.12132357';
-import { puff } from './textures.js?v=e363533.12132357';
+import { THREE } from './gfx.js?v=063585d.12140122';
+import { puff } from './textures.js?v=063585d.12140122';
 
 export class Particles {
   constructor(max = 900) {
@@ -70,4 +70,53 @@ export class Particles {
   }
 
   clear() { this.n = 0; this.points.geometry.setDrawRange(0, 0); }
+}
+
+// Skid marks: where a tyre slides on the road it leaves rubber. A ring of quads, the oldest written
+// over by the newest; each from where a wheel was to where it is, as dark as it slid there. One mesh,
+// one draw call, lying a finger above the road. (After nanoprix's client/fx.js.)
+export class SkidMarks {
+  constructor(max = 1600) {
+    this.max = max; this.next = 0; this.last = new Map();
+    const g = new THREE.BufferGeometry(), ind = new Uint16Array(max * 6);
+    this.pos = new Float32Array(max * 12); this.alpha = new Float32Array(max * 4);
+    for (let k = 0; k < max; k++) ind.set([k * 4, k * 4 + 1, k * 4 + 2, k * 4 + 2, k * 4 + 1, k * 4 + 3], k * 6);
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1));
+    g.setIndex(new THREE.BufferAttribute(ind, 1));
+    this.mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, fog: true,
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { tint: { value: new THREE.Color('#0c0c10') } }]),
+      vertexShader: `attribute float alpha; varying float va;
+        #include <fog_pars_vertex>
+        void main() { va = alpha; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+        }`,
+      fragmentShader: `uniform vec3 tint; varying float va;
+        #include <fog_pars_fragment>
+        void main() { gl_FragColor = vec4(tint, va);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+        }`,
+    });
+    this.mesh = new THREE.Mesh(g, this.mat);
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = 1;
+  }
+  clear() { this.alpha.fill(0); this.pos.fill(0); this.last.clear(); this.next = 0; this.mesh.geometry.attributes.alpha.needsUpdate = true; this.mesh.geometry.attributes.position.needsUpdate = true; }
+  // a wheel (key) is at p (on the road), the car's side-to-side direction (sx, sz), the tyre's half width, how hard it slides 0..1
+  mark(key, x, y, z, sx, sz, half, a) {
+    const L = this.last.get(key);
+    if (a <= 0.02) { if (L) L.a = 0; if (!L || (L.x - x) ** 2 + (L.z - z) ** 2 > 0.3) this.last.set(key, { x, y, z, sx, sz, a: 0 }); return; }
+    if (!L) { this.last.set(key, { x, y, z, sx, sz, a }); return; }
+    const d2 = (L.x - x) ** 2 + (L.z - z) ** 2;
+    if (d2 < 0.16) { L.a = Math.max(L.a, a * 0.999); return; }
+    if (d2 < 36) {           // (further than that it was not this wheel rolling there: the car was put back on the road)
+      const k = this.next; this.next = (k + 1) % this.max;
+      this.pos.set([L.x - L.sx * half, L.y, L.z - L.sz * half, L.x + L.sx * half, L.y, L.z + L.sz * half, x - sx * half, y, z - sz * half, x + sx * half, y, z + sz * half], k * 12);
+      this.alpha.set([L.a, L.a, a, a], k * 4);
+      const g = this.mesh.geometry; g.attributes.position.needsUpdate = true; g.attributes.alpha.needsUpdate = true;
+    }
+    L.x = x; L.y = y; L.z = z; L.sx = sx; L.sz = sz; L.a = a;
+  }
 }
