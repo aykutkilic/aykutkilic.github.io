@@ -9,8 +9,8 @@
 // once and shared by every car (merged by part, so a car is a handful of draw
 // calls); only its materials differ. carModel() returns the same pieces as
 // before ({ group, body, wheels, flap, glow, shadow, helm }) for updateCar().
-import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=6011673.12141609';
-import { carbon, rim } from './textures.js?v=6011673.12141609';
+import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=3029b24.12141935';
+import { carbon, rim } from './textures.js?v=3029b24.12141935';
 
 export const WHEEL_R = 0.36;
 

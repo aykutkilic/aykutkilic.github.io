@@ -4,13 +4,13 @@
 // The editor changes the circuit object and asks the world to rebuild only
 // what changed; every finished change goes on the undo list and is reported
 // through onChange (autosave, the room's guests).
-import { THREE, basic, mat } from './gfx.js?v=6011673.12141609';
-import { strokeToControls, fitToPlot, nearest, build, HALF, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=6011673.12141609';
-import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack } from './circuit.js?v=6011673.12141609';
-import { propModel } from './props.js?v=6011673.12141609';
-import { TEMPLATES } from './templates.js?v=6011673.12141609';
-import { CITY, BIOMES } from './cities.js?v=6011673.12141609';
-import { speedMarks } from './line.js?v=6011673.12141609';
+import { THREE, basic, mat } from './gfx.js?v=3029b24.12141935';
+import { strokeToControls, fitToPlot, nearest, build, HALF, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=3029b24.12141935';
+import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=3029b24.12141935';
+import { propModel } from './props.js?v=3029b24.12141935';
+import { TEMPLATES } from './templates.js?v=3029b24.12141935';
+import { CITY, BIOMES } from './cities.js?v=3029b24.12141935';
+import { speedMarks } from './line.js?v=3029b24.12141935';
 
 const ROAD_TOOLS = new Set(['pitbox', 'kerb', 'bridge', 'start', 'hill', 'zone']);
 const FACE_ROAD = new Set(['grandstand', 'marshal', 'tyres', 'waterfront', 'hotel']);
@@ -82,6 +82,9 @@ export class Editor {
     this.history = []; this.future = [];
     this.selected = null; this.hovered = null;
     this.world.setCircuit(c);
+    // (a circuit from before the boats gave way to the road: they do now. Said to nobody: it is saved with the
+    // next change, and a friend's screen does the same to its copy)
+    if (boatsOffRoad(c, this.world.T)) this.world.buildProps();
     this.refreshHandles();
     this.refreshGlows();
     this.frame();
@@ -844,13 +847,14 @@ export class Editor {
     const T = this.world.T;
     if (!T) return;
     const c = this.circuit;
+    const boats = boatsOffRoad(c, T);          // (the boats are moved, not cleared)
     const keep = c.props.filter((p) => {
       if (p.t.startsWith('lm:') || p.t === 'hotel') return true;
       if (p.t === 'wall') return true;
       const q = nearest(T, p.x, p.y);
       return q.d > T.width / 2 + footprint(p) + 2;
     });
-    if (keep.length === c.props.length) return false;
+    if (keep.length === c.props.length && !boats) return false;
     c.props = keep;
     this.world.buildProps();
     if (this.onChange) this.onChange(c);

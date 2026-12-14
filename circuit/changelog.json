@@ -1,7 +1,22 @@
 {
   "app": "Circuit Maker",
-  "upTo": "d01293fcc5c9d30f339f33a691f255a3f5522ce5",
+  "upTo": "cce60b5c86872f41ab86c5d2d33c05dd155ca42a",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "at": "2026-12-14T19:35:33.726Z",
+      "commit": "cce60b5c86872f41ab86c5d2d33c05dd155ca42a",
+      "features": [],
+      "changes": [
+        "Boats now make way for roads instead of sitting in their path."
+      ],
+      "improvements": [
+        "Cars and the safety car move more smoothly on screens of any refresh rate."
+      ],
+      "fixes": [
+        "The race no longer runs in slow motion when the frame rate drops low."
+      ]
+    },
     {
       "date": "2026-12-14",
       "at": "2026-12-14T16:08:47.160Z",

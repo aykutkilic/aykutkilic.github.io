@@ -18,10 +18,10 @@
 //   rules,                                rules.js
 //   seed,
 // }
-import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=6011673.12141609';
-import { CITY, BIOMES } from './cities.js?v=6011673.12141609';
-import { makeRules, sanitizeRules } from './rules.js?v=6011673.12141609';
-import { cleanRoomName, cleanPlayerName } from './names.js?v=6011673.12141609';
+import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=3029b24.12141935';
+import { CITY, BIOMES } from './cities.js?v=3029b24.12141935';
+import { makeRules, sanitizeRules } from './rules.js?v=3029b24.12141935';
+import { cleanRoomName, cleanPlayerName } from './names.js?v=3029b24.12141935';
 
 export const GRID = 60;               // ground cells per side
 export const CELL = PLOT / GRID;      // 15 m
@@ -194,6 +194,50 @@ export function cityProps(city, ground, seed = 1) {
     if (free(x, y, 5)) props.push({ t: tree, x: r1(x), y: r1(y), r: r3(R() * 6.28), s: r3(0.8 + R() * 0.6) });
   }
   return props;
+}
+
+// The boats (the yachts, the junk) give way to a road: a road built over the water where they lie would run
+// through them (a bridge landmark or the hotel is another matter: the road goes under those). Each boat
+// landmark in the way of the road, of its bridge deck or of the pit lane is moved to the nearest open water
+// clear of them and of everything else; with no such water left it is taken away. → true if anything changed.
+export const BOATS = new Set(['lm:yachts', 'lm:junk']);
+const BOAT_R = 22;          // (how far the group of boats reaches from its middle)
+export function boatsOffRoad(c, T) {
+  if (!T || !c.props.some((p) => BOATS.has(p.t))) return false;
+  const g = decodeGround(c.ground), pit = [];
+  if (T.pit) for (let k = -T.pit.half; k <= T.pit.half; k += 3) pit.push(((T.pit.centre + k) % T.n + T.n) % T.n);
+  // how near the road (and the pit lane and its garages beside it) comes to a boat of reach r here
+  const room = (x, y, r) => {
+    let d = nearest(T, x, y).d - T.width / 2 - r;
+    for (const i of pit) d = Math.min(d, Math.hypot(T.x[i] - x, T.y[i] - y) - r - 38);
+    return d;
+  };
+  const afloat = (x, y, r) => {
+    if (Math.abs(x) > HALF - r - 4 || Math.abs(y) > HALF - r - 4) return false;
+    if (groundAt(g, x, y) !== GROUND.water) return false;
+    for (let k = 0; k < 8; k++) if (groundAt(g, x + Math.cos(k * Math.PI / 4) * r, y + Math.sin(k * Math.PI / 4) * r) !== GROUND.water) return false;
+    return true;
+  };
+  let changed = false;
+  for (const p of c.props.slice()) {
+    if (!BOATS.has(p.t)) continue;
+    const r = BOAT_R * (p.s || 1);
+    if (room(p.x, p.y, r) > 3) continue;
+    const others = c.props.filter((o) => o !== p && o.t !== 'wall');
+    let spot = null;
+    for (let rad = 6; rad < 2 * HALF && !spot; rad += 6) {
+      const n = Math.max(8, Math.round((2 * Math.PI * rad) / 10));
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * 2 * Math.PI, x = p.x + Math.cos(a) * rad, y = p.y + Math.sin(a) * rad;
+        if (!afloat(x, y, r) || room(x, y, r) < 10) continue;
+        if (others.some((o) => Math.hypot(o.x - x, o.y - y) < r + footprint(o) * 0.7)) continue;
+        spot = [x, y]; break;
+      }
+    }
+    if (spot) { p.x = r1(spot[0]); p.y = r1(spot[1]); } else c.props.splice(c.props.indexOf(p), 1);
+    changed = true;
+  }
+  return changed;
 }
 
 export function footprint(p) {

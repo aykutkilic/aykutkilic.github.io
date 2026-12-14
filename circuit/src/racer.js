@@ -1,22 +1,24 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=6011673.12141609';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu } from './sim.js?v=6011673.12141609';
-import { RaceStats } from './stats.js?v=6011673.12141609';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=6011673.12141609';
-import { Particles, SkidMarks } from './fx.js?v=6011673.12141609';
-import { Mirrors } from './mirror.js?v=6011673.12141609';
-import { PEAK_SLIP } from './vehicle.js?v=6011673.12141609';
+import { THREE } from './gfx.js?v=3029b24.12141935';
+import { boatsOffRoad } from './circuit.js?v=3029b24.12141935';
+import { landOf } from './terrain.js?v=3029b24.12141935';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose } from './sim.js?v=3029b24.12141935';
+import { RaceStats } from './stats.js?v=3029b24.12141935';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=3029b24.12141935';
+import { Particles, SkidMarks } from './fx.js?v=3029b24.12141935';
+import { Mirrors } from './mirror.js?v=3029b24.12141935';
+import { PEAK_SLIP } from './vehicle.js?v=3029b24.12141935';
 const WX_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' };
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=6011673.12141609';
-import { racingLine, speedProfile } from './line.js?v=6011673.12141609';
-import { t, applyDom } from './i18n.js?v=6011673.12141609';
-import { CAR } from './vehicle.js?v=6011673.12141609';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=6011673.12141609';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=6011673.12141609';
-import { safetyCarModel } from './safetycar.js?v=6011673.12141609';
+import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=3029b24.12141935';
+import { racingLine, speedProfile } from './line.js?v=3029b24.12141935';
+import { t, applyDom } from './i18n.js?v=3029b24.12141935';
+import { CAR } from './vehicle.js?v=3029b24.12141935';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=3029b24.12141935';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=3029b24.12141935';
+import { safetyCarModel } from './safetycar.js?v=3029b24.12141935';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -66,7 +68,7 @@ export class Racer {
     this.touch = { left: false, right: false, gas: false, brake: false, boost: false, ot: false };
     this.tilt = null; this.useTilt = false;
     this.camMode = 0;
-    this.acc = 0;
+    this.clock = { acc: 0 };  // (the race's time owed: sim.js ticksDue)
     this.paused = false;
     this.net = null;          // set by the room: { sendCar(car), isHost }
     this.onExit = null;       // (where) => …
@@ -80,6 +82,7 @@ export class Racer {
   start(circuit, players, opts = {}) {
     this.stop();
     this.circuit = circuit;
+    boatsOffRoad(circuit, landOf(circuit).T);          // (boats in a road's way lie clear of it: circuit.js)
     this.race = makeRace(circuit, players, { seed: opts.seed, host: opts.host !== false, aiNames: opts.aiNames });
     if (!this.race) return false;
     this.localId = opts.localId || players.find((p) => p.local)?.id;
@@ -372,23 +375,44 @@ export class Racer {
 
   // ---- every frame -------------------------------------------------------------------------
 
-  frame(dt) {
+  // dt: the time to move the picture on by (the camera, the effects: never more than a tenth of a second);
+  // real: the time that has really passed since the last frame, which the race is owed in full
+  frame(dt, real = dt) {
     const race = this.race;
     if (!race) return;
     dt = Math.min(dt, 0.1);
     if (!this.paused) {
       const inp = this.input();
       const inputs = new Map([[this.me.id, inp]]);
-      this.acc += dt;
-      let n = 0;
-      while (this.acc >= DT && n < 6) {
+      // The race keeps its own time (sim.js: ticksDue): as many ticks as the frame took, at any frame rate.
+      // (should the ticks themselves ever be what is slow, the rest is let go: the race slows, it does not stall)
+      const t0 = performance.now();
+      for (let n = ticksDue(this.clock, real); n > 0; n--) {
+        for (const car of race.cars) if (car.local) keepPose(car);
         step(race, inputs, DT);
-        this.acc -= DT; n++;
         for (const e of race.events) this.event(e);
+        if (n > 1 && performance.now() - t0 > 40) { this.clock.acc = 0; break; }
       }
-      if (n === 6) this.acc = 0;
       this.lastInput = inp;
     }
+    // The picture: each of this screen's cars is drawn between its last two ticks, as far along as the time
+    // that is owed says, so it moves evenly on a screen of any rate. (The truth is put back at the end.)
+    const a = shownAt(this.clock);
+    for (const car of race.cars) if (car.local) showPose(car, a);
+    try { this.draw(dt); } finally { for (const car of race.cars) truePose(car); }
+  }
+  // where the player's car is drawn this frame (for a headset's camera, which is moved after the frame)
+  shownPose() {
+    const me = this.me, p = me.pose0, a = shownAt(this.clock);
+    if (!p || a >= 1 || Math.hypot(me.x - p.x, me.y - p.y) > 6) return me;
+    const o = this.poseOut || (this.poseOut = {});
+    o.x = p.x + (me.x - p.x) * a; o.y = p.y + (me.y - p.y) * a; o.h = p.h + ((me.h || 0) - p.h) * a;
+    o.yaw = p.yaw + Math.atan2(Math.sin(me.yaw - p.yaw), Math.cos(me.yaw - p.yaw)) * a;
+    return o;
+  }
+
+  draw(dt) {
+    const race = this.race;
     // remote cars: glide towards what the network last said
     for (const car of race.cars) {
       if (car.local || !car.remote) continue;
@@ -652,7 +676,8 @@ export class Racer {
     const on = sc.state === 'sc' || sc.state === 'in';
     car.group.visible = on;
     if (!on) return;
-    const f = scSample(race);
+    // (drawn between its last two ticks, as the cars are, where this screen moves it)
+    const f = scSample(race, race.host && !this.paused ? (1 - shownAt(this.clock)) * DT * (sc.v || 0) : 0);
     // coming in: it moves over to the pit side before the pit entry
     let lat = 0;
     if (sc.state === 'in') {

@@ -1,26 +1,26 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=6011673.12141609';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=6011673.12141609';
-import { Globe } from './globe.js?v=6011673.12141609';
-import { World } from './world.js?v=6011673.12141609';
-import { Post } from './post.js?v=6011673.12141609';
-import { Editor } from './editor.js?v=6011673.12141609';
-import { Racer } from './racer.js?v=6011673.12141609';
-import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=6011673.12141609';
-import { XR } from './xr.js?v=6011673.12141609';
-import { CITIES, CITY, flagOf } from './cities.js?v=6011673.12141609';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=6011673.12141609';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=6011673.12141609';
-import { PIECES, build } from './track.js?v=6011673.12141609';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=6011673.12141609';
+import { THREE, drawLogo } from './gfx.js?v=3029b24.12141935';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=3029b24.12141935';
+import { Globe } from './globe.js?v=3029b24.12141935';
+import { World } from './world.js?v=3029b24.12141935';
+import { Post } from './post.js?v=3029b24.12141935';
+import { Editor } from './editor.js?v=3029b24.12141935';
+import { Racer } from './racer.js?v=3029b24.12141935';
+import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=3029b24.12141935';
+import { XR } from './xr.js?v=3029b24.12141935';
+import { CITIES, CITY, flagOf } from './cities.js?v=3029b24.12141935';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=3029b24.12141935';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=3029b24.12141935';
+import { PIECES, build } from './track.js?v=3029b24.12141935';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=3029b24.12141935';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=6011673.12141609';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=6011673.12141609';
-import { startLights, COLORS, AI_NAMES } from './sim.js?v=6011673.12141609';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=6011673.12141609';
-import { initAppInfo } from './appinfo.js?v=6011673.12141609';
-import { LogoPad } from './logo.js?v=6011673.12141609';
+import { PROP_ICONS } from './props.js?v=3029b24.12141935';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=3029b24.12141935';
+import { startLights, COLORS, AI_NAMES } from './sim.js?v=3029b24.12141935';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=3029b24.12141935';
+import { initAppInfo } from './appinfo.js?v=3029b24.12141935';
+import { LogoPad } from './logo.js?v=3029b24.12141935';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -976,13 +976,14 @@ xr.onEnd = () => resize();
 let last = performance.now();
 let boardT = 0;
 renderer.setAnimationLoop((now) => {
-  const dt = Math.min(0.1, (now - last) / 1000);
+  // (real: what the race is owed, in full; dt: what the picture moves on by)
+  const real = (now - last) / 1000, dt = Math.min(0.1, real);
   last = now;
   if (xr.on) {
     if (screen === 'race' && racer.race) {
-      racer.frame(dt);
+      racer.frame(dt, real);
       if (room) room.tick(dt, racer.race);
-      xr.followCar(racer.me);
+      xr.followCar(racer.shownPose());
       boardT += dt;
       if (boardT > 0.15) { boardT = 0; const me = racer.me; xr.drawBoard([`P${me.place}/${racer.race.cars.length}  ${Math.round(Math.abs(me.v) * 3.6)} ${t('kmh')}`, t('lap', { n: Math.min(me.lap + 1, racer.race.rules.laps), total: racer.race.rules.laps })], me.flag); }
     } else {
@@ -1004,7 +1005,7 @@ renderer.setAnimationLoop((now) => {
     world.update(dt);
     renderer.render(world.scene, world.camera);
   } else if (screen === 'race') {
-    racer.frame(dt);
+    racer.frame(dt, real);
     watchSpeed(dt);
     if (room && racer.race) {
       room.tick(dt, racer.race);

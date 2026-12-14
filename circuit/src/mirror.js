@@ -2,7 +2,7 @@
 // small and every other frame, as seen by a camera at the tail that looks back; each glass shows its
 // part of it, the other way round. The glasses bulge: towards their rim they look further round.
 // (After nanoprix's client/mirror.js.)
-import { THREE } from './gfx.js?v=6011673.12141609';
+import { THREE } from './gfx.js?v=3029b24.12141935';
 
 const SIDE = 50, RAD = Math.PI / 180, HALF = Math.tan(SIDE * RAD), ASPECT = 3.2;
 const VS = 'attribute vec2 aP; varying vec2 vUv, vP; void main() { vUv = uv; vP = aP; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';

@@ -12,14 +12,14 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=6011673.12141609';
-import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=6011673.12141609';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=6011673.12141609';
-import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=6011673.12141609';
-import { CITY } from './cities.js?v=6011673.12141609';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=6011673.12141609';
-import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=6011673.12141609';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=6011673.12141609';
+import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=3029b24.12141935';
+import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=3029b24.12141935';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=3029b24.12141935';
+import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=3029b24.12141935';
+import { CITY } from './cities.js?v=3029b24.12141935';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=3029b24.12141935';
+import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=3029b24.12141935';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=3029b24.12141935';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
@@ -289,6 +289,52 @@ function newCar(race, p, slot) {
 // ---- one step ------------------------------------------------------------------
 
 // inputs: Map id → { steer, thr, brk, boost, ot, pit }
+// The race's clock against the screen's. The race runs in ticks of DT (and the car's own physics in steps
+// of 1/240 s inside each: vehicle.js), whatever the screen does: a frame that took `real` seconds is owed
+// real / DT ticks, a slow screen gets several a frame, a quick one (120 Hz) one every other frame.
+//   clock: { acc } (seconds owed and not yet run)   → how many ticks to run now
+// After them, shownAt(clock) says how far between the last two ticks the picture is to be drawn (0..1), so
+// that what is seen moves evenly at any frame rate.
+// (LAG: no more than a quarter of a second is ever caught up in one frame: below four frames a second the
+// race slows down instead of leaping. A frame of more than a second was no frame: the page was away.)
+export const LAG = 0.25;
+export function ticksDue(clock, real) {
+  if (!(real > 0)) return 0;
+  if (real > 1) real = DT;
+  clock.acc = Math.min((clock.acc || 0) + real, LAG);
+  const n = Math.floor(clock.acc / DT + 1e-9);
+  clock.acc = Math.max(0, clock.acc - n * DT);
+  return n;
+}
+export const shownAt = (clock) => Math.min(1, Math.max(0, (clock.acc || 0) / DT));
+// A car's pose for the picture: before a tick `keepPose` notes where it is; `showPose(car, a)` puts it a of
+// the way from there to where the tick left it (the shortest way round for the heading; not across a jump,
+// as when it is put back on the road) and notes the truth; `truePose` gives the truth back before the next tick.
+const POSE = ['x', 'y', 'h', 'pitch', 'roll'];
+export function keepPose(car) {
+  const p = car.pose0 || (car.pose0 = {});
+  for (const k of POSE) p[k] = car[k] || 0;
+  p.yaw = car.yaw;
+}
+export function showPose(car, a) {
+  const p = car.pose0;
+  if (!p || car.shown) return;
+  const t = car.pose1 || (car.pose1 = {});
+  for (const k of POSE) t[k] = car[k];
+  t.yaw = car.yaw;
+  car.shown = true;
+  if (a >= 1 || Math.hypot(car.x - p.x, car.y - p.y) > 6) return;
+  for (const k of POSE) if (t[k] !== undefined) car[k] = p[k] + (t[k] - p[k]) * a;
+  car.yaw = p.yaw + Math.atan2(Math.sin(t.yaw - p.yaw), Math.cos(t.yaw - p.yaw)) * a;
+}
+export function truePose(car) {
+  if (!car.shown) return;
+  const t = car.pose1;
+  for (const k of POSE) if (t[k] !== undefined) car[k] = t[k];
+  car.yaw = t.yaw;
+  car.shown = false;
+}
+
 export function step(race, inputs, dt = DT) {
   race.t += dt;
   race.events.length = 0;
@@ -371,9 +417,10 @@ function safetyCar(race, dt) {
 
 // where the safety car is, as a (fractional) sample of the track: progress
 // counts from the start line, the samples from the track's first point
-export function scSample(race) {
+// (back: metres behind where it is, for a picture drawn between two ticks)
+export function scSample(race, back = 0) {
   const { T, sc } = race;
-  const s = (((T.s[T.start] + sc.prog) % T.length) + T.length) % T.length;
+  const s = (((T.s[T.start] + sc.prog - back) % T.length) + T.length) % T.length;
   return (s / T.length) * T.n;
 }
 
@@ -485,7 +532,7 @@ function moveCar(race, car, inp, dt, aids) {
   // being put back on the road after a splash
   if (car.respawn > 0) {
     car.respawn -= dt;
-    car.v *= 0.9; car.vl = 0; car.yr = 0;
+    car.v *= 0.9; car.vl = 0; car.yr = 0; car.aero = 0; car.aeroOn = false;
     if (car.respawn <= 0) placeOnTrack(race, car);
     return;
   }
@@ -1103,6 +1150,7 @@ function raceLogic(race, dt) {
       // entering the pits
       if (car.pit.want && !car.pit.state && !car.finished && Math.abs(ahead(T, pr.entry, car.i)) < 6 && car.respawn <= 0) {
         car.pit.state = 'in'; car.pit.t = 0; car.fracI = 0;
+        car.aero = 0; car.aeroOn = false;          // (the wings are up in the pit lane)
         race.events.push({ type: 'pitIn', car: car.id });
       }
       // Overtake / DRS: within a second of the car ahead at an activation point
