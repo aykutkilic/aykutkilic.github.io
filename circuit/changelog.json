@@ -1,7 +1,26 @@
 {
   "app": "Circuit Maker",
-  "upTo": "f0d393b4561df2198c46ca2a58f94c8c9e91b384",
+  "upTo": "0e67bc5cbb96a9a9a0bfab2d81eb7ab1fefc4a76",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "at": "2026-12-14T11:26:24.538Z",
+      "commit": "0e67bc5cbb96a9a9a0bfab2d81eb7ab1fefc4a76",
+      "features": [
+        "Your cities are now marked on the globe."
+      ],
+      "changes": [
+        "With driving help set to \"Full\", a press of left or right on a dry road now moves the car much further, even in corners, while rain, snow and worn tyres stay as cautious as before.",
+        "A loading screen now appears from the first moment, and a notice shows while a city is being built or a race is being prepared."
+      ],
+      "improvements": [
+        "Steering with \"Full\" driving help is quicker to respond, and the front wheels show your press at once.",
+        "Starting up is quicker."
+      ],
+      "fixes": [
+        "Fixed steering with \"Full\" driving help having no effect in most places."
+      ]
+    },
     {
       "date": "2026-12-14",
       "at": "2026-12-14T01:22:06.909Z",

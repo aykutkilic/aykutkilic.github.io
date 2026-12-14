@@ -1,26 +1,26 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=063585d.12140122';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=063585d.12140122';
-import { Globe } from './globe.js?v=063585d.12140122';
-import { World } from './world.js?v=063585d.12140122';
-import { Post } from './post.js?v=063585d.12140122';
-import { Editor } from './editor.js?v=063585d.12140122';
-import { Racer } from './racer.js?v=063585d.12140122';
-import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=063585d.12140122';
-import { XR } from './xr.js?v=063585d.12140122';
-import { CITIES, CITY, flagOf } from './cities.js?v=063585d.12140122';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=063585d.12140122';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=063585d.12140122';
-import { PIECES, build } from './track.js?v=063585d.12140122';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, TIMES } from './rules.js?v=063585d.12140122';
+import { THREE, drawLogo } from './gfx.js?v=aac1935.12141126';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=aac1935.12141126';
+import { Globe } from './globe.js?v=aac1935.12141126';
+import { World } from './world.js?v=aac1935.12141126';
+import { Post } from './post.js?v=aac1935.12141126';
+import { Editor } from './editor.js?v=aac1935.12141126';
+import { Racer } from './racer.js?v=aac1935.12141126';
+import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=aac1935.12141126';
+import { XR } from './xr.js?v=aac1935.12141126';
+import { CITIES, CITY, flagOf } from './cities.js?v=aac1935.12141126';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=aac1935.12141126';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=aac1935.12141126';
+import { PIECES, build } from './track.js?v=aac1935.12141126';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, TIMES } from './rules.js?v=aac1935.12141126';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=063585d.12140122';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=063585d.12140122';
-import { startLights, COLORS, AI_NAMES } from './sim.js?v=063585d.12140122';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=063585d.12140122';
-import { initAppInfo } from './appinfo.js?v=063585d.12140122';
-import { LogoPad } from './logo.js?v=063585d.12140122';
+import { PROP_ICONS } from './props.js?v=aac1935.12141126';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=aac1935.12141126';
+import { startLights, COLORS, AI_NAMES } from './sim.js?v=aac1935.12141126';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=aac1935.12141126';
+import { initAppInfo } from './appinfo.js?v=aac1935.12141126';
+import { LogoPad } from './logo.js?v=aac1935.12141126';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -56,16 +56,21 @@ resize();
 // Graphics quality: phones and tablets start in the middle, computers at the
 // top; a race that runs slowly steps down by itself.
 // (post: the race drawn through post.js – shade in the corners, glow, grading; only on the top tier)
-const TIERS = [{ shadows: 0, pr: 1, crowd: 220 }, { shadows: 1024, pr: 1.5, crowd: 450 }, { shadows: 2048, pr: 2, crowd: 750, post: true }];
+const TIERS = [{ shadows: 0, pr: 1, crowd: 120 }, { shadows: 1024, pr: 1.5, crowd: 300 }, { shadows: 2048, pr: 2, crowd: 650, post: true }];
 const post = new URLSearchParams(location.search).get('post') === '0' ? null : new Post(renderer);
-let tier = matchMedia('(pointer: coarse)').matches ? 1 : 2;
+// (remembered: a visit starts at the level the last one settled on, and not at the top to step down again)
+const keep = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, String(v)); } catch { /* no storage */ } } };
+const TOP = matchMedia('(pointer: coarse)').matches ? 1 : 2;
+const tierOf = (v, d) => (v === null || v === '' || !Number.isFinite(+v) ? d : Math.max(0, Math.min(TOP, Math.round(+v))));
+let tier = tierOf(new URLSearchParams(location.search).get('tier') ?? keep.get('cm-tier'), TOP);
 function applyTier() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, TIERS[tier].pr));
   world.setQuality({ shadows: TIERS[tier].shadows, crowd: TIERS[tier].crowd });
   resize();
 }
 applyTier();
-const perf = { t: 0, frames: 0, warm: 0 };
+const perf = { t: 0, frames: 0, warm: 0, good: 0, tried: false };
+const tierTop = () => { const [v, at] = String(keep.get('cm-tier-top') || '').split('|'); return Date.now() - +at < 7 * 864e5 ? tierOf(v, TOP) : TOP; };
 function watchSpeed(dt) {
   perf.warm += dt;
   if (perf.warm < 4) return; // shaders compiling, the start
@@ -73,7 +78,19 @@ function watchSpeed(dt) {
   if (perf.t < 3) return;
   const fps = perf.frames / perf.t;
   perf.t = 0; perf.frames = 0;
-  if (fps < 38 && tier > 0) { tier--; applyTier(); }
+  if (fps < 38 && tier > 0) {
+    tier--; applyTier(); perf.good = 0;
+    keep.set('cm-tier', tier);
+    // (the level above was tried and was too much: it is not tried again for a week)
+    if (perf.tried) keep.set('cm-tier-top', tier + '|' + Date.now());
+    return;
+  }
+  // A slow moment is not for ever: after half a minute of running freely below the top, the level above is
+  // tried, once a visit.
+  if (fps > 55 && !perf.tried && tier < tierTop()) {
+    perf.good += 3;
+    if (perf.good >= 30) { perf.tried = true; tier++; applyTier(); keep.set('cm-tier', tier); perf.warm = 2; }
+  } else perf.good = 0;
 }
 
 // ---- small helpers -------------------------------------------------------------------
@@ -85,6 +102,30 @@ function toast(text, ms = 1800) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => { el.hidden = true; }, ms);
 }
+// Something that takes a moment (a city built, a race got ready): say so first. The work is done in one go and
+// the page cannot draw while it runs, so the notice is put up, two frames are waited for (it is on the screen
+// then), and only then does the work start. Nothing is drawn or raced under the notice (loop: busyN).
+let busyN = 0;
+async function busy(key, work) {
+  // (in the headset the page is not what is seen: no notice, and nothing is put off)
+  if (xr.on) return work();
+  $('#busy-text').textContent = t(key);
+  busyN++;
+  $('#busy').hidden = false;
+  // (a tab in the background draws no frames: it is not kept waiting for one)
+  await Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 150))]);
+  try { return await work(); } finally { if (--busyN === 0) $('#busy').hidden = true; }
+}
+// The race's shaders, made ready before its first frame and not in it: asked for now, and waited for while the
+// browser makes them in the background (where it can; where it cannot, they are made in the first frame as before).
+// (not three's own compileAsync: that one fails if any material is thrown away while it waits, and the editor's
+// speed markers are, a moment after the road last changed)
+async function warm() {
+  try { renderer.compile(world.scene, world.camera); } catch { return; }
+  const until = performance.now() + 5000;
+  while (performance.now() < until && renderer.info.programs.some((p) => p.isReady && !p.isReady())) await new Promise((r) => setTimeout(r, 16));
+}
+
 function hint(key) {
   const el = $('#ed-hint');
   el.textContent = key ? t(key) : '';
@@ -171,12 +212,24 @@ const readSaves = () => { try { return JSON.parse(localStorage.getItem(SAVES) ||
 const writeSaves = (s) => { try { localStorage.setItem(SAVES, JSON.stringify(s)); } catch { toast('💾 ✗'); } };
 let current = null;   // { id, circuit }
 
+// The cities one has made a circuit in, for the globe: a saved circuit with a road in it (a city only looked
+// at is not one). Saves from before this was noted are opened once to see, and the answer is kept with them.
+const madeIn = () => { const n = {}; for (const s of readSaves()) if (s.road) n[s.city] = (n[s.city] || 0) + 1; return n; };
+async function markMade() {
+  const list = readSaves();
+  let changed = false;
+  for (const s of list) if (typeof s.road !== 'boolean') { const c = await decodeCircuit(s.code).catch(() => null); s.road = !!c && c.track.pts.length >= 2; changed = true; }
+  // (only what was learnt is written, into the list as it is now: a save made meanwhile is not lost)
+  if (changed) writeSaves(readSaves().map((s) => (typeof s.road === 'boolean' ? s : { ...s, road: !!list.find((q) => q.id === s.id)?.road })));
+  globe.setMade(Object.keys(madeIn()));
+}
 async function saveCurrent(quiet = true) {
   if (!current || editor.readOnly) return;
   const code = await encodeCircuit(current.circuit);
   const list = readSaves().filter((s) => s.id !== current.id);
-  list.unshift({ id: current.id, name: current.circuit.name, city: current.circuit.city, updated: Date.now(), code });
+  list.unshift({ id: current.id, name: current.circuit.name, city: current.circuit.city, updated: Date.now(), code, road: current.circuit.track.pts.length >= 2 });
   writeSaves(list.slice(0, 50));
+  globe.setMade(Object.keys(madeIn()));
   if (!quiet) toast(t('saved') + ' 💾');
 }
 let saveTimer = null;
@@ -191,9 +244,9 @@ function showSaves() {
       const s = readSaves().find((q) => q.id === x.dataset.open);
       if (!s) return;
       const c = await decodeCircuit(s.code).catch(() => null);
-      if (c) { close(); openEditor(c, s.id); }
+      if (c) { close(); busy('busy_build', () => openEditor(c, s.id)); }
     }));
-    $$('[data-del]', b).forEach((x) => x.addEventListener('click', () => confirmBox(t('confirmDelete'), () => { writeSaves(readSaves().filter((q) => q.id !== x.dataset.del)); showSaves(); })));
+    $$('[data-del]', b).forEach((x) => x.addEventListener('click', () => confirmBox(t('confirmDelete'), () => { writeSaves(readSaves().filter((q) => q.id !== x.dataset.del)); globe.setMade(Object.keys(madeIn())); showSaves(); })));
   });
 }
 
@@ -223,15 +276,20 @@ globe.onPick = (c) => {
   $('.cc-flag', card).textContent = flagOf(c.cc);
   $('.cc-name', card).textContent = c.name;
   $('.cc-lms', card).textContent = c.lm.map((id) => LM_ICON[id] || '🏛️').join('');
+  // (how many circuits of one's own are there already)
+  const mine = madeIn()[c.id] || 0;
+  $('.cc-made', card).textContent = mine ? `🏁 × ${mine}` : '';
+  $('.cc-made', card).hidden = !mine;
   card.hidden = false;
   $('#city-results').innerHTML = '';
 };
 $('#btn-build').addEventListener('click', () => {
   if (!pickedCity) return;
   const c = newCircuit(pickedCity.id);
+  // (a new circuit starts with the rules last chosen, its weather and time of day its own)
+  try { const last = JSON.parse(keep.get('cm-rules') || 'null'); if (last) c.rules = sanitizeRules({ ...last, weather: c.rules.weather, time: c.rules.time }); } catch { /* none kept */ }
   c.name = cleanRoomName(`${pickedCity.name} GP`) || '';
-  openEditor(c, null);
-  hint('hint_draw');
+  busy('busy_build', () => { openEditor(c, null); hint('hint_draw'); });
 });
 $('#city-search').addEventListener('input', (e) => {
   const q = e.target.value.trim().toLowerCase();
@@ -466,7 +524,7 @@ function showExamples() {
           g.strokeStyle = col; g.lineWidth = w; g.stroke();
         }
       }
-      x.addEventListener('click', () => { close(); editor.applyTemplate(x.dataset.tpl); setTool('move'); });
+      x.addEventListener('click', () => { close(); busy('busy_build', () => { editor.applyTemplate(x.dataset.tpl); setTool('move'); }); });
     });
   });
 }
@@ -586,6 +644,7 @@ function showRules() {
       if (!host) return;
       const weatherChanged = r.weather !== c.rules.weather || r.time !== c.rules.time, otChanged = r.overtake !== c.rules.overtake;
       editor.change(otChanged ? ['track'] : [], (cc) => { cc.rules = sanitizeRules(r); });
+      keep.set('cm-rules', JSON.stringify(sanitizeRules(r)));
       if (weatherChanged) world.setWeather(r.weather, r.time);
       fillEditorUi();
     });
@@ -614,8 +673,11 @@ function startRace(net = null) {
   if (net) return;
   const me = { id: 'me', name: profile.name || t('you'), team: profile.team, number: profile.number, color: profile.color, local: true };
   racer.net = null;
-  show('race');
-  racer.start(c, [me], { seed: (Math.random() * 1e9) | 0, localId: 'me', aiNames: readRivals() });
+  busy('busy_race', async () => {
+    show('race');
+    racer.start(c, [me], { seed: (Math.random() * 1e9) | 0, localId: 'me', aiNames: readRivals() });
+    await warm();
+  });
 }
 
 racer.onExit = (where) => {
@@ -631,7 +693,7 @@ racer.onExit = (where) => {
   }
   racer.stop();
   if (where === 'again') return startRace();
-  if (where === 'edit') { show('editor'); editor.load(current.circuit); fillEditorUi(); return; }
+  if (where === 'edit') { busy('busy_build', () => { show('editor'); editor.load(current.circuit); fillEditorUi(); }); return; }
   show('home');
 };
 
@@ -655,8 +717,10 @@ function setupRoom(r) {
         .map((p) => ({ id: p.id.slice(0, 12), name: cleanPlayerName(p.name) || 'Racer', team: cleanTeamName(p.team), color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : null, number: cleanNumber(p.number), human: p.human === true, local: p.id === r.id }));
       $('#modal').hidden = true;
       racer.net = { isHost: false };
-      show('race');
-      racer.start(current.circuit, players, { seed: m.seed, host: false, localId: r.id, autoLights: false, aiNames: cleanAiNames(m.aiNames) });
+      busy('busy_race', () => {
+        show('race');
+        racer.start(current.circuit, players, { seed: m.seed, host: false, localId: r.id, autoLights: false, aiNames: cleanAiNames(m.aiNames) });
+      });
     };
     r.on.lights = () => { if (racer.race) startLights(racer.race); };
     r.on.cars = (list, m) => {
@@ -771,8 +835,10 @@ function roomStart() {
   room.setCircuit(c).then(() => {
     room.startRace(seed, players, aiNames);
     racer.net = { isHost: true };
-    show('race');
-    racer.start(c, players.map((p) => ({ ...p, local: p.id === 'h' })), { seed, host: true, localId: 'h', autoLights: false, aiNames });
+    busy('busy_race', () => {
+      show('race');
+      racer.start(c, players.map((p) => ({ ...p, local: p.id === 'h' })), { seed, host: true, localId: 'h', autoLights: false, aiNames });
+    });
     setTimeout(() => { if (racer.race) { startLights(racer.race); room.lights(); } }, 2500);
     racer.raceDoneSent = false;
   });
@@ -824,6 +890,8 @@ renderer.setAnimationLoop((now) => {
     renderer.render(world.scene, xr.cam);
     return;
   }
+  // (something is being built or got ready: what is there now is not drawn, and the race does not run on)
+  if (busyN) return;
   if (screen === 'home') {
     globe.update(dt);
     globe.render();
@@ -858,7 +926,7 @@ async function fromAddress() {
   history.replaceState(null, '', location.pathname + location.search);
   if (h.startsWith('c=')) {
     const c = await decodeCircuit(h.slice(2)).catch(() => null);
-    if (c) { leaveRoom(); racer.stop(); openEditor(sanitizeCircuit(c), null); toast(t('sharedCircuit')); }
+    if (c) { leaveRoom(); racer.stop(); await busy('busy_build', () => openEditor(sanitizeCircuit(c), null)); toast(t('sharedCircuit')); }
   } else if (h.startsWith('room=') && !room) {
     racer.stop();
     joinRoom(h.slice(5));
@@ -868,7 +936,10 @@ async function fromAddress() {
 (async function boot() {
   await setLang(initialLang());
   show('home');
+  markMade();
   window.__cmStarted = true;
+  // the loading screen goes once the globe has been drawn
+  requestAnimationFrame(() => requestAnimationFrame(() => { const b = $('#boot'); if (b) { b.classList.add('gone'); setTimeout(() => b.remove(), 400); } }));
   await fromAddress();
   addEventListener('hashchange', fromAddress);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
@@ -905,4 +976,4 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && ro
 addEventListener('beforeunload', () => { if (current && screen === 'editor') saveCurrent(true); });
 export { newCircuit };
 // for automated checks: ?debug exposes the parts
-if (new URLSearchParams(location.search).has('debug')) window.__cm = { post, editor, racer, world, globe, xr, appInfo, get room() { return room; }, get current() { return current; }, startRace, setTool, showRules, renderer, get tier() { return tier; }, set tier(v) { tier = v; applyTier(); } };
+if (new URLSearchParams(location.search).has('debug')) window.__cm = { post, editor, racer, world, globe, xr, appInfo, get room() { return room; }, get current() { return current; }, startRace, setTool, showRules, renderer, perf, get tier() { return tier; }, set tier(v) { tier = v; applyTier(); } };

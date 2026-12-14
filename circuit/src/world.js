@@ -3,17 +3,17 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=063585d.12140122';
-import { skyOf } from './atmosphere.js?v=063585d.12140122';
-import { crowdSpots, crowdMeshes } from './crowd.js?v=063585d.12140122';
-import { Sky } from '../vendor/addons/Sky.js?v=063585d.12140122';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, cloud, puff, streak } from './textures.js?v=063585d.12140122';
-import { pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER } from './track.js?v=063585d.12140122';
-import { landOf, groundH, waterAt, overLake, CELL as LAND, WATER_DROP } from './terrain.js?v=063585d.12140122';
-import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=063585d.12140122';
-import { CITY, BIOMES } from './cities.js?v=063585d.12140122';
-import { propModel } from './props.js?v=063585d.12140122';
-import { zonesOf, barrierRuns } from './sim.js?v=063585d.12140122';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=aac1935.12141126';
+import { skyOf } from './atmosphere.js?v=aac1935.12141126';
+import { crowdSpots, crowdMeshes } from './crowd.js?v=aac1935.12141126';
+import { Sky } from '../vendor/addons/Sky.js?v=aac1935.12141126';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, cloud, puff, streak } from './textures.js?v=aac1935.12141126';
+import { pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER } from './track.js?v=aac1935.12141126';
+import { landOf, groundH, waterAt, overLake, CELL as LAND, WATER_DROP } from './terrain.js?v=aac1935.12141126';
+import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=aac1935.12141126';
+import { CITY, BIOMES } from './cities.js?v=aac1935.12141126';
+import { propModel } from './props.js?v=aac1935.12141126';
+import { zonesOf, barrierRuns } from './sim.js?v=aac1935.12141126';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
@@ -22,6 +22,11 @@ const ROAD_Y = 0.12;
 const GROUND_COL = { 1: '#1d4552', 2: '#cdbb8e', 3: '#8f8a82', 4: '#b8b3aa', 5: '#5f8f45' };
 // a cartoon colour, calmed down to something that could be real
 function natural(hex, ds = -0.2, dl = -0.1) { return '#' + new THREE.Color(hex).offsetHSL(0, ds, dl).getHexString(); }
+
+// What the road and the ground were made from (all of the circuit but its name, what stands on it and its
+// rules; of the rules only the overtaking, whose lines are painted on the road), and what the props were.
+const trackSig = (c) => { const { name, props, rules, ...rest } = c; return JSON.stringify([rest, rules && rules.overtake]); };
+const propsSig = (c) => JSON.stringify([c.city, c.props]);
 
 export class World {
   constructor(renderer) {
@@ -55,6 +60,7 @@ export class World {
     this.t = 0;
     this.circuit = null;
     this.T = null;
+    this.sig = { city: null, track: null, props: null };
   }
 
   resize(w, h) {
@@ -66,20 +72,25 @@ export class World {
     const g = this.layers[layer];
     while (g.children.length) {
       const c = g.children.pop();
-      c.traverse((o) => { if (o.geometry && o.userData.own) o.geometry.dispose(); if (o.material && o.userData.ownMat) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+      c.traverse((o) => { if (o.isInstancedMesh && !o.userData.dispose) o.dispose(); if (o.geometry && o.userData.own) o.geometry.dispose(); if (o.material && o.userData.ownMat) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
     }
   }
 
   // everything, for a circuit
+  // A circuit that comes again as it was last built (the race after the editor, the editor after a race,
+  // the race again) is not built again: each part remembers what it was made from (trackSig, propsSig).
   setCircuit(c) {
     this.circuit = c;
     this.city = CITY[c.city];
     this.biome = BIOMES[this.city?.biome] || BIOMES.temperate;
-    this.buildSky();
-    this.terrain = null; this.propH = null;
-    this.buildGround();
-    this.buildTrack();
-    this.buildProps();
+    const S = this.sig;
+    if (S.city !== c.city) { this.buildSky(); S.city = c.city; S.track = S.props = null; }
+    if (S.track !== trackSig(c)) {
+      this.terrain = null; this.propH = null;
+      this.buildGround();
+      this.buildTrack();
+      this.buildProps();
+    } else if (S.props !== propsSig(c)) this.buildProps();
     this.setWeather(c.rules.weather, c.rules.time);
   }
 
@@ -387,6 +398,7 @@ export class World {
     const land = landOf(c);
     const T = this.T = land.T;
     this.terrain = land.terrain;
+    this.sig.track = trackSig(c);
     this.shapeGround();
     this.settleProps();
     if (!T) return;
@@ -646,7 +658,11 @@ export class World {
     this.crowd = null;
     if (this.look !== 'race' || !this.T || !this.quality.crowd) return;
     const list = crowdSpots(this.circuit, this.T, this.terrain, this.runs || [], this.quality.crowd);
-    if (list.length) L.add(this.crowd = crowdMeshes(list));
+    if (!list.length) return;
+    L.add(this.crowd = crowdMeshes(list));
+    // (their shadows are as many triangles again: only where there is plenty to spare)
+    const cast = this.quality.shadows >= 2048;
+    this.crowd.traverse((o) => { if (o.isMesh) o.castShadow = cast; });
   }
 
   // The verge: from each edge of the road, the shoulder at the road's own height and then down (or
@@ -748,10 +764,22 @@ export class World {
     this.flagMeshes = this.flagMeshes.filter((f) => !f.userData.prop);
     const biome = this.city?.biome;
     const merged = new THREE.Group();
+    // What grows is drawn as copies of a few shapes (one draw for all the trees of a shape), and is not
+    // merged with the rest: a tree is many triangles, and to copy every one of them out again each time a
+    // prop is placed is slow to do and heavy to keep.
+    const grown = new Map();
     for (const p of this.circuit.props) {
       if (p === skip) continue;
       const m = propModel(p, biome);
       m.position.y += this.propGround(p);
+      const g = m.children.length === 1 && m.children[0];
+      if (g && g.isMesh && g.material.userData.rich) {
+        m.updateMatrixWorld(true);
+        let l = grown.get(g.geometry);
+        if (!l) grown.set(g.geometry, (l = { mat: g.material, at: [] }));
+        l.at.push(g.matrixWorld.clone());
+        continue;
+      }
       if (MERGE.has(p.t)) { merged.add(m); continue; }
       // a hotel on the road: lift it so the road goes underneath
       this.layers.live.add(m);
@@ -762,9 +790,17 @@ export class World {
       });
     }
     this.propH = Float32Array.from(this.circuit.props, (p) => this.propGround(p));
+    this.sig.props = skip ? null : propsSig(this.circuit);
     const mm = mergeByMaterial(merged);
     mm.traverse((o) => { if (o.geometry) o.userData.own = true; });
     this.layers.props.add(mm);
+    for (const [geo, l] of grown) {
+      const im = new THREE.InstancedMesh(geo, l.mat, l.at.length);
+      l.at.forEach((mx, k) => im.setMatrixAt(k, mx));
+      im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere();
+      this.layers.props.add(im);
+    }
     this.markShadows('props'); this.markShadows('live');
   }
 
@@ -828,11 +864,12 @@ export class World {
 
   // building (outlines, no shadows) or racing (no outlines, real shadows)
   setLook(mode) {
+    const was = this.look;
     this.look = mode;
     setOutlines(mode !== 'race');
     // the editor's handles, strokes and glows belong to building only (they were sized for its far camera)
     this.layers.editor.visible = mode !== 'race';
-    this.buildCrowd();
+    if (was !== mode) this.buildCrowd();
     this.applyShadows();
     this.applyFog();
   }

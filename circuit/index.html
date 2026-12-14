@@ -9,9 +9,51 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="src/style.css">
+<link rel="modulepreload" href="src/gfx.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/i18n.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/globe.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/world.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/post.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/editor.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/racer.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/net.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/xr.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/cities.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/circuit.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/templates.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/track.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/rules.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/props.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/names.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/sim.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/audio.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/appinfo.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/logo.js?v=aac1935.12141126">
+<link rel="modulepreload" href="vendor/three.module.min.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/locales/en.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/land.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/atmosphere.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/crowd.js?v=aac1935.12141126">
+<link rel="modulepreload" href="vendor/addons/Sky.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/textures.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/terrain.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/line.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/stats.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/car.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/fx.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/mirror.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/vehicle.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/safetycar.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/landmarks.js?v=aac1935.12141126">
+<link rel="modulepreload" href="src/flora.js?v=aac1935.12141126">
 </head>
 <body>
 <canvas id="view"></canvas>
+
+<!-- there from the first moment, until the game has started (main.js takes it away) -->
+<div id="boot" class="boot"><div class="boot-title">Circuit Maker</div><div class="lane"><span class="car">🏎️</span></div></div>
+<!-- while a city is built or a race is got ready (main.js: busy) -->
+<div id="busy" class="busy" hidden><div class="busy-box"><div class="lane"><span class="car">🏎️</span></div><b id="busy-text"></b></div></div>
 
 <!-- home: the globe -->
 <section id="home" class="screen">
@@ -38,6 +80,7 @@
     <div class="cc-flag"></div>
     <div class="cc-name"></div>
     <div class="cc-lms"></div>
+    <div class="cc-made" hidden></div>
     <button id="btn-build" class="big go" data-t="buildHere"></button>
   </div>
 </section>
@@ -144,6 +187,7 @@
     if (window.__cmStarted) return;
     if (!errs.length && document.readyState !== 'complete') return setTimeout(check, 4000);
     var tr = /^tr/i.test(navigator.language || ''), box = document.createElement('div');
+    var boot = document.getElementById('boot'); if (boot) boot.remove();
     box.className = 'boot-fail';
     box.innerHTML = '<p>😕 ' + (tr ? 'Oyun başlamadı.' : 'The game didn\'t start.') + '</p><button class="big go">🔄 ' + (tr ? 'Yeniden yükle' : 'Reload') + '</button><small></small>';
     box.querySelector('small').textContent = errs.slice(0, 2).join(' · ') + ' · ' + navigator.userAgent;
@@ -155,6 +199,6 @@
   }, 9000);
 })();
 </script>
-<script type="module" src="src/main.js?v=063585d.12140122"></script>
+<script type="module" src="src/main.js?v=aac1935.12141126"></script>
 </body>
 </html>

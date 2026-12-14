@@ -335,4 +335,6 @@ export default {
   rivalsInfo: "Bilgisayar pilotlarına kendi isimlerini ver.",
   resetNames: "İlk isimler",
   numberBad: "1 ile 99 arasında bir sayı seç",
+  busy_build: "Şehir kuruluyor…",
+  busy_race: "Yarış hazırlanıyor…",
 };

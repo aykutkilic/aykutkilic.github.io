@@ -335,4 +335,6 @@ export default {
   rivalsInfo: "给电脑车手起你自己的名字。",
   resetNames: "原来的名字",
   numberBad: "请选择 1 到 99 之间的数字",
+  busy_build: "正在建造城市…",
+  busy_race: "正在准备比赛…",
 };

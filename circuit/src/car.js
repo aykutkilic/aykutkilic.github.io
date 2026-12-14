@@ -9,8 +9,8 @@
 // once and shared by every car (merged by part, so a car is a handful of draw
 // calls); only its materials differ. carModel() returns the same pieces as
 // before ({ group, body, wheels, flap, glow, shadow, helm }) for updateCar().
-import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=063585d.12140122';
-import { carbon, rim } from './textures.js?v=063585d.12140122';
+import { THREE, mat, canvasTex, drawLogo } from './gfx.js?v=aac1935.12141126';
+import { carbon, rim } from './textures.js?v=aac1935.12141126';
 
 export const WHEEL_R = 0.36;
 
@@ -392,9 +392,12 @@ export function updateCar(m, car, dt, interp = null) {
   m.body.position.y = car.respawn > 0 ? Math.sin(car.respawn * 10) * 0.2 : 0;
   const v = car.v || 0;
   m.spinA += (v / WHEEL_R) * dt;
+  // (with the help that follows the line, the wheel only says where across the road to be: the front wheels
+  // show the hand as well as what the help steers, so a press is seen the moment it is made)
+  const shown = Math.max(-1, Math.min(1, (car.steer || 0) + (car.lane || 0) * 0.6));
   for (const w of m.wheels) {
     w.w.rotation.z = -m.spinA;
-    w.pivot.rotation.y = w.front ? -(car.steer || 0) * 0.35 : 0;
+    w.pivot.rotation.y = w.front ? -shown * 0.35 : 0;
   }
   m.flap.rotation.z = car.drs ? 0.5 : 0;
   const boost = !!(car.boosting || (car.ot && car.ot.active));

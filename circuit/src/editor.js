@@ -4,13 +4,13 @@
 // The editor changes the circuit object and asks the world to rebuild only
 // what changed; every finished change goes on the undo list and is reported
 // through onChange (autosave, the room's guests).
-import { THREE, basic, mat } from './gfx.js?v=063585d.12140122';
-import { strokeToControls, fitToPlot, nearest, build, HALF, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=063585d.12140122';
-import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack } from './circuit.js?v=063585d.12140122';
-import { propModel } from './props.js?v=063585d.12140122';
-import { TEMPLATES } from './templates.js?v=063585d.12140122';
-import { CITY, BIOMES } from './cities.js?v=063585d.12140122';
-import { speedMarks } from './line.js?v=063585d.12140122';
+import { THREE, basic, mat } from './gfx.js?v=aac1935.12141126';
+import { strokeToControls, fitToPlot, nearest, build, HALF, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=aac1935.12141126';
+import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack } from './circuit.js?v=aac1935.12141126';
+import { propModel } from './props.js?v=aac1935.12141126';
+import { TEMPLATES } from './templates.js?v=aac1935.12141126';
+import { CITY, BIOMES } from './cities.js?v=aac1935.12141126';
+import { speedMarks } from './line.js?v=aac1935.12141126';
 
 const ROAD_TOOLS = new Set(['pitbox', 'kerb', 'bridge', 'start', 'hill', 'zone']);
 const FACE_ROAD = new Set(['grandstand', 'marshal', 'tyres', 'waterfront', 'hotel']);
@@ -113,7 +113,8 @@ export class Editor {
     if (this.readOnly) return;
     const before = this.snapshot();
     f(this.circuit);
-    if (what.includes('track')) this.world.buildTrack();
+    // (the props are about to be built anyway: the track does not set them down again first)
+    if (what.includes('track')) { if (what.includes('props')) this.world.propH = null; this.world.buildTrack(); }
     if (what.includes('props')) this.world.buildProps();
     if (what.includes('ground')) { this.world.repaintGround(); this.world.buildTrack(); }
     if (what.includes('all')) this.world.setCircuit(this.circuit);
@@ -164,7 +165,9 @@ export class Editor {
   applyTemplate(id) {
     const tpl = TEMPLATES[id];
     if (!tpl) return;
-    this.change(['track', 'props'], (c) => {
+    this.change(['track'], (c) => {
+      // (what stands on the old road is set on the new ground once, below, and not by the track as well)
+      this.world.propH = null;
       c.track.pts = fitToPlot(tpl.pts); delete c.track.open; delete c.track.smooth;
       c.pitU = null; c.startU = null; c.zones = []; c.kerbs = []; c.track.hills = [];
       c.gantries = (tpl.extras || []).filter((e) => e.t === 'gantry').map((e) => ({ u: e.u }));
@@ -174,7 +177,7 @@ export class Editor {
         c.props.push({ ...p });
       }
     });
-    this.clearRoadProps();
+    if (!this.clearRoadProps()) this.world.buildProps();
     this.frame();
   }
 
@@ -847,11 +850,11 @@ export class Editor {
       const q = nearest(T, p.x, p.y);
       return q.d > T.width / 2 + footprint(p) + 2;
     });
-    if (keep.length !== c.props.length) {
-      c.props = keep;
-      this.world.buildProps();
-      if (this.onChange) this.onChange(c);
-    }
+    if (keep.length === c.props.length) return false;
+    c.props = keep;
+    this.world.buildProps();
+    if (this.onChange) this.onChange(c);
+    return true;
   }
 }
 

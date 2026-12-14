@@ -335,4 +335,6 @@ export default {
   rivalsInfo: "Geef de computercoureurs je eigen namen.",
   resetNames: "Oorspronkelijke namen",
   numberBad: "Kies een getal van 1 tot 99",
+  busy_build: "De stad wordt gebouwd…",
+  busy_race: "De race wordt klaargezet…",
 };

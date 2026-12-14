@@ -1,22 +1,22 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=063585d.12140122';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu } from './sim.js?v=063585d.12140122';
-import { RaceStats } from './stats.js?v=063585d.12140122';
-import { skyOf } from './atmosphere.js?v=063585d.12140122';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=063585d.12140122';
-import { Particles, SkidMarks } from './fx.js?v=063585d.12140122';
-import { Mirrors } from './mirror.js?v=063585d.12140122';
-import { PEAK_SLIP } from './vehicle.js?v=063585d.12140122';
+import { THREE } from './gfx.js?v=aac1935.12141126';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu } from './sim.js?v=aac1935.12141126';
+import { RaceStats } from './stats.js?v=aac1935.12141126';
+import { skyOf } from './atmosphere.js?v=aac1935.12141126';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=aac1935.12141126';
+import { Particles, SkidMarks } from './fx.js?v=aac1935.12141126';
+import { Mirrors } from './mirror.js?v=aac1935.12141126';
+import { PEAK_SLIP } from './vehicle.js?v=aac1935.12141126';
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, roadIn } from './rules.js?v=063585d.12140122';
-import { racingLine, speedProfile } from './line.js?v=063585d.12140122';
-import { t, applyDom } from './i18n.js?v=063585d.12140122';
-import { CAR } from './vehicle.js?v=063585d.12140122';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=063585d.12140122';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=063585d.12140122';
-import { safetyCarModel } from './safetycar.js?v=063585d.12140122';
+import { COMPOUNDS, aidsOf, roadIn } from './rules.js?v=aac1935.12141126';
+import { racingLine, speedProfile } from './line.js?v=aac1935.12141126';
+import { t, applyDom } from './i18n.js?v=aac1935.12141126';
+import { CAR } from './vehicle.js?v=aac1935.12141126';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=aac1935.12141126';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=aac1935.12141126';
+import { safetyCarModel } from './safetycar.js?v=aac1935.12141126';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names

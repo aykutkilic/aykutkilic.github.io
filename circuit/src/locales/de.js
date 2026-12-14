@@ -335,4 +335,6 @@ export default {
   rivalsInfo: "Gib den Computerfahrern deine eigenen Namen.",
   resetNames: "Ursprüngliche Namen",
   numberBad: "Wähle eine Zahl von 1 bis 99",
+  busy_build: "Die Stadt wird gebaut…",
+  busy_race: "Das Rennen wird vorbereitet…",
 };

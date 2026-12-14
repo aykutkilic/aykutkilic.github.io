@@ -1,10 +1,22 @@
 // The globe on the home screen: a cartoon Earth with a pin on every city.
 // Drag to spin it, pinch or scroll to zoom, tap a pin (or its label).
-import { THREE, mat } from './gfx.js?v=063585d.12140122';
-import { LAND } from './land.js?v=063585d.12140122';
-import { CITIES, flagOf } from './cities.js?v=063585d.12140122';
+import { THREE, mat } from './gfx.js?v=aac1935.12141126';
+import { LAND } from './land.js?v=aac1935.12141126';
+import { CITIES, flagOf } from './cities.js?v=aac1935.12141126';
 
 const R = 100;
+
+// the soft light round the pin of a city that has a circuit of one's own
+function glowTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d'), grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.35, 'rgba(255,255,255,0.45)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 function earthTexture() {
   const W = 2048, H = 1024;
@@ -74,6 +86,9 @@ export class Globe {
     this.scene.add(halo);
     // pins
     this.pins = [];
+    this.made = new Set();
+    this.glowMat = new THREE.SpriteMaterial({ map: glowTexture(), color: '#b6ff8a', transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.t = 0;
     const head = new THREE.SphereGeometry(1.6, 12, 8), stick = new THREE.CylinderGeometry(0.25, 0.25, 5, 6).translate(0, 2.5, 0);
     for (const c of CITIES) {
       const p = new THREE.Group();
@@ -83,7 +98,10 @@ export class Globe {
       const s = new THREE.Mesh(stick, mat('#ffffff'));
       const h = new THREE.Mesh(head, mat('#ff3b3b'));
       h.position.y = 5.5;
-      p.add(s, h);
+      // (the light of a city with a circuit of one's own: there for every pin, shown for those: setMade)
+      const glow = new THREE.Sprite(this.glowMat);
+      glow.position.y = 5.5; glow.scale.setScalar(11); glow.visible = false;
+      p.add(s, h, glow);
       p.userData.city = c;
       h.userData.city = c;
       this.earth.add(p);
@@ -92,7 +110,7 @@ export class Globe {
       el.innerHTML = `<span class="flag">${flagOf(c.cc)}</span><span>${c.name}</span>`;
       el.addEventListener('click', (e) => { e.stopPropagation(); this.onPick && this.onPick(c); });
       this.labels.appendChild(el);
-      this.pins.push({ c, p, h, el });
+      this.pins.push({ c, p, h, el, glow });
     }
     // turn so Europe faces us first
     this.rot = { x: 0.5, y: -1.9 };
@@ -165,7 +183,22 @@ export class Globe {
     // rotation that brings (lat, lon) to face +z
     this.target = { x: c.lat * Math.PI / 180, y: -(c.lon + 90) * Math.PI / 180 };
     this.vel = { x: 0, y: 0 };
-    for (const p of this.pins) p.h.material = mat(p.c === c ? '#ffd23b' : '#ff3b3b');
+    this.paint();
+  }
+
+  // The cities one has already made a circuit in (their ids): a green pin with a soft light that breathes,
+  // and a flag on the label, which also keeps its place when labels crowd.
+  setMade(ids) {
+    this.made = new Set(ids);
+    this.paint();
+  }
+  paint() {
+    for (const p of this.pins) {
+      const made = this.made.has(p.c.id);
+      p.h.material = mat(p.c === this.selected ? '#ffd23b' : made ? '#22c55e' : '#ff3b3b');
+      p.glow.visible = made;
+      p.el.classList.toggle('made', made);
+    }
   }
 
   resize(w, h) {
@@ -175,6 +208,11 @@ export class Globe {
   }
 
   update(dt) {
+    // (the light breathes, mildly: a little larger and brighter, every three seconds)
+    this.t += dt;
+    const breath = 0.5 + 0.5 * Math.sin(this.t * 2.1);
+    this.glowMat.opacity = 0.42 + 0.26 * breath;
+    for (const p of this.pins) if (p.glow.visible) p.glow.scale.setScalar(10 + 2.5 * breath);
     if (this.target) {
       let dy = this.target.y - this.rot.y;
       while (dy > Math.PI) dy -= 2 * Math.PI;
@@ -203,7 +241,9 @@ export class Globe {
       else p.el.style.display = 'none';
     }
     // hide labels that would overlap a nearer one
-    shown.sort((a, b) => (b.p.c === this.selected) - (a.p.c === this.selected) || b.facing - a.facing);
+    // (the chosen city first, then the ones with a circuit of one's own, then whatever faces us most)
+    const rank = (s) => (s.p.c === this.selected ? 2 : this.made.has(s.p.c.id) ? 1 : 0);
+    shown.sort((a, b) => rank(b) - rank(a) || b.facing - a.facing);
     const placed = [];
     // nothing under the title and the buttons
     const head = document.querySelector('.home-top');

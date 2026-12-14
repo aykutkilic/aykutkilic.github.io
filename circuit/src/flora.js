@@ -3,7 +3,7 @@
 // are nanoprix's (client/flora.js), in its units: a tree there is about two units tall, and is
 // scaled to metres here. Its far-off pictures of trees are left out: a circuit has a few hundred
 // trees at most, all drawn as they are, joined into one mesh by the world.
-import { THREE } from './gfx.js?v=063585d.12140122';
+import { THREE } from './gfx.js?v=aac1935.12141126';
 
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0);
 const CS = 256, CELLS = 4; // the cards' texture: 4 × 4 cells of 256
@@ -97,7 +97,8 @@ const curve = (a, b, lift, n, r0, r1, wob, R) => { const out = []; for (let k = 
 // a broad crown in an envelope (centre c, radii rad, lobed): clusters of cards in it, a twig to each from the limbs, the limbs from the trunk(s)
 function crowned(o, seed) {
   // (here a tree's crown keeps the cards it is given: a circuit's trees are all drawn as they are, never as pictures, and a phone has to draw them)
-  if (o.trunkH > 0.3) o = { ...o, clusters: Math.round(o.clusters * 1.1), size: o.size * 0.95 };
+  // (fewer clusters of larger cards: as full to the eye, at half the triangles)
+  if (o.trunkH > 0.3) o = { ...o, clusters: Math.round(o.clusters * 0.45), size: o.size * 1.4 };
   const R = rand(seed), C = new V3(...o.c), rad = new V3(...o.rad), q = (p) => p.clone().sub(C).divide(rad);
   const out = (p) => { const e = q(p).divide(rad); return e.lengthSq() > 1e-9 ? e.normalize() : UP.clone(); };
   const G = new Geo((p) => (0.42 + 0.58 * smooth(0.15, 1.05, q(p).length())) * (0.8 + 0.2 * clamp(p.y / (C.y + rad.y), 0, 1)));

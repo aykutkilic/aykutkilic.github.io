@@ -336,4 +336,6 @@ export default {
   rivalsInfo: "Give the computer drivers your own names.",
   resetNames: "Original names",
   numberBad: "Pick a number from 1 to 99",
+  busy_build: "Building the city…",
+  busy_race: "Getting the race ready…",
 };

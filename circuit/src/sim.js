@@ -12,12 +12,12 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, isSpan, RAIL, SHOULDER, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=063585d.12140122';
-import { landOf, standH, waterAt } from './terrain.js?v=063585d.12140122';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, roadIn } from './rules.js?v=063585d.12140122';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=063585d.12140122';
-import { racingLine, lineLat, speedProfile } from './line.js?v=063585d.12140122';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=063585d.12140122';
+import { bankLift, surfaceH, isSpan, RAIL, SHOULDER, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=aac1935.12141126';
+import { landOf, standH, waterAt } from './terrain.js?v=aac1935.12141126';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, roadIn } from './rules.js?v=aac1935.12141126';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=aac1935.12141126';
+import { racingLine, lineLat, speedProfile } from './line.js?v=aac1935.12141126';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=aac1935.12141126';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
@@ -842,9 +842,14 @@ function assisted(race, car, inp, aids) {
     const P = profileOf(race, car, aids.pace || 0.92), n = Math.round((Math.abs(car.v) * 1.6 + 10) / STEP);
     let vmin = 200;
     for (let k = 0; k <= n; k += 2) vmin = Math.min(vmin, P.lim[wrap(T, car.i + k)]);
-    const free = clamp((vmin / Math.max(12, car.v) - 1.02) / 0.25, 0.2, 1);
+    // (On a dry road with good tyres never less than nearly half of it, and asked for in a quarter of a second:
+    // a press that does nothing reads as a wheel that does not work. On a wet or snowy road, or on worn-out
+    // tyres, the car cannot change its line like that in a corner without sliding off: there it stays a fifth,
+    // and three quarters of a second.)
+    const dry = roadIn(race.rules.weather) === 'sun' ? clamp((mu - 0.84) / 0.08, 0, 1) : 0;
+    const free = clamp((vmin / Math.max(12, car.v) - 1.02) / 0.25, 0.2 + 0.25 * dry, 1), quick = DT * (1.3 + 2.7 * dry);
     // (the car is moved across smoothly, a lane change and not a swerve, and looks further up the road)
-    car.lane = clamp((car.lane || 0) + clamp(clamp(inp.steer || 0, -1, 1) - (car.lane || 0), -DT * 1.3, DT * 1.3), -1, 1);
+    car.lane = clamp((car.lane || 0) + clamp(clamp(inp.steer || 0, -1, 1) - (car.lane || 0), -quick, quick), -1, 1);
     // (with nobody steering it goes round a slower car by itself, as the computer's drivers do)
     const far = 9 + Math.abs(car.v) * 0.5, line = lineLat(T, car.i + far / STEP), pass = car.passLat - lineLat(T, car.i + look / STEP);
     const base = clamp(line + (Math.abs(car.lane || 0) < 0.1 && Number.isFinite(pass) ? pass : 0), -room, room), st = car.lane * free, edge = room - 0.6;
