@@ -12,14 +12,14 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=3029b24.12141935';
-import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=3029b24.12141935';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=3029b24.12141935';
-import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=3029b24.12141935';
-import { CITY } from './cities.js?v=3029b24.12141935';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=3029b24.12141935';
-import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=3029b24.12141935';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=3029b24.12141935';
+import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, wrap, gridSlot, ahead, pitRange, STEP, HALF } from './track.js?v=9c001bf.12142056';
+import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=9c001bf.12142056';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=9c001bf.12142056';
+import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=9c001bf.12142056';
+import { CITY } from './cities.js?v=9c001bf.12142056';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=9c001bf.12142056';
+import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=9c001bf.12142056';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=9c001bf.12142056';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
@@ -203,6 +203,19 @@ export function zonesOf(circuit, T) {
   const out = [];
   for (const r of runs) if (out.every((o) => Math.abs(o - r.at) > 60)) out.push(r.at);
   return out.slice(0, 2);
+}
+
+// Where the wings may lie flat (straight mode), a flag per sample: the child's own zones when the circuit has
+// any (each from its u, len metres on), or else the stretches the car picks for itself (line.js: straightZones).
+export function sZonesOf(circuit, T) {
+  const zs = circuit && circuit.szones;
+  if (!zs || !zs.length) return straightZones(T);
+  const out = new Uint8Array(T.n);
+  for (const z of zs) {
+    const a = wrap(T, Math.round(z.u * T.n)), n = Math.min(T.n - 1, Math.round((z.len || 150) / STEP));
+    for (let k = 0; k <= n; k++) out[wrap(T, a + k)] = 1;
+  }
+  return out;
 }
 
 // ---- making a race -------------------------------------------------------------
@@ -442,7 +455,7 @@ export function scCap(race, car) {
   return Math.max(4, Math.min(TOP * 0.75, v + (d - SC_GAP) * 0.6));
 }
 
-export const NO_INPUT = { steer: 0, thr: 0, brk: 0, boost: false, ot: false };
+export const NO_INPUT = { steer: 0, thr: 0, brk: 0, boost: false, ot: false, sm: false };
 
 export function startLights(race) {
   if (race.phase !== 'grid') return;
@@ -489,21 +502,32 @@ function aeroOf(car) {
   const d = car.damage || 0, a = car.drs ? 0 : car.aero || 0;
   return { downK: (car.drs ? 0.82 : 1) * (1 - (1 - STRAIGHT.down) * a) * (car.tow ? 0.92 : 1) * (1 - 0.3 * d), dragK: (car.drs ? 0.75 : 1) * (1 - (1 - STRAIGHT.drag) * a) * (car.tow ? 0.8 + 0.08 * a : 1) * (1 + 0.3 * d) };
 }
-// Straight mode and corner mode (the 2026 cars): the wings lie flat by themselves in a zone (line.js:
-// straightZones) while the car is driven straight and hard on a dry road, and are up again the moment the
-// brake is touched, the zone ends, the car turns or slides, or the race is neutralised. car.aero: 0 corner
-// mode … 1 straight mode (they take a fifth of a second to lie down).
-function wings(race, car, inp, dt) {
-  const A = race.air, zone = race.straights || (race.straights = straightZones(race.T));
+// Straight mode and corner mode (the 2026 cars): in a zone (sZonesOf: the child's own, or line.js:
+// straightZones) the wings lie flat while the car is driven straight and hard on a dry road, and are up again
+// the moment the brake is touched, the zone ends, the car turns or slides, or the race is neutralised. Like
+// Overtake mode it is not for the first lap: race control enables the two together (race.otOn). With the help
+// that works the modes (rules.js: aids.modes) and for the computer's drivers they lie flat by themselves; a
+// driver without it asks for it (inp.sm: once to lay them flat, again to raise them), and car.smReady says
+// when asking will do something. car.aero: 0 corner mode … 1 straight mode (a fifth of a second to lie down).
+function wings(race, car, inp, dt, manual = false) {
+  const A = race.air, zone = race.straights || (race.straights = sZonesOf(race.circuit, race.T));
   // (how hard it is turning, m/s², smoothed: the yaw of a car over a bump is no corner)
   const now = Math.abs((car.yr || 0) * car.v), turn = Math.abs(clamp(inp.steer || 0, -1, 1));
   car.side = (car.side || 0) + (now - (car.side || 0)) * Math.min(1, dt * 8);
   const was = !!car.aeroOn, side = car.side;
-  const open = race.phase === 'race' && !race.sc.state && zone[car.i] && !car.pit.state && car.respawn <= 0 && !car.air && !(car.spin > 0)
-    && (car.surface === 'road' || car.surface === 'kerb') && (inp.brk || 0) < 0.2 && Math.max(A.wet, A.snow) < 0.3
-    // (they open on the throttle with the car settled, and once open stay so through a lift or a twitch)
-    // (and they are up at once when the wheel is turned in earnest, before the car has answered it)
-    && (was ? car.v > 14 && Math.max(side, now) < 15 && turn < 0.5 && Math.abs(car.vl || 0) < 4 : !(car.aeroT > 0) && car.v > 18 && (inp.thr || 0) > 0.3 && side < 8 && turn < 0.3 && Math.abs(car.vl || 0) < 2);
+  // (the button: what counts is the press, not the holding)
+  const press = manual && !!inp.sm && !car.smKey;
+  car.smKey = manual && !!inp.sm;
+  const may = race.phase === 'race' && race.otOn && !race.sc.state && zone[car.i] && !car.pit.state && car.respawn <= 0 && !car.air && !(car.spin > 0)
+    && (car.surface === 'road' || car.surface === 'kerb') && (inp.brk || 0) < 0.2 && Math.max(A.wet, A.snow) < 0.3;
+  // (they open with the car settled, and once open stay so through a lift or a twitch)
+  // (and they are up at once when the wheel is turned in earnest, before the car has answered it)
+  const settled = car.v > 18 && side < 8 && turn < 0.3 && Math.abs(car.vl || 0) < 2;
+  const stay = car.v > 14 && Math.max(side, now) < 15 && turn < 0.5 && Math.abs(car.vl || 0) < 4;
+  let open;
+  if (manual) open = may && (was ? stay && !press : press && settled);
+  else open = may && (was ? stay : !(car.aeroT > 0) && settled && (inp.thr || 0) > 0.3);
+  car.smReady = !!(manual && may && !was && !open && settled);
   // (shut, they stay shut for a good second: no flapping at a dab of the brake)
   if (was && !open) car.aeroT = 1.2; else if (car.aeroT > 0) car.aeroT -= dt;
   car.aeroOn = open;
@@ -561,11 +585,11 @@ function moveCar(race, car, inp, dt, aids) {
   car.boosting = boostOn;
   if (boostOn) car.energy = Math.max(0, car.energy - 0.3 * dt);
   else car.energy = Math.min(1, car.energy + (0.02 + 0.22 * inp.brk) * rules.boostRegen * dt);
-  if (car.ot.ready && rules.overtake === 'overtake' && (inp.ot || !car.human) && !car.ot.active) { car.ot.active = true; car.ot.ready = false; race.events.push({ type: 'otOn', car: car.id }); }
+  if (car.ot.ready && rules.overtake === 'overtake' && (inp.ot || !car.human || aids.modes) && !car.ot.active) { car.ot.active = true; car.ot.ready = false; race.events.push({ type: 'otOn', car: car.id }); }
   if (car.ot.active) { car.ot.left -= car.v * dt; if (car.ot.left <= 0) car.ot.active = false; }
   if (car.drs && (inp.brk > 0.2 || car.ot.left <= 0)) car.drs = false;
   if (car.drs) car.ot.left -= car.v * dt;
-  if (activeAero(rules)) wings(race, car, inp, dt);
+  if (activeAero(rules)) wings(race, car, inp, dt, car.human && aids !== AI_AIDS && !aids.modes && !inp.modes);
 
   // the pedals (a foot takes a moment), held to the safety car's pace when it is out
   let thr = clamp(inp.thr || 0, 0, 1), brk = clamp(inp.brk || 0, 0, 1);
@@ -1119,7 +1143,7 @@ function raceLogic(race, dt) {
     const on = race.phase === 'race' && !race.sc.state && race.cars.some((c) => c.lap >= 1);
     if (on !== !!race.otOn) {
       race.otOn = on;
-      if (on) race.events.push({ type: 'otEnabled' });
+      if (on) race.events.push({ type: 'otEnabled' });           // (and straight mode with it: wings())
       else for (const c of race.cars) if (c.local) { c.ot.ready = false; c.drs = false; }
     }
   }

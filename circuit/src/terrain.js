@@ -10,8 +10,8 @@
 // lowest ground it covers; the ground under it is dug out to a bed. A bank that runs into a lake
 // goes down into it as a slope (SHORE: never a sheer pit beside a raised road), and the road goes
 // on over the water on pillars.
-import { PLOT, HALF, STEP, SHOULDER, RAIL, surfaceH, surfaceReach, isSpan, wrap, build } from './track.js?v=3029b24.12141935';
-import { GRID, GROUND, decodeGround } from './circuit.js?v=3029b24.12141935';
+import { PLOT, HALF, STEP, SHOULDER, RAIL, surfaceH, surfaceReach, isSpan, wrap, build } from './track.js?v=9c001bf.12142056';
+import { GRID, GROUND, decodeGround } from './circuit.js?v=9c001bf.12142056';
 
 export const CELL = 4;             // m between the ground's height points
 export const BED_DROP = 0.3;       // m: the ground under a road lies this far below its surface
@@ -226,9 +226,9 @@ export function waterAt(Tr, x, y) {
 // speeds – is kept on the road, and so is shared too. Nothing made here is changed by those who use it.)
 let landKey = null, landWas = null;
 export function landOf(circuit) {
-  const key = JSON.stringify([circuit.track, circuit.pitU, circuit.startU]) + '|' + circuit.ground;
+  const key = JSON.stringify([circuit.track, circuit.pitU, circuit.startU, circuit.pitLen]) + '|' + circuit.ground;
   if (key === landKey) return landWas;
-  const T = build(circuit.track, { pitU: circuit.pitU, startU: circuit.startU });
+  const T = build(circuit.track, { pitU: circuit.pitU, startU: circuit.startU, pitLen: circuit.pitLen });
   const ground = decodeGround(circuit.ground);
   landWas = { T, ground, terrain: terrainOf(T, ground) };
   landKey = key;

@@ -1,7 +1,23 @@
 {
   "app": "Circuit Maker",
-  "upTo": "cce60b5c86872f41ab86c5d2d33c05dd155ca42a",
+  "upTo": "e5603d9bab3f8e4a960627d7ea49213c3a453c8f",
   "entries": [
+    {
+      "date": "2026-12-14",
+      "at": "2026-12-14T20:56:53.869Z",
+      "commit": "e5603d9bab3f8e4a960627d7ea49213c3a453c8f",
+      "features": [
+        "You can now draw your own pit lane with the pen along the road, choosing where it starts, where it ends and which side it is on.",
+        "You can now have S mode zones of your own.",
+        "There is a new arch for a dashboard."
+      ],
+      "changes": [
+        "A drawn pit lane uses the longest level part of your line, keeping off bridges and hills.",
+        "A pit lane is always at least 120 m long and well under half a lap."
+      ],
+      "improvements": [],
+      "fixes": []
+    },
     {
       "date": "2026-12-14",
       "at": "2026-12-14T19:35:33.726Z",

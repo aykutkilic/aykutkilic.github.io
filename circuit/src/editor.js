@@ -4,13 +4,13 @@
 // The editor changes the circuit object and asks the world to rebuild only
 // what changed; every finished change goes on the undo list and is reported
 // through onChange (autosave, the room's guests).
-import { THREE, basic, mat } from './gfx.js?v=3029b24.12141935';
-import { strokeToControls, fitToPlot, nearest, build, HALF, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=3029b24.12141935';
-import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=3029b24.12141935';
-import { propModel } from './props.js?v=3029b24.12141935';
-import { TEMPLATES } from './templates.js?v=3029b24.12141935';
-import { CITY, BIOMES } from './cities.js?v=3029b24.12141935';
-import { speedMarks } from './line.js?v=3029b24.12141935';
+import { THREE, basic, mat } from './gfx.js?v=9c001bf.12142056';
+import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=9c001bf.12142056';
+import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=9c001bf.12142056';
+import { propModel } from './props.js?v=9c001bf.12142056';
+import { TEMPLATES } from './templates.js?v=9c001bf.12142056';
+import { CITY, BIOMES } from './cities.js?v=9c001bf.12142056';
+import { speedMarks, straightZones } from './line.js?v=9c001bf.12142056';
 
 const ROAD_TOOLS = new Set(['pitbox', 'kerb', 'bridge', 'start', 'hill', 'zone']);
 const FACE_ROAD = new Set(['grandstand', 'marshal', 'tyres', 'waterfront', 'hotel']);
@@ -163,7 +163,7 @@ export class Editor {
     });
     if (!t.open) this.clearRoadProps();
   }
-  resetAlong(c) { c.pitU = null; c.startU = null; c.zones = []; c.kerbs = []; c.track.hills = []; c.gantries = c.gantries.slice(0, 2); }
+  resetAlong(c) { c.pitU = null; c.pitLen = null; c.startU = null; c.zones = []; c.szones = []; c.kerbs = []; c.track.hills = []; c.gantries = c.gantries.slice(0, 2); }
 
   applyTemplate(id) {
     const tpl = TEMPLATES[id];
@@ -172,7 +172,7 @@ export class Editor {
       // (what stands on the old road is set on the new ground once, below, and not by the track as well)
       this.world.propH = null;
       c.track.pts = fitToPlot(tpl.pts); delete c.track.open; delete c.track.smooth;
-      c.pitU = null; c.startU = null; c.zones = []; c.kerbs = []; c.track.hills = [];
+      c.pitU = null; c.pitLen = null; c.startU = null; c.zones = []; c.szones = []; c.kerbs = []; c.track.hills = [];
       c.gantries = (tpl.extras || []).filter((e) => e.t === 'gantry').map((e) => ({ u: e.u }));
       for (const p of tpl.props || []) {
         // make room for it
@@ -300,7 +300,7 @@ export class Editor {
     return true;
   }
 
-  clearTrack() { this.change(['track'], (c) => { c.track.pts = []; delete c.track.open; delete c.track.smooth; c.zones = []; c.kerbs = []; c.gantries = []; c.track.hills = []; c.pitU = null; c.startU = null; }); }
+  clearTrack() { this.change(['track'], (c) => { c.track.pts = []; delete c.track.open; delete c.track.smooth; c.zones = []; c.szones = []; c.kerbs = []; c.gantries = []; c.track.hills = []; c.pitU = null; c.pitLen = null; c.startU = null; }); }
 
   // ---- the lap's speeds ------------------------------------------------------------------------
   // The five fastest stretches (green, with the top speed reached on each) and the five slowest
@@ -765,6 +765,9 @@ export class Editor {
           const k = near(c[key]);
           if (k >= 0) { this.change(['track'], (cc) => { cc[key].splice(k, 1); }); return null; }
         }
+        // (a straight-mode zone: anywhere along it)
+        const sk = q.d > T.width / 2 + 20 ? -1 : (c.szones || []).findIndex((z) => (((u - z.u) % 1) + 1) % 1 * T.length <= z.len + 8);
+        if (sk >= 0) { this.change(['track'], (cc) => { cc.szones.splice(sk, 1); }); return null; }
         const hk = c.track.hills.findIndex((h) => Math.abs(((h[0] - u + 1.5) % 1) - 0.5) * T.length < 60);
         if (hk >= 0) this.change(['track'], (cc) => { cc.track.hills.splice(hk, 1); });
       }
@@ -792,6 +795,72 @@ export class Editor {
         },
         end: () => { if (ghost) this.overlay.remove(ghost); if (moved) { this.world.buildProps(); this.commit(before); } },
         cancel: () => { if (ghost) this.overlay.remove(ghost); this.restore(before); },
+      };
+    }
+
+    // Drawn along the road with the pen: the pit lane (from where the pen starts to where it stops, on the side
+    // of the road it was drawn on) and a straight-mode zone (the stretch of road the pen went along).
+    if (tool === 'pitlane' || tool === 'szone') {
+      const T = this.world.T;
+      if (!T) { hint(this.isOpen() ? 'trackOpen' : 'needTrack'); return null; }
+      const reach = T.width / 2 + 40, q0 = nearest(T, p.x, p.y);
+      if (q0.d > reach) { hint('hint_' + tool); return null; }
+      const stroke = [[p.x, p.y]], lats = [q0.lat];
+      // (where along the road the pen is, followed from sample to sample: a road crossing this one does not take it)
+      let at = q0.i, run = 0;
+      this.showStroke(stroke);
+      return {
+        move: (ev) => {
+          const q = this.plotAt(ev); if (!q) return;
+          const l = stroke[stroke.length - 1];
+          if (Math.hypot(q.x - l[0], q.y - l[1]) <= 2) return;
+          stroke.push([q.x, q.y]);
+          this.showStroke(stroke);
+          const n = nearest(T, q.x, q.y, at);
+          if (n.d > reach) return;
+          let d = n.i - at; if (d > T.n / 2) d -= T.n; else if (d < -T.n / 2) d += T.n;
+          run += d; at = n.i; lats.push(n.lat);
+        },
+        end: () => {
+          this.showStroke([]);
+          // (drawn against the way the cars go: the same stretch, from its other end)
+          let from = run < 0 ? at : q0.i, len = Math.min(Math.abs(run) * STEP, T.length * 0.44);
+          if (tool === 'pitlane') {
+            const side = [...lats].sort((a, b) => a - b)[lats.length >> 1] >= 0 ? 1 : -1;
+            // (the pits stand on the ground and need room: of the stretch drawn, the longest part that is not a
+            // bridge, the way up to one, a hill, under a bridge, or the inside of a corner too tight for the garages)
+            const room = T.width / 2 + 23;
+            const n = Math.round(len / STEP), ok = (i) => T.h[i] < 0.5 && !(side * T.k[i] > 0 && Math.abs(T.k[i]) * room > 0.8)
+              && !T.crossings.some((x) => Math.abs(((i - x.under + T.n * 1.5) % T.n) - T.n / 2) <= x.span + 6);
+            let best = 0, bestAt = from, run = 0;
+            for (let k = 0; k <= n; k++) { if (ok(wrap(T, from + k))) { run++; if (run > best) { best = run; bestAt = wrap(T, from + k - run + 1); } } else run = 0; }
+            from = bestAt; len = Math.max(0, best - 1) * STEP;
+            if (len < 30) { hint('hint_pitlane'); return; }
+            const u = Math.round((wrap(T, from + Math.round(len / STEP / 2)) / T.n) * 1000) / 1000;
+            this.change(['track'], (cc) => { cc.pitU = u; cc.pitLen = Math.round(len); cc.track.pitSide = side === T.insideSide ? 'in' : 'out'; });
+            return;
+          }
+          if (len < 30) {
+            // a tap: the stretch the car would have chosen for itself here, or 150 m from the finger
+            const own = straightZones(T);
+            from = q0.i; len = 150;
+            if (own[from] && !own.every((v) => v)) {
+              let a = from, b = from;
+              while (own[wrap(T, a - 1)]) a = wrap(T, a - 1);
+              while (own[wrap(T, b + 1)]) b = wrap(T, b + 1);
+              from = a; len = Math.max(40, ((b - a + T.n) % T.n) * STEP);
+            }
+          }
+          const u = Math.round((from / T.n) * 1000) / 1000;
+          this.change(['track'], (cc) => {
+            cc.szones = cc.szones || [];
+            if (cc.szones.length >= 8) cc.szones.shift();
+            cc.szones.push({ u, len: Math.round(len) });
+            // (the wings that move belong to the cars with Overtake mode)
+            if (cc.rules.overtake !== 'overtake') cc.rules.overtake = 'overtake';
+          });
+        },
+        cancel: () => this.showStroke([]),
       };
     }
 

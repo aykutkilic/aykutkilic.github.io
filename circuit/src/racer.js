@@ -1,24 +1,24 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=3029b24.12141935';
-import { boatsOffRoad } from './circuit.js?v=3029b24.12141935';
-import { landOf } from './terrain.js?v=3029b24.12141935';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose } from './sim.js?v=3029b24.12141935';
-import { RaceStats } from './stats.js?v=3029b24.12141935';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=3029b24.12141935';
-import { Particles, SkidMarks } from './fx.js?v=3029b24.12141935';
-import { Mirrors } from './mirror.js?v=3029b24.12141935';
-import { PEAK_SLIP } from './vehicle.js?v=3029b24.12141935';
+import { THREE } from './gfx.js?v=9c001bf.12142056';
+import { boatsOffRoad } from './circuit.js?v=9c001bf.12142056';
+import { landOf } from './terrain.js?v=9c001bf.12142056';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose } from './sim.js?v=9c001bf.12142056';
+import { RaceStats } from './stats.js?v=9c001bf.12142056';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=9c001bf.12142056';
+import { Particles, SkidMarks } from './fx.js?v=9c001bf.12142056';
+import { Mirrors } from './mirror.js?v=9c001bf.12142056';
+import { PEAK_SLIP } from './vehicle.js?v=9c001bf.12142056';
 const WX_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' };
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=3029b24.12141935';
-import { racingLine, speedProfile } from './line.js?v=3029b24.12141935';
-import { t, applyDom } from './i18n.js?v=3029b24.12141935';
-import { CAR } from './vehicle.js?v=3029b24.12141935';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=3029b24.12141935';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=3029b24.12141935';
-import { safetyCarModel } from './safetycar.js?v=3029b24.12141935';
+import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=9c001bf.12142056';
+import { racingLine, speedProfile } from './line.js?v=9c001bf.12142056';
+import { t, applyDom } from './i18n.js?v=9c001bf.12142056';
+import { CAR } from './vehicle.js?v=9c001bf.12142056';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=9c001bf.12142056';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=9c001bf.12142056';
+import { safetyCarModel } from './safetycar.js?v=9c001bf.12142056';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -210,7 +210,17 @@ export class Racer {
           </div>
         </div>
         <div class="lights"><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="speedo"><div class="revs">${'<i></i>'.repeat(10)}</div><b class="gear">N</b><b class="spd">0</b><small data-t="kmh"></small><div class="aero" hidden></div><div class="tyre"><span class="tdot"></span><span class="twear"><i></i></span></div><div class="fuel"><span class="ficon">⛽</span><span class="twear fbar"><i></i></span></div><div class="energy"><i></i></div></div>
+        <div class="speedo dash">
+          <svg class="arch" viewBox="0 0 300 190" aria-hidden="true">
+            <g class="leg leg-ot"><path class="rim" d="M22 190 L44 70 Q50 24 100 24 L150 24"/><path class="band" id="arch-ot" d="M22 190 L44 70 Q50 24 100 24 L150 24"/><text dy="5"><textPath href="#arch-ot" startOffset="29%"></textPath></text></g>
+            <g class="leg leg-sm"><path class="rim" d="M150 24 L200 24 Q250 24 256 70 L278 190"/><path class="band" id="arch-sm" d="M150 24 L200 24 Q250 24 256 70 L278 190"/><text dy="5"><textPath href="#arch-sm" startOffset="71%"></textPath></text></g>
+          </svg>
+          <div class="dash-in">
+            <div class="revs">${'<i></i>'.repeat(10)}</div><b class="gear">N</b><b class="spd">0</b><small data-t="kmh"></small>
+            <div class="dash-row"><div class="tyre"><span class="tdot"></span><span class="twear"><i></i></span></div><div class="fuel"><span class="ficon">⛽</span><span class="twear fbar"><i></i></span></div></div>
+            <div class="boost-box"><button class="energy dash-boost" data-tt="boost"><i></i></button><small data-t="boost"></small></div>
+          </div>
+        </div>
         <div class="ctrl ctrl-l">
           <button class="pad steer-l" aria-label="left">◀</button>
           <button class="pad steer-r" aria-label="right">▶</button>
@@ -218,6 +228,7 @@ export class Racer {
         <div class="ctrl ctrl-r">
           <button class="pad act boost" data-tt="boost">⚡<small data-t="boost"></small></button>
           <button class="pad act ot" data-tt="overtake">🚀<small data-t="overtake"></small></button>
+          <button class="pad act sm" data-tt="smode">💨<small data-t="smode"></small></button>
           <button class="pad brake" aria-label="brake">🛑</button>
           <button class="pad gas" aria-label="gas">⏩</button>
         </div>
@@ -249,8 +260,10 @@ export class Racer {
       b.addEventListener('pointerdown', on);
       b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('pointerleave', off);
     };
-    hold('.steer-l', 'left'); hold('.steer-r', 'right'); hold('.gas', 'gas'); hold('.brake', 'brake'); hold('.boost', 'boost');
-    r.querySelector('.pad.ot').addEventListener('pointerdown', (e) => { e.preventDefault(); this.touch.ot = true; setTimeout(() => { this.touch.ot = false; }, 300); });
+    hold('.steer-l', 'left'); hold('.steer-r', 'right'); hold('.gas', 'gas'); hold('.brake', 'brake'); hold('.boost', 'boost'); hold('.dash-boost', 'boost');
+    // Overtake and S mode: a press, on the thumb pad or on its side of the arch
+    const press = (sel, key) => r.querySelector(sel).addEventListener('pointerdown', (e) => { e.preventDefault(); unlock(); this.touch[key] = true; setTimeout(() => { this.touch[key] = false; }, 300); });
+    press('.pad.ot', 'ot'); press('.leg-ot', 'ot'); press('.pad.sm', 'sm'); press('.leg-sm', 'sm');
     r.querySelector('.pitb').addEventListener('click', () => this.togglePit());
     r.querySelector('.nextt').addEventListener('click', () => this.cycleTyre());
     r.querySelector('.resetb').addEventListener('click', () => this.resetCar());
@@ -267,15 +280,23 @@ export class Racer {
     const r = this.race.rules;
     const q = (s) => this.hud.querySelector(s);
     q('.gas').hidden = r.autoThrottle;
+    // (with Full or High help the car works Overtake and S mode by itself: the arch shows them, nothing to press)
+    const own = !aidsOf(r).modes;
     q('.boost').hidden = !r.boost;
-    q('.pad.ot').hidden = r.overtake !== 'overtake';
+    q('.pad.ot').hidden = r.overtake !== 'overtake' || !own;
+    q('.pad.sm').hidden = !activeAero(r) || !own;
+    // the arch: Overtake (or DRS) up its left side, S mode down its right
+    q('.leg-ot textPath').textContent = r.overtake === 'overtake' ? t('overtake') : r.overtake === 'drs' ? 'DRS' : '';
+    q('.leg-sm textPath').textContent = activeAero(r) ? t('smode') : '';
+    // (nothing lit or flashing from the race before)
+    for (const e of this.hud.querySelectorAll('.leg, .pad.ot, .pad.sm')) e.classList.remove('on', 'ready', 'off');
+    q('.leg-ot').classList.toggle('press', r.overtake === 'overtake' && own);
+    q('.leg-sm').classList.toggle('press', activeAero(r) && own);
     q('.pitb').hidden = !pitsOpen(r);
     q('.nextt').hidden = q('.pitb').hidden || tyresOf(r).length < 2;
     q('.fuel').hidden = !r.fuel;
-    q('.aero').hidden = !activeAero(r);
-    this.aeroShown = null;
     q('.twear:not(.fbar)').hidden = !(r.tyreWear > 0);
-    q('.energy').hidden = !r.boost;
+    q('.boost-box').hidden = !r.boost;
     q('.ctrl-l').hidden = this.useTilt;
     // the pause stays reachable for a single player only; in a room the race goes on
     q('.pauseb').textContent = this.net ? '☰' : '⏸';
@@ -333,7 +354,7 @@ export class Racer {
     let steer = (k.has('ArrowRight') || k.has('KeyD') || tc.right ? 1 : 0) - (k.has('ArrowLeft') || k.has('KeyA') || tc.left ? 1 : 0);
     let thr = k.has('ArrowUp') || k.has('KeyW') || tc.gas ? 1 : 0;
     let brk = k.has('ArrowDown') || k.has('KeyS') || tc.brake ? 1 : 0;
-    let boost = k.has('Space') || tc.boost, ot = k.has('KeyE') || k.has('ShiftLeft') || tc.ot;
+    let boost = k.has('Space') || tc.boost, ot = k.has('KeyE') || k.has('ShiftLeft') || tc.ot, sm = k.has('KeyQ') || !!tc.sm, modes = false;
     if (this.useTilt && this.tilt != null) steer = clamp(this.tilt / 22, -1, 1);
     // a gamepad, if there is one
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -344,10 +365,11 @@ export class Racer {
       brk = Math.max(brk, p.buttons[6]?.value || 0);
       boost = boost || !!p.buttons[2]?.pressed || !!p.buttons[5]?.pressed;
       ot = ot || !!p.buttons[1]?.pressed;
+      sm = sm || !!p.buttons[3]?.pressed || !!p.buttons[4]?.pressed;
       break;
     }
-    if (this.xrInput) { const x = this.xrInput(); if (x) ({ steer, thr, brk, boost, ot } = { steer: x.steer ?? steer, thr: Math.max(thr, x.thr || 0), brk: Math.max(brk, x.brk || 0), boost: boost || x.boost, ot: ot || x.ot }); }
-    return { steer, thr, brk, boost, ot };
+    if (this.xrInput) { const x = this.xrInput(); if (x) ({ steer, thr, brk, boost, ot } = { steer: x.steer ?? steer, thr: Math.max(thr, x.thr || 0), brk: Math.max(brk, x.brk || 0), boost: boost || x.boost, ot: ot || x.ot }); modes = !!x; }   // (in the headset the wings work by themselves: no button to spare)
+    return { steer, thr, brk, boost, ot, sm, modes };
   }
 
   togglePit() {
@@ -538,7 +560,11 @@ export class Racer {
       case 'crew': if (mine && e.why) { sfx.ready(); this.toast(t('crew_' + e.why), 2600, 'crew'); } break;
       case 'fuelOut': if (mine) this.toast(t('fuelOut'), 2600, 'crew'); break;
       case 'weather': if (e.kind !== e.was) this.toast(WX_ICON[e.kind] + ' ' + t('wx_' + e.kind), 2400); break;
-      case 'otEnabled': sfx.ready(); this.toast(t(this.race.rules.overtake === 'drs' ? 'drsEnabled' : 'otEnabled'), 2200, 'ot'); break;
+      // (race control, after the first lap: Overtake mode, and S mode with it)
+      case 'otEnabled':
+        sfx.ready(); this.toast(t(this.race.rules.overtake === 'drs' ? 'drsEnabled' : 'otEnabled'), 2200, 'ot');
+        if (activeAero(this.race.rules)) { clearTimeout(this.smTimer); this.smTimer = setTimeout(() => { if (this.race && this.race.otOn) { sfx.ready(); this.toast(t('smEnabled'), 2200, 'sm'); } }, 2300); }
+        break;
       case 'otReady': if (mine) { sfx.ready(); this.toast(t('overtakeReady'), 1400, 'ot'); } break;
       case 'drs': if (mine) { sfx.ready(); this.toast(t('drsOpen'), 1200, 'drs'); } break;
       case 'lap':
@@ -732,10 +758,17 @@ export class Racer {
     q('.twear i').style.width = `${Math.round((1 - me.tyre.wear) * 100)}%`;
     q('.twear i').style.background = me.tyre.wear > 0.7 ? '#ff3b3b' : '#22c55e';
     q('.energy i').style.width = `${Math.round(me.energy * 100)}%`;
-    q('.pad.ot').classList.toggle('ready', me.ot.ready);
-    q('.pad.ot').classList.toggle('off', !race.otOn);
-    if (activeAero(race.rules)) { const st = (me.aero || 0) > 0.5; if (st !== this.aeroShown) { this.aeroShown = st; const e = q('.aero'); e.textContent = t(st ? 'aero_straight' : 'aero_corner'); e.classList.toggle('on', st); } }
-    q('.pad.ot').classList.toggle('on', me.ot.active);
+    // Overtake (the pad and its side of the arch): grey until race control enables it, flashing when it is
+    // there to use, lit while it works. DRS years: lit while the flap is open.
+    const drs = race.rules.overtake === 'drs';
+    if (race.rules.overtake !== 'none') for (const e of this.hud.querySelectorAll('.pad.ot, .leg-ot')) {
+      e.classList.toggle('ready', !drs && me.ot.ready); e.classList.toggle('off', !race.otOn); e.classList.toggle('on', drs ? !!me.drs : me.ot.active);
+    }
+    // S mode: lit while the wings lie flat, flashing where a press would lay them flat
+    if (activeAero(race.rules)) {
+      const flat = (me.aero || 0) > 0.5;
+      for (const e of this.hud.querySelectorAll('.pad.sm, .leg-sm')) { e.classList.toggle('on', flat); e.classList.toggle('ready', !flat && !!me.smReady); e.classList.toggle('off', !race.otOn); }
+    }
     q('.boost').classList.toggle('empty', me.energy < 0.05);
     q('.pitb').classList.toggle('on', me.pit.want);
     q('.pitb').classList.toggle('call', !!me.crew && !me.pit.want && !me.pit.state);

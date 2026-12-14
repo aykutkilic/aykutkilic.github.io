@@ -14,14 +14,16 @@
 //   zones: [{ u }],                       Overtake / DRS activation points
 //   gantries: [{ u }],                    bridges over the track (sponsor banners)
 //   pitU, startU,                         null: put on the longest straight
+//   pitLen,                               m: how long the pit lane is, when the child drew it (null: as long as suits the straight)
+//   szones: [{ u, len }],                 the child's own straight-mode zones: from u, len metres on (none: the car's own)
 //   sponsor: { shape, bg, fg, text, icon, art: [{ k, c, w, f, p }] }   (art: what the player drew, gfx.js drawArt)
 //   rules,                                rules.js
 //   seed,
 // }
-import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=3029b24.12141935';
-import { CITY, BIOMES } from './cities.js?v=3029b24.12141935';
-import { makeRules, sanitizeRules } from './rules.js?v=3029b24.12141935';
-import { cleanRoomName, cleanPlayerName } from './names.js?v=3029b24.12141935';
+import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=9c001bf.12142056';
+import { CITY, BIOMES } from './cities.js?v=9c001bf.12142056';
+import { makeRules, sanitizeRules } from './rules.js?v=9c001bf.12142056';
+import { cleanRoomName, cleanPlayerName } from './names.js?v=9c001bf.12142056';
 
 export const GRID = 60;               // ground cells per side
 export const CELL = PLOT / GRID;      // 15 m
@@ -257,8 +259,8 @@ export function newCircuit(cityId = 'istanbul', opts = {}) {
     ground: encodeGround(g),
     props: cityProps(city, g, seed),
     kerbs: [], autoKerbs: true,
-    zones: [], gantries: [],
-    pitU: null, startU: null,
+    zones: [], gantries: [], szones: [],
+    pitU: null, startU: null, pitLen: null,
     sponsor: { shape: 'circle', bg: '#ff3b3b', fg: '#ffffff', text: '', icon: '⭐' },
     rules: makeRules('fun'),
     seed,
@@ -308,6 +310,9 @@ export function sanitizeCircuit(c) {
     zones: us(c.zones, () => ({})).slice(0, 4),
     gantries: us(c.gantries, () => ({})).slice(0, 8),
     pitU: c.pitU == null ? null : r3(fin(c.pitU, 0, 1)),
+    // (a pit lane the child drew: its length; and the stretches where the wings may lie flat, if the child made any)
+    pitLen: c.pitU == null || !(+c.pitLen > 0) ? null : Math.round(fin(c.pitLen, 120, 2000)),
+    szones: us(c.szones, (z) => ({ len: Math.round(fin(z.len, 40, 2000, 150)) })).slice(0, 8),
     startU: c.startU == null ? null : r3(fin(c.startU, 0, 1)),
     sponsor: {
       shape: SHAPES.includes(sp.shape) ? sp.shape : 'circle',
@@ -349,9 +354,10 @@ export function retrack(c, Told, reach = 6) {
   const list = (a) => (Array.isArray(a) ? a : []).map((z) => ({ ...z, u: move(z.u) })).filter((z) => z.u !== null);
   if (c.startU != null) c.startU = move(c.startU);
   if (c.pitU != null) c.pitU = move(c.pitU);
-  c.kerbs = list(c.kerbs); c.zones = list(c.zones); c.gantries = list(c.gantries);
+  if (c.pitU == null) c.pitLen = null;
+  c.kerbs = list(c.kerbs); c.zones = list(c.zones); c.gantries = list(c.gantries); c.szones = list(c.szones);
   c.track.hills = (c.track.hills || []).map(([u, h]) => [move(u), h]).filter((h) => h[0] !== null);
-  return build(c.track, { pitU: c.pitU, startU: c.startU });
+  return build(c.track, { pitU: c.pitU, startU: c.startU, pitLen: c.pitLen });
 }
 
 // ---- the share code: JSON → deflate → base64url -------------------------------

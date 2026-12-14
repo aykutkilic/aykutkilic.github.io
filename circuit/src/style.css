@@ -212,6 +212,7 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .toast.go { color: var(--green); font-size: 90px; }
 .toast.ot { color: var(--pink); }
 .toast.drs { color: var(--green); }
+.toast.sm { color: #22d3ee; }
 .toast.final { color: var(--yellow); }
 /* minimap, times and the buttons in one column, so they can never overlap */
 .hud-tr { position: absolute; top: calc(env(safe-area-inset-top) + 10px); right: calc(env(safe-area-inset-right) + 12px); display: flex; flex-direction: column; align-items: flex-end; gap: 10px; text-align: right; color: #fff; font-weight: 900; text-shadow: 0 2px 0 var(--ink); }
@@ -269,12 +270,49 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .pad.act { width: 74px; height: 74px; font-size: 28px; }
 .pad.ot { opacity: .45; }
 .pad.ot.off { opacity: .2; filter: grayscale(1); }
-.aero { display: inline-block; margin-top: 4px; padding: 1px 9px; border-radius: 9px; border: 2px solid var(--ink); background: #0007; color: #cfd6df; font-weight: 900; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; text-shadow: none; }
-.aero[hidden] { display: none; }
-.aero.on { background: #22c55e; color: #06220f; }
 .pad.ot.ready { opacity: 1; background: var(--pink); animation: wave .3s infinite alternate; }
 .pad.ot.on { opacity: 1; background: var(--pink); }
 .pad.boost.empty { opacity: .4; }
+.pad.sm.off { opacity: .2; filter: grayscale(1); }
+.pad.sm { opacity: .45; }
+.pad.sm.ready { opacity: 1; background: #a5f3fc; animation: wave .3s infinite alternate; }
+.pad.sm.on { opacity: 1; background: #22d3ee; }
+/* (a mouse has the arch's own buttons to press: the thumb pads for Boost, Overtake and S mode are for fingers) */
+@media not (any-pointer: coarse) { .pad.act { display: none; } }
+/* The dashboard, an arch as in the sketch: Overtake up its left side and S mode down its right (each lit while
+   it works, flashing when a press would start it, and a button when the modes are the driver's own), the
+   speed in the middle, and under it the Boost battery, which is the Boost button too. */
+.dash { --k: 1; width: 300px; height: 190px; transform: translateX(-50%) scale(var(--k)); transform-origin: 50% 100%; }
+.arch { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.arch path { fill: none; stroke-linecap: butt; stroke-linejoin: round; }
+.arch .rim { stroke: var(--ink); stroke-width: 40; }
+.arch .rim { opacity: .75; }
+.arch .band { stroke: #2b2f45; stroke-width: 32; opacity: .8; }
+.arch text { font: 900 15px system-ui, sans-serif; letter-spacing: 2px; text-anchor: middle; text-transform: uppercase; fill: #aab2c2; text-shadow: none; }
+.leg.press { pointer-events: stroke; cursor: pointer; }
+.leg.press text { fill: #fff; }
+.leg.off { opacity: .55; }
+.leg-ot.ready .band { stroke: var(--pink); animation: legflash .3s infinite alternate; }
+.leg-ot.on .band { stroke: var(--pink); }
+.leg-sm.ready .band { stroke: #a5f3fc; animation: legflash .3s infinite alternate; }
+.leg-sm.on .band { stroke: #22d3ee; }
+.leg.on text, .leg.ready text { fill: var(--ink); }
+@keyframes legflash { from { opacity: .55; } to { opacity: 1; } }
+.dash-in { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: 190px; }
+.dash .spd { font-size: 46px; }
+.dash .revs i { width: 9px; }
+.dash-row { display: flex; gap: 8px; justify-content: center; }
+.dash-row .twear { width: 48px; }
+.dash-row .ficon { width: 18px; }
+.boost-box { margin-top: 5px; }
+.boost-box small { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; line-height: 1.1; }
+.dash-boost { width: 112px; height: 22px; border-radius: 50%; border-width: 3px; margin: 0 auto; padding: 0; cursor: pointer; touch-action: none; display: block; }
+.dash-boost.on { transform: translateY(2px); box-shadow: 0 0 10px #b06bff; }
+@media (max-height: 820px) { .dash { --k: .88; } }
+@media (max-height: 620px) { .dash { --k: .78; } }
+/* (the thumb pads keep clear of the arch: on a screen that is not wide, Boost, Overtake and S mode go in a row of
+   their own over the pedals) */
+@media (max-width: 1100px) { .ctrl-r { max-width: 250px; } }
 .hud-top-btns { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; text-shadow: none; }
 .mini { border: 3px solid var(--ink); border-radius: 14px; background: #fff; color: var(--ink); font-weight: 900; padding: 6px 10px; font-size: 18px; box-shadow: 0 3px 0 var(--ink); display: flex; gap: 4px; align-items: center; }
 .mini.on { background: var(--yellow); }
@@ -301,20 +339,22 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
   .pad.act { width: 60px; height: 60px; font-size: 22px; }
   .pos b { font-size: 44px; }
   .minimap { width: 100px; height: 100px; }
+  .dash { --k: .8; }
+  .ctrl-r { max-width: 210px; }
 }
+/* (a phone held upright: the arch stands over the pads, not behind them) */
+@media (max-width: 640px) and (min-height: 600px) { .dash { bottom: calc(env(safe-area-inset-bottom) + 200px); } }
 @media (max-height: 520px) {
   .hud-tr { flex-direction: row-reverse; align-items: flex-start; }
   .hud-top-btns { flex-direction: row; }
   .hud-tc { top: calc(env(safe-area-inset-top) + 62px); }
   .mini span { display: none; }
   .mini span.tdot { display: inline-block; width: 20px; height: 20px; border-width: 4px; }   /* (the next tyres: a colour, not a label) */
-  /* (a low screen has no room for one more line over the car: the wings' mode takes the place of "km/h") */
-  .speedo:has(.aero:not([hidden])) small { display: none; }
-  .aero { display: block; width: fit-content; margin: 0 auto 2px; font-size: 10px; padding: 0 8px; }
+  /* (a low screen has little room over the car: a smaller arch) */
+  .dash { --k: .7; }
   .results .podium { display: none; }
   .results h2, .pause-menu h2 { font-size: 24px; }
   .results, .pause-menu { gap: 6px; padding-top: 10px; padding-bottom: 10px; }
-  .spd { font-size: 38px; }
   .lights i { width: 30px; height: 30px; }
 }
 .toast-global { position: fixed; top: 20%; left: 50%; transform: translateX(-50%); background: var(--yellow); border: 4px solid var(--ink); border-radius: 18px; padding: 10px 20px; font-weight: 900; font-size: 20px; box-shadow: var(--shadow); z-index: 30; animation: pop .2s; }

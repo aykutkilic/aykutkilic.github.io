@@ -1,7 +1,7 @@
 // Race rules: data, not code. A preset fills every field; the player (or the
 // room's host) can change any of them afterwards. The sim reads only these.
 
-import { SEASONS } from './weather.js?v=3029b24.12141935';
+import { SEASONS } from './weather.js?v=9c001bf.12142056';
 
 export const COMPOUNDS = {
   soft: { grip: 1.07, wear: 1.6, color: '#ff3b3b', top: 1.0 },
@@ -86,10 +86,12 @@ export const COLLISIONS = ['bumper', 'ghost'];
 //   esc     brakes single wheels to stop a spin
 //   line    the racing line on the road: 2 all of it, coloured by braking; 1 the braking zones only
 //   pit     the car goes into the pits by itself when the crew calls it in (others are told, and choose)
+//   modes   the car uses Overtake mode when it has it and lays its wings flat in a straight-mode zone by
+//           itself (without it the driver presses for each: from Medium on, the modes are the driver's)
 export const ASSISTS = ['full', 'high', 'medium', 'low', 'off'];
 const AIDS = {
-  full: { steer: true, follow: true, keep: true, brake: true, pace: 0.86, abs: true, tc: true, esc: true, line: 2, pit: true },
-  high: { steer: true, follow: false, keep: true, brake: true, pace: 0.92, abs: true, tc: true, esc: true, line: 2, pit: true },
+  full: { steer: true, follow: true, keep: true, brake: true, pace: 0.86, abs: true, tc: true, esc: true, line: 2, pit: true, modes: true },
+  high: { steer: true, follow: false, keep: true, brake: true, pace: 0.92, abs: true, tc: true, esc: true, line: 2, pit: true, modes: true },
   medium: { steer: true, follow: false, keep: false, brake: false, abs: true, tc: true, esc: true, line: 2 },
   low: { steer: false, follow: false, keep: false, brake: false, abs: true, tc: true, esc: false, line: 1 },
   off: { steer: false, follow: false, keep: false, brake: false, abs: false, tc: false, esc: false, line: 0 },

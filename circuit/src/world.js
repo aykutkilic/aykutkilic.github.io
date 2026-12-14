@@ -3,18 +3,18 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=3029b24.12141935';
-import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=3029b24.12141935';
-import { airOf } from './weather.js?v=3029b24.12141935';
-import { makeSky, setSky } from './sky.js?v=3029b24.12141935';
-import { crowdSpots, crowdMeshes } from './crowd.js?v=3029b24.12141935';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=3029b24.12141935';
-import { pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=3029b24.12141935';
-import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=3029b24.12141935';
-import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=3029b24.12141935';
-import { CITY, BIOMES } from './cities.js?v=3029b24.12141935';
-import { propModel } from './props.js?v=3029b24.12141935';
-import { zonesOf, barrierRuns, standsOf, STAND } from './sim.js?v=3029b24.12141935';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=9c001bf.12142056';
+import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=9c001bf.12142056';
+import { airOf } from './weather.js?v=9c001bf.12142056';
+import { makeSky, setSky } from './sky.js?v=9c001bf.12142056';
+import { crowdSpots, crowdMeshes } from './crowd.js?v=9c001bf.12142056';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=9c001bf.12142056';
+import { pointAt, wrap, gridSlot, pitRange, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=9c001bf.12142056';
+import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=9c001bf.12142056';
+import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=9c001bf.12142056';
+import { CITY, BIOMES } from './cities.js?v=9c001bf.12142056';
+import { propModel } from './props.js?v=9c001bf.12142056';
+import { zonesOf, barrierRuns, standsOf, STAND } from './sim.js?v=9c001bf.12142056';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
@@ -484,6 +484,27 @@ export class World {
         sign.position.set(T.x[zi] + T.nx[zi] * out * (half + 5), T.h[zi] + 3.5, T.y[zi] + T.ny[zi] * out * (half + 5));
         sign.rotation.y = -Math.atan2(T.ty[zi], T.tx[zi]) + Math.PI / 2;
         L.add(sign, box(0.3, 2.3, 0.3, '#666', sign.position.x, T.h[zi], sign.position.z));
+      }
+    }
+    // the child's own straight-mode zones: a light blue line and a board where each begins, a thin blue line
+    // along each edge of the road for as long as it lasts, and a line where it ends
+    if (c.rules.overtake === 'overtake') {
+      const green = basic('#22d3ee', { side: THREE.DoubleSide });
+      for (const z of c.szones || []) {
+        const a = wrap(T, Math.round(z.u * T.n)), len = Math.min(T.n - 1, Math.round((z.len || 150) / STEP));
+        const idx = Array.from({ length: len + 1 }, (_, k) => wrap(T, a + k));
+        for (const s of [-1, 1]) L.add(ribbon(T, s * (half - 1.3) - 0.25, s * (half - 1.3) + 0.25, ROAD_Y + 0.05, green, 1, idx));
+        for (const [zi, w] of [[a, 1.2], [idx[len], 0.5]]) {
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(T.width, w).rotateX(-Math.PI / 2), green);
+          m.position.set(T.x[zi], T.h[zi] + ROAD_Y + 0.06, T.y[zi]);
+          m.rotation.y = -Math.atan2(T.ty[zi], T.tx[zi]) + Math.PI / 2;
+          L.add(m);
+        }
+        const sign = new THREE.Mesh(new THREE.PlaneGeometry(8, 2.4), new THREE.MeshBasicMaterial({ map: textTex('S MODE', { bg: '#22d3ee', fg: '#062a30' }), side: THREE.DoubleSide }));
+        const out = Math.sign(T.k[a] || 1);
+        sign.position.set(T.x[a] + T.nx[a] * out * (half + 5), T.h[a] + 3.5, T.y[a] + T.ny[a] * out * (half + 5));
+        sign.rotation.y = -Math.atan2(T.ty[a], T.tx[a]) + Math.PI / 2;
+        L.add(sign, box(0.3, 2.3, 0.3, '#666', sign.position.x, T.h[a], sign.position.z));
       }
     }
     // the child's bridges over the track, with the sponsor's banner

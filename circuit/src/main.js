@@ -1,26 +1,26 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=3029b24.12141935';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=3029b24.12141935';
-import { Globe } from './globe.js?v=3029b24.12141935';
-import { World } from './world.js?v=3029b24.12141935';
-import { Post } from './post.js?v=3029b24.12141935';
-import { Editor } from './editor.js?v=3029b24.12141935';
-import { Racer } from './racer.js?v=3029b24.12141935';
-import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=3029b24.12141935';
-import { XR } from './xr.js?v=3029b24.12141935';
-import { CITIES, CITY, flagOf } from './cities.js?v=3029b24.12141935';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=3029b24.12141935';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=3029b24.12141935';
-import { PIECES, build } from './track.js?v=3029b24.12141935';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=3029b24.12141935';
+import { THREE, drawLogo } from './gfx.js?v=9c001bf.12142056';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=9c001bf.12142056';
+import { Globe } from './globe.js?v=9c001bf.12142056';
+import { World } from './world.js?v=9c001bf.12142056';
+import { Post } from './post.js?v=9c001bf.12142056';
+import { Editor } from './editor.js?v=9c001bf.12142056';
+import { Racer } from './racer.js?v=9c001bf.12142056';
+import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=9c001bf.12142056';
+import { XR } from './xr.js?v=9c001bf.12142056';
+import { CITIES, CITY, flagOf } from './cities.js?v=9c001bf.12142056';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=9c001bf.12142056';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=9c001bf.12142056';
+import { PIECES, build } from './track.js?v=9c001bf.12142056';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=9c001bf.12142056';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=3029b24.12141935';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=3029b24.12141935';
-import { startLights, COLORS, AI_NAMES } from './sim.js?v=3029b24.12141935';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=3029b24.12141935';
-import { initAppInfo } from './appinfo.js?v=3029b24.12141935';
-import { LogoPad } from './logo.js?v=3029b24.12141935';
+import { PROP_ICONS } from './props.js?v=9c001bf.12142056';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=9c001bf.12142056';
+import { startLights, COLORS, AI_NAMES } from './sim.js?v=9c001bf.12142056';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=9c001bf.12142056';
+import { initAppInfo } from './appinfo.js?v=9c001bf.12142056';
+import { LogoPad } from './logo.js?v=9c001bf.12142056';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -482,7 +482,7 @@ function setTool(id) {
   editor.setTool(id);
   $$('#editor [data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === id));
   $('#ed-pieces').hidden = id !== 'pieces';
-  const h = { draw: 'hint_draw', pieces: 'hint_pieces', points: 'hint_points', erase: 'hint_erase', move: 'hint_move', zone: 'hint_zone', pitbox: 'hint_pitbox', kerb: 'hint_kerb', bridge: 'hint_bridge', wall: 'hint_wall', start: 'hint_start', hill: 'hint_hill' }[id];
+  const h = { draw: 'hint_draw', pieces: 'hint_pieces', points: 'hint_points', erase: 'hint_erase', move: 'hint_move', zone: 'hint_zone', szone: 'hint_szone', pitbox: 'hint_pitbox', pitlane: 'hint_pitlane', kerb: 'hint_kerb', bridge: 'hint_bridge', wall: 'hint_wall', start: 'hint_start', hill: 'hint_hill' }[id];
   hint(h || (id.startsWith('paint:') ? 'hint_paint' : id.startsWith('place:') || id.startsWith('lm:') ? 'hint_place' : ''));
   if (innerWidth <= 900) $$('.side').forEach((s) => s.classList.remove('open'));
 }

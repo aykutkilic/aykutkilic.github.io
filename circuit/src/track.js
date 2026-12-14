@@ -843,7 +843,10 @@ export function build(track, opts = {}) {
   const area = signedArea(pts);
   const insideSide = area > 0 ? 1 : -1; // +1: inside is to the right (+normal)
   const pitSide = track.pitSide === 'out' ? -insideSide : insideSide;
-  const pitHalf = Math.round(Math.min(Math.max(straightLen * 0.45, 90), 220) / STEP);
+  // (its length: the child's own when the pit lane was drawn, with room for the way in, the boxes and the
+  // way out, and well short of half a lap)
+  const pitLen = Number.isFinite(+opts.pitLen) && +opts.pitLen > 0 ? clamp(+opts.pitLen / 2, 60, Math.max(60, L * 0.22)) : Math.min(Math.max(straightLen * 0.45, 90), 220);
+  const pitHalf = Math.round(pitLen / STEP);
 
   const built = {
     n, x, y, tx, ty, nx, ny, s, ds, k: ks, h: hs, bank, length: L, width, crossings, embank: embankOf(n, crossings),
