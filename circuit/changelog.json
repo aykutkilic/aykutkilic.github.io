@@ -1,7 +1,24 @@
 {
   "app": "Circuit Maker",
-  "upTo": "6537441b2572eee9ed4efb1dd6fe9b9b2c3e7bc3",
+  "upTo": "8573a28428cbf29f5f71b7f932c94d5c698db77e",
   "entries": [
+    {
+      "date": "2026-12-15",
+      "at": "2026-12-15T00:42:04.485Z",
+      "commit": "8573a28428cbf29f5f71b7f932c94d5c698db77e",
+      "features": [
+        "You can invite friends to a room through WhatsApp, Messages, your device's share sheet or a copied link, with the room code and link included."
+      ],
+      "changes": [
+        "A typed room code now gets only a few connection tries, while an invite link keeps trying for about a minute."
+      ],
+      "improvements": [],
+      "fixes": [
+        "Rooms no longer close when the host briefly loses connection, such as when switching to another app to send an invite.",
+        "Guests are no longer always thrown out of a room when their connection to the matchmaking service drops.",
+        "When a player leaves a room, their car is now driven on."
+      ]
+    },
     {
       "date": "2026-12-14",
       "at": "2026-12-14T23:40:33.697Z",

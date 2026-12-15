@@ -10,12 +10,16 @@
 // host tells everybody where every car is.
 //
 // Messages are JSON over PeerJS's reliable channel:
-//   guest → host  hello {name, color}   car {s}            emoji {e}
-//   host → guest  welcome {id, members, circuit}  members {list}  circuit {code}
-//                 start {seed, players}  lights  cars {list, phase}  done  emoji {id, e}
-import { cleanPlayerName, cleanTeamName, cleanNumber } from './names.js?v=f37d0e4.12142343';
-import { encodeCircuit, decodeCircuit } from './circuit.js?v=f37d0e4.12142343';
-import { COMPOUNDS } from './rules.js?v=f37d0e4.12142343';
+//   guest → host  hello {name, color}   car {s}   out   emoji {e}
+//   host → guest  welcome {id, members, circuit, racing}  members {list}  circuit {code}
+//                 start {seed, players}  lights  cars {list, phase}  done  back  emoji {id, e}
+//
+// The broker is only the matchmaker: it is needed while someone joins, and a phone drops it whenever the
+// game is not in front (the host has gone to WhatsApp to send the invite). So losing it never ends a
+// room: the players already in stay connected to each other, and the host goes back to it by itself.
+import { cleanPlayerName, cleanTeamName, cleanNumber } from './names.js?v=dbdd284.12150042';
+import { encodeCircuit, decodeCircuit } from './circuit.js?v=dbdd284.12150042';
+import { COMPOUNDS } from './rules.js?v=dbdd284.12150042';
 
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
@@ -42,9 +46,12 @@ function loadPeer() {
 function openPeer(Peer, id) {
   return new Promise((resolve, reject) => {
     const peer = new Peer(id, { debug: 0, config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] } });
-    const timer = setTimeout(() => { peer.destroy(); reject(Object.assign(new Error('timeout'), { type: 'timeout' })); }, 12000);
-    peer.once('open', () => { clearTimeout(timer); resolve(peer); });
-    peer.once('error', (e) => { clearTimeout(timer); peer.destroy(); reject(e); });
+    // (these two are for the opening only: an error later on – the broker lost, say – must not end the room)
+    const failed = (e) => { clearTimeout(timer); peer.off('open', opened); peer.destroy(); reject(e); };
+    const opened = () => { clearTimeout(timer); peer.off('error', failed); peer.on('error', (e) => console.warn('peer:', e.type || e.message || e)); resolve(peer); };
+    const timer = setTimeout(() => failed(Object.assign(new Error('timeout'), { type: 'timeout' })), 12000);
+    peer.once('open', opened);
+    peer.once('error', failed);
   });
 }
 export const newCode = () => Array.from({ length: 4 }, () => CODE_CHARS[(Math.random() * CODE_CHARS.length) | 0]).join('');
@@ -125,9 +132,28 @@ export class Room {
     this.members = [{ id: 'h', name: cleanPlayerName(me.name) || 'Host', color: me.color, host: true, team: cleanTeamName(me.team), number: cleanNumber(me.number) }];
     this.circuitCode = await encodeCircuit(circuit);
     this.peer.on('connection', (conn) => this.accept(conn));
-    this.peer.on('disconnected', () => { try { this.peer.reconnect(); } catch { /* closed */ } });
+    this.stayListed();
     this.emit('members', this.members);
     return this.code;
+  }
+
+  // The host, off the broker: back to it, under the same code, as often as it takes (at once, then after
+  // longer and longer waits, up to 5 s). Nobody can join while it is away; those in the room are not touched.
+  stayListed() {
+    const peer = this.peer;
+    let wait = 300;
+    const again = () => { if (this.peer === peer && !peer.destroyed && peer.disconnected) try { peer.reconnect(); } catch (e) { console.warn('broker:', e.message); } };
+    peer.on('disconnected', () => { clearTimeout(this.listT); this.listT = setTimeout(again, wait); wait = Math.min(5000, wait * 2); });
+    peer.on('open', () => { wait = 300; });
+    this.relist = () => { wait = 300; clearTimeout(this.listT); again(); };
+  }
+  // The game is in front again (the host was away sending the invite, or the phone slept). A socket that
+  // was left sleeping for a while is often dead without saying so: it is dropped for a fresh one.
+  wake(awayMs = 0) {
+    const peer = this.peer;
+    if (!this.isHost || !peer || peer.destroyed) return;
+    if (!peer.disconnected && awayMs > 4000) { try { peer.disconnect(); } catch { /* closed */ } }
+    if (this.relist) this.relist();
   }
 
   accept(conn) {
@@ -135,7 +161,7 @@ export class Room {
     conn.on('data', async (m) => {
       if (!m || typeof m !== 'object') return;
       if (m.k === 'hello' && !link) {
-        if (this.members.length >= MAX_MEMBERS || this.racing) { conn.send({ k: 'full' }); setTimeout(() => conn.close(), 300); return; }
+        if (this.members.length >= MAX_MEMBERS) { conn.send({ k: 'full' }); setTimeout(() => conn.close(), 300); return; }
         const id = 'g' + Math.random().toString(36).slice(2, 8);
         const used = new Set(this.members.map((x) => x.color));
         let color = /^#[0-9a-f]{6}$/i.test(m.color) && !used.has(m.color) ? m.color : null;
@@ -146,13 +172,16 @@ export class Room {
         link = { conn, member };
         this.links.set(id, link);
         this.members.push(member);
-        conn.send({ k: 'welcome', id, members: this.members, circuit: this.circuitCode });
+        // (racing: a race is on; they are in the room and race in the next one)
+        conn.send({ k: 'welcome', id, members: this.members, circuit: this.circuitCode, racing: !!this.racing });
         this.broadcast({ k: 'members', list: this.members });
         this.emit('members', this.members, { joined: member.name });
         return;
       }
       if (!link) return;
-      if (m.k === 'car' && Array.isArray(m.s) && m.s[0] === link.member.id) this.carsIn.set(link.member.id, m.s);
+      if (m.k === 'car' && Array.isArray(m.s) && m.s[0] === link.member.id && !link.out) this.carsIn.set(link.member.id, m.s);
+      // (out: they have left the race, not the room)
+      if (m.k === 'out' && !link.out) { link.out = true; this.carsIn.delete(link.member.id); this.emit('out', link.member.id); }
       if (m.k === 'emoji') { const e = String(m.e || '').slice(0, 4); this.broadcast({ k: 'emoji', id: link.member.id, e }); this.emit('emoji', link.member.id, e); }
     });
     const gone = () => {
@@ -162,6 +191,7 @@ export class Room {
       this.carsIn.delete(link.member.id);
       this.broadcast({ k: 'members', list: this.members });
       this.emit('members', this.members, { left: link.member.name });
+      this.emit('out', link.member.id);
       link = null;
     };
     conn.on('close', gone);
@@ -181,12 +211,12 @@ export class Room {
       this.conn = conn;
       const timer = setTimeout(() => { reject(new Error('timeout')); this.close(); }, 12000);
       conn.on('open', () => conn.send({ k: 'hello', name: me.name, color: me.color, team: me.team, number: me.number }));
-      conn.on('data', async (m) => {
+      const take = async (m) => {
         if (!m || typeof m !== 'object') return;
         if (m.k === 'full') { clearTimeout(timer); reject(Object.assign(new Error('full'), { type: 'full' })); this.close(); return; }
         if (m.k === 'welcome') {
           clearTimeout(timer);
-          this.id = String(m.id); this.members = cleanMembers(m.members);
+          this.id = String(m.id); this.members = cleanMembers(m.members); this.racing = m.racing === true;
           const circuit = await decodeCircuit(m.circuit).catch(() => null);
           resolve(circuit);
           this.emit('members', this.members);
@@ -195,13 +225,17 @@ export class Room {
         if (m.k === 'members') m.list = cleanMembers(m.list);
         if (m.k === 'members') { const before = new Set(this.members.map((x) => x.id)); this.members = m.list; const j = m.list.find((x) => !before.has(x.id)); this.emit('members', this.members, j ? { joined: j.name } : {}); }
         if (m.k === 'circuit') { const c = await decodeCircuit(m.code).catch(() => null); if (c) this.emit('circuit', c); }
-        if (m.k === 'start') this.emit('start', m);
+        if (m.k === 'start') { this.racing = true; this.emit('start', m); }
         if (m.k === 'lights') this.emit('lights');
         if (m.k === 'cars' && Array.isArray(m.list)) this.emit('cars', m.list, m);
-        if (m.k === 'done') this.emit('done');
+        if (m.k === 'done') { this.racing = false; this.emit('done'); }
         if (m.k === 'emoji') this.emit('emoji', m.id, String(m.e || '').slice(0, 4));
-        if (m.k === 'back') this.emit('back');
-      });
+        if (m.k === 'back') { this.racing = false; this.emit('back'); }
+      };
+      // One after the other, in the order they were sent: a circuit takes a moment to unpack, and the start
+      // that comes right behind it must find that circuit there, not the one before.
+      let line = Promise.resolve();
+      conn.on('data', (m) => { line = line.then(() => take(m)).catch((e) => console.warn('room:', e)); });
       conn.on('close', () => { clearTimeout(timer); if (this.peer) { this.emit('closed', 'hostLeft'); this.close(); } });
       conn.on('error', () => { clearTimeout(timer); reject(new Error('join failed')); });
       this.peer.on('error', (e) => { clearTimeout(timer); reject(e); });
@@ -215,7 +249,9 @@ export class Room {
     this.circuitCode = await encodeCircuit(c);
     this.broadcast({ k: 'circuit', code: this.circuitCode });
   }
-  startRace(seed, players, aiNames = []) { this.racing = true; this.broadcast({ k: 'start', seed, players, aiNames }); }
+  startRace(seed, players, aiNames = []) { this.racing = true; this.carsIn.clear(); for (const l of this.links.values()) l.out = false; this.broadcast({ k: 'start', seed, players, aiNames }); }
+  // a guest, out of the race but still in the room (back in the editor): the host's computer drives their car on
+  leaveRace() { if (!this.isHost && this.conn?.open) this.conn.send({ k: 'out' }); }
   lights() { this.broadcast({ k: 'lights' }); }
   done() { this.racing = false; this.broadcast({ k: 'done' }); }
   backToLobby() { this.racing = false; this.broadcast({ k: 'back' }); }
@@ -240,6 +276,7 @@ export class Room {
 
   close() {
     const p = this.peer;
+    clearTimeout(this.listT); this.relist = null;
     this.peer = null; this.racing = false;
     this.links.clear(); this.conn = null; this.members = [];
     if (p) try { p.destroy(); } catch { /* gone */ }

@@ -12,14 +12,14 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=f37d0e4.12142343';
-import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=f37d0e4.12142343';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=f37d0e4.12142343';
-import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=f37d0e4.12142343';
-import { CITY } from './cities.js?v=f37d0e4.12142343';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=f37d0e4.12142343';
-import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=f37d0e4.12142343';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=f37d0e4.12142343';
+import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=dbdd284.12150042';
+import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=dbdd284.12150042';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=dbdd284.12150042';
+import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=dbdd284.12150042';
+import { CITY } from './cities.js?v=dbdd284.12150042';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=dbdd284.12150042';
+import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=dbdd284.12150042';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=dbdd284.12150042';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
@@ -549,6 +549,15 @@ export function scCap(race, car) {
 }
 
 export const NO_INPUT = { steer: 0, thr: 0, brk: 0, boost: false, ot: false, sm: false };
+
+// A friend has left the race: the computer drives their car on from where it is. (On the host's screen,
+// where the computer's cars are driven; it tells the others where the car is, as it does for those.)
+export function handOver(race, car) {
+  if (!car || !car.human || car.local) return;
+  car.human = false; car.local = true; car.remote = null;
+  car.skill = AI_LEVELS[race.rules.aiLevel]; car.power = 0.6 + 0.4 * Math.min(1, car.skill);
+  car.prevI = car.i; car.pose0 = null; car.respawn = 0;
+}
 
 export function startLights(race) {
   if (race.phase !== 'grid') return;

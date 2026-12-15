@@ -1,6 +1,6 @@
 // Words on screen, in nine languages. English is built in; the others are
 // loaded when picked. t('key', { n: 1 }) fills {n}.
-import en from './locales/en.js?v=f37d0e4.12142343';
+import en from './locales/en.js?v=dbdd284.12150042';
 
 export const LANGS = [
   ['en', 'English', '🇬🇧'], ['tr', 'Türkçe', '🇹🇷'], ['fr', 'Français', '🇫🇷'], ['es', 'Español', '🇪🇸'],
@@ -20,7 +20,7 @@ export const onLang = (f) => listeners.add(f);
 
 export async function setLang(code) {
   if (!LANGS.some((l) => l[0] === code)) code = 'en';
-  try { table = code === 'en' ? en : (await import(`./locales/${code}.js?v=f37d0e4.12142343`)).default; lang = code; }
+  try { table = code === 'en' ? en : (await import(`./locales/${code}.js?v=dbdd284.12150042`)).default; lang = code; }
   catch { table = en; lang = 'en'; }
   try { localStorage.setItem(KEY, lang); } catch { /* storage unavailable */ }
   document.documentElement.lang = lang;

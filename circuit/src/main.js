@@ -1,26 +1,26 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=f37d0e4.12142343';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=f37d0e4.12142343';
-import { Globe } from './globe.js?v=f37d0e4.12142343';
-import { World } from './world.js?v=f37d0e4.12142343';
-import { Post } from './post.js?v=f37d0e4.12142343';
-import { Editor } from './editor.js?v=f37d0e4.12142343';
-import { Racer } from './racer.js?v=f37d0e4.12142343';
-import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=f37d0e4.12142343';
-import { XR } from './xr.js?v=f37d0e4.12142343';
-import { CITIES, CITY, flagOf } from './cities.js?v=f37d0e4.12142343';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=f37d0e4.12142343';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=f37d0e4.12142343';
-import { PIECES, build } from './track.js?v=f37d0e4.12142343';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=f37d0e4.12142343';
+import { THREE, drawLogo } from './gfx.js?v=dbdd284.12150042';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=dbdd284.12150042';
+import { Globe } from './globe.js?v=dbdd284.12150042';
+import { World } from './world.js?v=dbdd284.12150042';
+import { Post } from './post.js?v=dbdd284.12150042';
+import { Editor } from './editor.js?v=dbdd284.12150042';
+import { Racer } from './racer.js?v=dbdd284.12150042';
+import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=dbdd284.12150042';
+import { XR } from './xr.js?v=dbdd284.12150042';
+import { CITIES, CITY, flagOf } from './cities.js?v=dbdd284.12150042';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=dbdd284.12150042';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=dbdd284.12150042';
+import { PIECES, build } from './track.js?v=dbdd284.12150042';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=dbdd284.12150042';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=f37d0e4.12142343';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=f37d0e4.12142343';
-import { startLights, COLORS, AI_NAMES } from './sim.js?v=f37d0e4.12142343';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=f37d0e4.12142343';
-import { initAppInfo } from './appinfo.js?v=f37d0e4.12142343';
-import { LogoPad } from './logo.js?v=f37d0e4.12142343';
+import { PROP_ICONS } from './props.js?v=dbdd284.12150042';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=dbdd284.12150042';
+import { startLights, handOver, COLORS, AI_NAMES } from './sim.js?v=dbdd284.12150042';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=dbdd284.12150042';
+import { initAppInfo } from './appinfo.js?v=dbdd284.12150042';
+import { LogoPad } from './logo.js?v=dbdd284.12150042';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -841,7 +841,7 @@ function startRace(net = null) {
 racer.onExit = (where) => {
   if (room) {
     if (where === 'again' && room.isHost) return roomStart();
-    if (room.isHost) room.backToLobby();
+    if (room.isHost) room.backToLobby(); else if (where !== 'home') room.leaveRace();
     racer.stop();
     if (where === 'home') { leaveRoom(); show('home'); return; }
     show('editor');
@@ -867,6 +867,8 @@ function setupRoom(r) {
   };
   r.on.closed = () => { toast(t('hostLeft')); leaveRoom(); racer.stop(); show('home'); };
   r.on.emoji = (id, e) => popEmoji(id, e);
+  // (the host: a friend who leaves in the middle of a race – the computer takes their car on)
+  r.on.out = (id) => { const race = racer.race; if (race && race.phase !== 'done') handOver(race, race.cars.find((c) => c.id === id)); };
   if (!r.isHost) {
     r.on.circuit = (c) => { current.circuit = c; if (screen === 'editor') { editor.load(c); fillEditorUi(); } };
     r.on.start = (m) => {
@@ -885,6 +887,10 @@ function setupRoom(r) {
       const race = racer.race;
       if (!race) return;
       for (const a of list) { const car = race.cars.find((c) => c.id === a[0]); if (car && !car.local) unpackCar(car, a); }
+      // The start is the host's: lights that were missed (this screen was not ready when they were sent) come on
+      // now, and when the host's race is off, so is this one – nobody is left standing on the grid.
+      if ((m.phase === 'lights' || m.phase === 'race') && race.phase === 'grid') startLights(race);
+      if (m.phase === 'race' && race.phase === 'lights') race.lightsT = Math.max(race.lightsT, race.goAt);
       if (m.phase === 'done' && race.phase !== 'done') { race.phase = 'done'; race.leaderDone = true; }
       // the host's safety car (checked: it came over the network)
       const s = m.sc;
@@ -892,7 +898,7 @@ function setupRoom(r) {
         race.sc.state = s.state; race.sc.prog = s.prog; race.sc.v = Math.max(0, Math.min(80, s.v));
       }
     };
-    r.on.done = () => { if (racer.race) { racer.race.phase = 'done'; racer.race.leaderDone = true; } };
+    r.on.done = () => { if (racer.race) { racer.race.phase = 'done'; racer.race.leaderDone = true; } lobbyNote(); };
     r.on.back = () => { racer.stop(); show('editor'); editor.load(current.circuit); fillEditorUi(); showLobby(); };
   }
   updateRoomPill();
@@ -910,18 +916,19 @@ async function hostRoom() {
   showLobby();
 }
 
-async function joinRoom(code) {
-  if (!profile.name) return askProfile(() => joinRoom(code));
-  // (a few tries: the host's phone may have paused the game while they sent the link, and needs a moment
-  // to come back to the matchmaker)
+async function joinRoom(code, byLink = false) {
+  if (!profile.name) return askProfile(() => joinRoom(code, byLink));
+  // (by an invite link it keeps trying for a minute: the host's phone pauses the game while they are in WhatsApp
+  // or Messages sending the link, and is back at the matchmaker a moment after they return to the game. A code
+  // typed in gets a few tries: it may be mistyped, and a minute is long to wait to be told so.)
   let r = null;
   try {
     let c = null;
-    for (let tries = 0; ; tries++) {
+    for (let tries = 0, until = Date.now() + (byLink ? 60000 : 9000); ; tries++) {
       toast(t('connecting') + (tries ? ` (${tries + 1})` : ''), 30000);
       r = new Room();
       try { c = await r.join(code, profile); break; }
-      catch (e) { if (e.type === 'full' || e.message === 'bad code' || tries >= 3) throw e; console.warn('join, again:', e.type || e.message); r.close(); await new Promise((ok) => setTimeout(ok, 2500)); }
+      catch (e) { if (e.type === 'full' || e.message === 'bad code' || Date.now() > until) throw e; console.warn('join, again:', e.type || e.message); r.close(); await new Promise((ok) => setTimeout(ok, 2500)); }
     }
     if (!c) throw new Error('no circuit');
     $('#toast').hidden = true;
@@ -956,27 +963,49 @@ function renderMembers() {
   box.innerHTML = room.members.map((m) => `<div class="member"><span class="dot" style="background:${m.color}"></span>${esc(m.name)}${m.team ? ` <small class="team">${esc(m.team)}</small>` : ''}${m.number ? ` <small>#${m.number}</small>` : ''}${m.host ? ' 👑' : ''}${m.id === room.id ? ` (${t('you')})` : ''}</div>`).join('');
   const s = $('#lobby-start');
   if (s) s.disabled = false;
+  lobbyNote();
+}
+// under the players: who picks the circuit, or (to a friend who came while a race is on) that they are in the next one
+function lobbyNote() {
+  const el = $('#lobby-note');
+  if (el && room) el.textContent = t(room.isHost ? 'hostPicks' : room.racing ? 'raceOn' : 'waiting');
+}
+
+// An invite, ready to send: a line of text, the room's code and the link (last, so the chat shows it as a card).
+// WhatsApp takes it by its own link. Messages (iMessage on an iPhone, an iPad or a Mac; the text messages of an
+// Android phone) by an sms: link with no number, so the child's grown-up picks who it goes to: Apple wants the
+// text after "&", Android after "?". A computer that is not a Mac has no such app, and gets no such button.
+const APPLE = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent), ANDROID = /Android/.test(navigator.userAgent);
+function inviteLinks(code, url) {
+  const text = `🏁 ${t('inviteText', { code })}\n${url}`;
+  return {
+    text,
+    whatsapp: 'https://wa.me/?text=' + encodeURIComponent(text),
+    messages: APPLE ? 'sms:&body=' + encodeURIComponent(text) : ANDROID ? 'sms:?body=' + encodeURIComponent(text) : '',
+  };
 }
 
 function showLobby() {
   if (!room) return;
-  const url = room.inviteUrl();
+  const url = room.inviteUrl(), inv = inviteLinks(room.code, url);
   modal(`<h2>👫 <span data-t="friends"></span></h2>
     <div><small data-t="roomCode"></small></div>
     <div class="code-big">${room.code}</div>
-    <div class="row">
-      <button class="chip" id="lb-copy">🔗 <span data-t="copyLink"></span></button>
-      <a class="chip" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('🏁 ' + url)}">💬 <span data-t="whatsapp"></span></a>
+    <h3 data-t="inviteFriends"></h3>
+    <div class="row invite">
+      <a class="chip wa" id="lb-wa" target="_blank" rel="noopener" href="${esc(inv.whatsapp)}">🟢 <span data-t="whatsapp"></span></a>
+      ${inv.messages ? `<a class="chip im" id="lb-im" href="${esc(inv.messages)}">💬 <span data-t="${APPLE ? 'imessage' : 'sms'}"></span></a>` : ''}
       ${navigator.share ? `<button class="chip" id="lb-share">📤 <span data-t="invite"></span></button>` : ''}
+      <button class="chip" id="lb-copy">🔗 <span data-t="copyLink"></span></button>
     </div>
     <h3 data-t="players"></h3>
     <div class="members" id="lobby-members"></div>
     <div class="emoji-bar">${['👍', '😂', '😮', '🏁', '❤️'].map((e) => `<button data-e="${e}">${e}</button>`).join('')}</div>
-    ${room.isHost ? `<p data-t="hostPicks"></p>` : `<p data-t="waiting"></p>`}
+    <p id="lobby-note"></p>
     <div class="row">${room.isHost ? `<button class="big go" id="lobby-start" data-t="startRace"></button>` : ''}<button class="big" data-close data-t="close"></button><button class="big" id="lb-leave" data-t="leave"></button></div>`, (b, close) => {
     renderMembers();
     $('#lb-copy', b).addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); toast(t('linkCopied')); } catch { prompt('', url); } });
-    $('#lb-share', b)?.addEventListener('click', () => navigator.share({ title: t('appName'), url }).catch(() => {}));
+    $('#lb-share', b)?.addEventListener('click', () => navigator.share({ title: t('appName'), text: `🏁 ${t('inviteText', { code: room.code })}`, url }).catch(() => {}));
     $$('[data-e]', b).forEach((x) => x.addEventListener('click', () => room.emoji(x.dataset.e)));
     $('#lobby-start', b)?.addEventListener('click', () => { close(); roomStart(); });
     $('#lb-leave', b).addEventListener('click', () => { close(); leaveRoom(); show('home'); });
@@ -1094,7 +1123,7 @@ async function fromAddress() {
     if (c) { leaveRoom(); racer.stop(); await busy('busy_build', () => openEditor(sanitizeCircuit(c), null)); toast(t('sharedCircuit')); }
   } else if (h.startsWith('room=') && !room) {
     racer.stop();
-    joinRoom(h.slice(5));
+    joinRoom(h.slice(5), true);
   }
 }
 
@@ -1137,7 +1166,11 @@ appInfo.bind($('#ver-tag'), { label: true });
 
 addEventListener('pointerdown', () => unlock(), { once: true });
 // back in the game (after sending an invite, say): a host whose phone dropped the matchmaker rejoins it at once
-document.addEventListener('visibilitychange', () => { if (!document.hidden && room?.isHost && room.peer?.disconnected) try { room.peer.reconnect(); } catch { /* closed */ } });
+let hiddenAt = 0;
+const backInFront = () => { if (document.hidden) { hiddenAt = Date.now(); return; } if (room) room.wake(hiddenAt ? Date.now() - hiddenAt : 0); hiddenAt = 0; };
+document.addEventListener('visibilitychange', backInFront);
+addEventListener('pageshow', backInFront);
+addEventListener('online', () => { if (room) room.wake(); });
 // (a phone seldom says a page is being closed: the circuit is saved when the page goes out of sight, too)
 addEventListener('beforeunload', saveNow);
 addEventListener('pagehide', saveNow);
