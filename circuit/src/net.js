@@ -1,8 +1,15 @@
 // Racing with friends: rooms, peer to peer, as in caput and billiards. The
 // player who creates a room hosts it in their browser (its 4-letter code is
 // the invite); everyone else connects straight to them over WebRTC, through
-// PeerJS's public broker. No server of ours is involved, and there is no
-// public room list – rooms are joined by code or invite link.
+// PeerJS's public broker.
+//
+// A room has a name and its host says who can join (and can change it while
+// the room is open): 'public' – it is in the room list (lobby.js) and anyone
+// can come in; 'password' – listed with a lock, and the host lets in only who
+// sends the password (an invite link carries it); 'private' – friends only:
+// not listed, joined by its code or invite link, as every room was before
+// there was a list. The list is kept by our Worker (cloud/); a room never
+// waits for it, and without it is simply not listed.
 //
 // The host owns the room: who is in it, the circuit, the rules, when the race
 // starts and ends, and the computer cars. Every player drives their own car
@@ -10,22 +17,29 @@
 // host tells everybody where every car is.
 //
 // Messages are JSON over PeerJS's reliable channel:
-//   guest → host  hello {name, color}   car {s}   out   emoji {e}
-//   host → guest  welcome {id, members, circuit, racing}  members {list}  circuit {code}
-//                 start {seed, players}  lights  cars {list, phase}  done  back  emoji {id, e}
+//   guest → host  hello {name, color, pass}   car {s}   out   emoji {e}
+//   host → guest  welcome {id, members, circuit, racing, name, access}  members {list}  circuit {code}
+//                 room {name, access, pass}  start {seed, players}  lights  cars {list, phase}  done  back
+//                 emoji {id, e}  full {why}  refused {why}
 //
 // The broker is only the matchmaker: it is needed while someone joins, and a phone drops it whenever the
 // game is not in front (the host has gone to WhatsApp to send the invite). So losing it never ends a
 // room: the players already in stay connected to each other, and the host goes back to it by itself.
-import { cleanPlayerName, cleanTeamName, cleanNumber } from './names.js?v=dbdd284.12150042';
-import { encodeCircuit, decodeCircuit } from './circuit.js?v=dbdd284.12150042';
-import { COMPOUNDS } from './rules.js?v=dbdd284.12150042';
+import { cleanPlayerName, cleanTeamName, cleanNumber, cleanRoomName } from './names.js?v=28c2355.12150847';
+import { iceServers } from './cloud.js?v=28c2355.12150847';
+import { LobbyLink } from './lobby.js?v=28c2355.12150847';
+import { encodeCircuit, decodeCircuit } from './circuit.js?v=28c2355.12150847';
+import { COMPOUNDS } from './rules.js?v=28c2355.12150847';
 
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
 const PEER_PREFIX = 'circuitmaker-v1-';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const MAX_MEMBERS = 8;
+export const ACCESS = ['public', 'password', 'private'];
+export const cleanPass = (p) => String(p ?? '').trim().slice(0, 20);
+// all that players can say to each other (a host passes nothing else on)
+export const ROOM_EMOJIS = ['👍', '😂', '😮', '🏁', '❤️'];
 const SEND_EVERY = 1 / 15;
 const TYRES = Object.keys(COMPOUNDS);
 
@@ -43,9 +57,11 @@ function loadPeer() {
   }
   return lib;
 }
-function openPeer(Peer, id) {
+async function openPeer(Peer, id) {
+  // (STUN, and a relay where the Worker has one to give: cloud.js)
+  const ice = await iceServers();
   return new Promise((resolve, reject) => {
-    const peer = new Peer(id, { debug: 0, config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }] } });
+    const peer = new Peer(id, { debug: 0, config: { iceServers: ice } });
     // (these two are for the opening only: an error later on – the broker lost, say – must not end the room)
     const failed = (e) => { clearTimeout(timer); peer.off('open', opened); peer.destroy(); reject(e); };
     const opened = () => { clearTimeout(timer); peer.off('error', failed); peer.on('error', (e) => console.warn('peer:', e.type || e.message || e)); resolve(peer); };
@@ -116,11 +132,18 @@ export class Room {
     this.on = {};                    // members, circuit, start, lights, cars, done, closed, emoji, status
     this.carsIn = new Map();         // host: latest packed car from each guest
     this.sendT = 0;
+    this.name = ''; this.access = 'private'; this.pass = '';   // the room's name, who can join, the password
+    this.city = '';                  // host: the city its circuit is in (for the list)
+    this.lobby = null;               // host: its place in the room list
+    this.wrong = 0; this.lockedUntil = 0;
   }
+  // 'ok': the Lobby has it (and lists it, unless it is friends only) · 'wait': it is being asked · 'busy': too
+  // many rooms from this network · 'none': it cannot be reached
+  get listed() { return this.lobby ? this.lobby.state : 'none'; }
   emit(k, ...a) { if (this.on[k]) this.on[k](...a); }
   get open() { return !!this.peer; }
 
-  async host(me, circuit) {
+  async host(me, circuit, opts = {}) {
     const Peer = await loadPeer();
     for (let tries = 0; tries < 4; tries++) {
       const code = newCode();
@@ -131,10 +154,37 @@ export class Room {
     this.isHost = true; this.id = 'h';
     this.members = [{ id: 'h', name: cleanPlayerName(me.name) || 'Host', color: me.color, host: true, team: cleanTeamName(me.team), number: cleanNumber(me.number) }];
     this.circuitCode = await encodeCircuit(circuit);
+    this.city = String(circuit.city || '');
+    this.name = cleanRoomName(opts.name) || `Room ${this.code}`;
+    this.pass = cleanPass(opts.pass);
+    this.access = ACCESS.includes(opts.access) && (opts.access !== 'password' || this.pass) ? opts.access : 'private';
+    if (this.access !== 'password') this.pass = '';
     this.peer.on('connection', (conn) => this.accept(conn));
     this.stayListed();
+    // (the room is open now; the list hears of it when the Lobby answers, and the room does not wait)
+    this.lobby = new LobbyLink((state) => this.emit('listed', state));
+    this.list();
+    this.lobby.open();
     this.emit('members', this.members);
     return this.code;
+  }
+
+  // The room's line in the list (lobby.js sends it on when it has changed). A friends-only room says only
+  // that it is there and how many are in it: it counts towards the people online, and is never listed.
+  list() {
+    if (!this.lobby) return;
+    const hidden = this.access === 'private';
+    this.lobby.update({ code: this.code, name: hidden ? '' : this.name, players: this.members.length, max: MAX_MEMBERS, locked: this.access === 'password', live: !!this.racing, hidden, city: hidden ? '' : this.city });
+  }
+  // the host changes who can join, while the room is open (those in it stay; they are told, for their invite links)
+  setAccess(access, pass = '') {
+    if (!this.isHost || !ACCESS.includes(access)) return false;
+    pass = access === 'password' ? cleanPass(pass) : '';
+    if (access === 'password' && !pass) return false;
+    this.access = access; this.pass = pass; this.wrong = 0; this.lockedUntil = 0;
+    this.list();
+    this.broadcast({ k: 'room', name: this.name, access, pass });
+    return true;
   }
 
   // The host, off the broker: back to it, under the same code, as often as it takes (at once, then after
@@ -154,6 +204,8 @@ export class Room {
     if (!this.isHost || !peer || peer.destroyed) return;
     if (!peer.disconnected && awayMs > 4000) { try { peer.disconnect(); } catch { /* closed */ } }
     if (this.relist) this.relist();
+    // (and its place in the room list, which a host that went silent has lost)
+    if (this.lobby) this.lobby.wake(awayMs);
   }
 
   accept(conn) {
@@ -162,6 +214,18 @@ export class Room {
       if (!m || typeof m !== 'object') return;
       if (m.k === 'hello' && !link) {
         if (this.members.length >= MAX_MEMBERS) { conn.send({ k: 'full' }); setTimeout(() => conn.close(), 300); return; }
+        // (too many people racing online, says the Lobby: nobody new until there is room again)
+        if (this.lobby && this.lobby.full) { conn.send({ k: 'full', why: 'online' }); setTimeout(() => conn.close(), 300); return; }
+        // A room with a password: only who sends it comes in. (Twenty wrong ones in a row and nobody is
+        // let in for a minute, so it cannot be found by trying them all.)
+        if (this.access === 'password') {
+          const now = Date.now();
+          if (now < this.lockedUntil || cleanPass(m.pass) !== this.pass) {
+            if (now >= this.lockedUntil && ++this.wrong >= 20) { this.wrong = 0; this.lockedUntil = now + 60000; }
+            conn.send({ k: 'refused', why: 'pass' }); setTimeout(() => conn.close(), 300); return;
+          }
+          this.wrong = 0;
+        }
         const id = 'g' + Math.random().toString(36).slice(2, 8);
         const used = new Set(this.members.map((x) => x.color));
         let color = /^#[0-9a-f]{6}$/i.test(m.color) && !used.has(m.color) ? m.color : null;
@@ -173,8 +237,9 @@ export class Room {
         this.links.set(id, link);
         this.members.push(member);
         // (racing: a race is on; they are in the room and race in the next one)
-        conn.send({ k: 'welcome', id, members: this.members, circuit: this.circuitCode, racing: !!this.racing });
+        conn.send({ k: 'welcome', id, members: this.members, circuit: this.circuitCode, racing: !!this.racing, name: this.name, access: this.access });
         this.broadcast({ k: 'members', list: this.members });
+        this.list();
         this.emit('members', this.members, { joined: member.name });
         return;
       }
@@ -182,7 +247,7 @@ export class Room {
       if (m.k === 'car' && Array.isArray(m.s) && m.s[0] === link.member.id && !link.out) this.carsIn.set(link.member.id, m.s);
       // (out: they have left the race, not the room)
       if (m.k === 'out' && !link.out) { link.out = true; this.carsIn.delete(link.member.id); this.emit('out', link.member.id); }
-      if (m.k === 'emoji') { const e = String(m.e || '').slice(0, 4); this.broadcast({ k: 'emoji', id: link.member.id, e }); this.emit('emoji', link.member.id, e); }
+      if (m.k === 'emoji' && ROOM_EMOJIS.includes(m.e)) { this.broadcast({ k: 'emoji', id: link.member.id, e: m.e }); this.emit('emoji', link.member.id, m.e); }
     });
     const gone = () => {
       if (!link) return;
@@ -190,6 +255,7 @@ export class Room {
       this.members = this.members.filter((x) => x.id !== link.member.id);
       this.carsIn.delete(link.member.id);
       this.broadcast({ k: 'members', list: this.members });
+      this.list();
       this.emit('members', this.members, { left: link.member.name });
       this.emit('out', link.member.id);
       link = null;
@@ -200,23 +266,28 @@ export class Room {
 
   broadcast(m) { for (const { conn } of this.links.values()) if (conn.open) conn.send(m); }
 
-  async join(code, me) {
+  async join(code, me, pass = '') {
     code = cleanCode(code);
     if (code.length !== 4) throw new Error('bad code');
     const Peer = await loadPeer();
     this.peer = await openPeer(Peer, PEER_PREFIX + code + '-' + Math.random().toString(36).slice(2, 10));
-    this.code = code; this.isHost = false;
+    this.code = code; this.isHost = false; this.pass = cleanPass(pass);
     return new Promise((resolve, reject) => {
       const conn = this.peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'json' });
       this.conn = conn;
       const timer = setTimeout(() => { reject(new Error('timeout')); this.close(); }, 12000);
-      conn.on('open', () => conn.send({ k: 'hello', name: me.name, color: me.color, team: me.team, number: me.number }));
+      conn.on('open', () => conn.send({ k: 'hello', name: me.name, color: me.color, team: me.team, number: me.number, pass: this.pass }));
       const take = async (m) => {
         if (!m || typeof m !== 'object') return;
-        if (m.k === 'full') { clearTimeout(timer); reject(Object.assign(new Error('full'), { type: 'full' })); this.close(); return; }
+        if (m.k === 'full') { clearTimeout(timer); reject(Object.assign(new Error('full'), { type: m.why === 'online' ? 'online' : 'full' })); this.close(); return; }
+        // (the room has a password, and ours was not it)
+        if (m.k === 'refused') { clearTimeout(timer); reject(Object.assign(new Error('refused'), { type: 'pass' })); this.close(); return; }
         if (m.k === 'welcome') {
           clearTimeout(timer);
           this.id = String(m.id); this.members = cleanMembers(m.members); this.racing = m.racing === true;
+          this.name = cleanRoomName(m.name) || `Room ${code}`;
+          this.access = ACCESS.includes(m.access) ? m.access : 'private';
+          if (this.access !== 'password') this.pass = '';
           const circuit = await decodeCircuit(m.circuit).catch(() => null);
           resolve(circuit);
           this.emit('members', this.members);
@@ -225,11 +296,12 @@ export class Room {
         if (m.k === 'members') m.list = cleanMembers(m.list);
         if (m.k === 'members') { const before = new Set(this.members.map((x) => x.id)); this.members = m.list; const j = m.list.find((x) => !before.has(x.id)); this.emit('members', this.members, j ? { joined: j.name } : {}); }
         if (m.k === 'circuit') { const c = await decodeCircuit(m.code).catch(() => null); if (c) this.emit('circuit', c); }
+        if (m.k === 'room' && ACCESS.includes(m.access)) { this.name = cleanRoomName(m.name) || this.name; this.access = m.access; this.pass = m.access === 'password' ? cleanPass(m.pass) : ''; this.emit('room'); }
         if (m.k === 'start') { this.racing = true; this.emit('start', m); }
         if (m.k === 'lights') this.emit('lights');
         if (m.k === 'cars' && Array.isArray(m.list)) this.emit('cars', m.list, m);
         if (m.k === 'done') { this.racing = false; this.emit('done'); }
-        if (m.k === 'emoji') this.emit('emoji', m.id, String(m.e || '').slice(0, 4));
+        if (m.k === 'emoji' && ROOM_EMOJIS.includes(m.e)) this.emit('emoji', String(m.id), m.e);
         if (m.k === 'back') { this.racing = false; this.emit('back'); }
       };
       // One after the other, in the order they were sent: a circuit takes a moment to unpack, and the start
@@ -248,14 +320,15 @@ export class Room {
     if (!this.isHost) return;
     this.circuitCode = await encodeCircuit(c);
     this.broadcast({ k: 'circuit', code: this.circuitCode });
+    if (this.city !== c.city) { this.city = String(c.city || ''); this.list(); }
   }
-  startRace(seed, players, aiNames = []) { this.racing = true; this.carsIn.clear(); for (const l of this.links.values()) l.out = false; this.broadcast({ k: 'start', seed, players, aiNames }); }
+  startRace(seed, players, aiNames = []) { this.racing = true; this.carsIn.clear(); for (const l of this.links.values()) l.out = false; this.broadcast({ k: 'start', seed, players, aiNames }); this.list(); }
   // a guest, out of the race but still in the room (back in the editor): the host's computer drives their car on
   leaveRace() { if (!this.isHost && this.conn?.open) this.conn.send({ k: 'out' }); }
   lights() { this.broadcast({ k: 'lights' }); }
-  done() { this.racing = false; this.broadcast({ k: 'done' }); }
-  backToLobby() { this.racing = false; this.broadcast({ k: 'back' }); }
-  emoji(e) { if (this.isHost) { this.broadcast({ k: 'emoji', id: 'h', e }); this.emit('emoji', 'h', e); } else if (this.conn?.open) this.conn.send({ k: 'emoji', e }); }
+  done() { this.racing = false; this.broadcast({ k: 'done' }); this.list(); }
+  backToLobby() { this.racing = false; this.broadcast({ k: 'back' }); this.list(); }
+  emoji(e) { if (!ROOM_EMOJIS.includes(e)) return; if (this.isHost) { this.broadcast({ k: 'emoji', id: 'h', e }); this.emit('emoji', 'h', e); } else if (this.conn?.open) this.conn.send({ k: 'emoji', e }); }
 
   // every frame of a race: send what this screen drives, take in the others
   tick(dt, race) {
@@ -277,6 +350,7 @@ export class Room {
   close() {
     const p = this.peer;
     clearTimeout(this.listT); this.relist = null;
+    if (this.lobby) { this.lobby.close(); this.lobby = null; }
     this.peer = null; this.racing = false;
     this.links.clear(); this.conn = null; this.members = [];
     if (p) try { p.destroy(); } catch { /* gone */ }
@@ -284,7 +358,8 @@ export class Room {
 
   inviteUrl() {
     const u = new URL(location.href);
-    u.hash = 'room=' + this.code;
+    // (a room with a password: the link carries it, so who gets the invite is not asked for it)
+    u.hash = 'room=' + this.code + (this.access === 'password' && this.pass ? '&pass=' + encodeURIComponent(this.pass) : '');
     u.search = '';
     return u.toString();
   }

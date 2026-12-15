@@ -1,7 +1,22 @@
 {
   "app": "Circuit Maker",
-  "upTo": "8573a28428cbf29f5f71b7f932c94d5c698db77e",
+  "upTo": "69f17efd7e6323eb52746995511473e26f38e8aa",
   "entries": [
+    {
+      "date": "2026-12-15",
+      "at": "2026-12-15T08:47:03.724Z",
+      "commit": "69f17efd7e6323eb52746995511473e26f38e8aa",
+      "features": [
+        "Race with friends now opens a room panel where you can create a named room, join by code, or pick an open room from a list.",
+        "Hosts can choose who can join a room: everyone, password only, or friends only, and can change it while the room is open."
+      ],
+      "changes": [
+        "Password rooms show a lock in the list, and their invite link includes the password.",
+        "Friends-only rooms are not listed and can be joined only with the code or invite link."
+      ],
+      "improvements": [],
+      "fixes": []
+    },
     {
       "date": "2026-12-15",
       "at": "2026-12-15T00:42:04.485Z",

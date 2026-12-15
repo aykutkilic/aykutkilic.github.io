@@ -1,26 +1,27 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=dbdd284.12150042';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=dbdd284.12150042';
-import { Globe } from './globe.js?v=dbdd284.12150042';
-import { World } from './world.js?v=dbdd284.12150042';
-import { Post } from './post.js?v=dbdd284.12150042';
-import { Editor } from './editor.js?v=dbdd284.12150042';
-import { Racer } from './racer.js?v=dbdd284.12150042';
-import { Room, cleanCode, unpackCar, cleanAiNames } from './net.js?v=dbdd284.12150042';
-import { XR } from './xr.js?v=dbdd284.12150042';
-import { CITIES, CITY, flagOf } from './cities.js?v=dbdd284.12150042';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=dbdd284.12150042';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=dbdd284.12150042';
-import { PIECES, build } from './track.js?v=dbdd284.12150042';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=dbdd284.12150042';
+import { THREE, drawLogo } from './gfx.js?v=28c2355.12150847';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=28c2355.12150847';
+import { Globe } from './globe.js?v=28c2355.12150847';
+import { World } from './world.js?v=28c2355.12150847';
+import { Post } from './post.js?v=28c2355.12150847';
+import { Editor } from './editor.js?v=28c2355.12150847';
+import { Racer } from './racer.js?v=28c2355.12150847';
+import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS } from './net.js?v=28c2355.12150847';
+import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=28c2355.12150847';
+import { XR } from './xr.js?v=28c2355.12150847';
+import { CITIES, CITY, flagOf } from './cities.js?v=28c2355.12150847';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=28c2355.12150847';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=28c2355.12150847';
+import { PIECES, build } from './track.js?v=28c2355.12150847';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=28c2355.12150847';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=dbdd284.12150042';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=dbdd284.12150042';
-import { startLights, handOver, COLORS, AI_NAMES } from './sim.js?v=dbdd284.12150042';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=dbdd284.12150042';
-import { initAppInfo } from './appinfo.js?v=dbdd284.12150042';
-import { LogoPad } from './logo.js?v=dbdd284.12150042';
+import { PROP_ICONS } from './props.js?v=28c2355.12150847';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=28c2355.12150847';
+import { startLights, handOver, COLORS, AI_NAMES } from './sim.js?v=28c2355.12150847';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=28c2355.12150847';
+import { initAppInfo } from './appinfo.js?v=28c2355.12150847';
+import { LogoPad } from './logo.js?v=28c2355.12150847';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -423,12 +424,8 @@ $('#city-search').addEventListener('input', (e) => {
 });
 $('#btn-saves').addEventListener('click', showSaves);
 $('#btn-team').addEventListener('click', () => askProfile());
-$('#btn-join').addEventListener('click', () => {
-  modal(`<h2>👫 <span data-t="joinFriend"></span></h2><input class="text-in" id="jn-code" maxlength="4" data-tp="enterCode" style="text-transform:uppercase;letter-spacing:8px;text-align:center;font-size:34px"><div class="row"><button class="big go" id="jn-go" data-t="join"></button><button class="big" data-close data-t="cancel"></button></div>`, (b, close) => {
-    $('#jn-code', b).focus();
-    $('#jn-go', b).addEventListener('click', () => { const c = cleanCode($('#jn-code', b).value); if (c.length === 4) { close(); joinRoom(c); } });
-  });
-});
+// (in a room already – its host can be at the globe, by the city button – it is that room's dialog)
+$('#btn-join').addEventListener('click', () => (room ? showLobby() : showRooms()));
 $('#btn-lang').addEventListener('click', () => {
   modal(`<h2>🌐 <span data-t="language"></span></h2><div class="langs">${LANGS.map(([c, n, f]) => `<button data-l="${c}" class="${c === getLang() ? 'on' : ''}">${f} ${n}</button>`).join('')}</div>`, (b, close) => {
     $$('[data-l]', b).forEach((x) => x.addEventListener('click', async () => { await setLang(x.dataset.l); close(); }));
@@ -532,7 +529,7 @@ $('#ed-sponsor').addEventListener('click', showSponsor);
 $('#ed-rules').addEventListener('click', showRules);
 $('#ed-race').addEventListener('click', () => startRace());
 $('#ed-share').addEventListener('click', shareCircuit);
-$('#ed-friends').addEventListener('click', () => (room ? showLobby() : hostRoom()));
+$('#ed-friends').addEventListener('click', () => (room ? showLobby() : askRoom()));
 $('#ed-room').addEventListener('click', showLobby);
 $('#ed-pitreq').addEventListener('click', () => editor.change([], (c) => { c.rules.pitRequired = !c.rules.pitRequired; }));
 $('#ed-autokerb').addEventListener('click', () => editor.change(['track'], (c) => { c.autoKerbs = !c.autoKerbs; }));
@@ -858,6 +855,8 @@ racer.onExit = (where) => {
 // ---- rooms --------------------------------------------------------------------------------------
 
 function setupRoom(r) {
+  // (never two rooms at once: one left behind would stay open, and in the list, with nobody in it)
+  if (room && room !== r) room.close();
   room = r;
   r.on.members = (list, info = {}) => {
     if (info.joined) toast(t('joinedMsg', { name: info.joined }));
@@ -866,6 +865,9 @@ function setupRoom(r) {
     if (!$('#modal').hidden && $('#lobby-members')) renderMembers();
   };
   r.on.closed = () => { toast(t('hostLeft')); leaveRoom(); racer.stop(); show('home'); };
+  // (its place in the room list changed, or the host changed who can join: the room's dialog says so)
+  r.on.listed = () => lobbyAccess();
+  r.on.room = () => { if (!$('#modal').hidden && $('#lobby-members')) showLobby(); };
   r.on.emoji = (id, e) => popEmoji(id, e);
   // (the host: a friend who leaves in the middle of a race – the computer takes their car on)
   r.on.out = (id) => { const race = racer.race; if (race && race.phase !== 'done') handOver(race, race.cars.find((c) => c.id === id)); };
@@ -904,31 +906,147 @@ function setupRoom(r) {
   updateRoomPill();
 }
 
-async function hostRoom() {
-  if (!profile.name) return askProfile(hostRoom);
+// ---- the room panel: create a room, join one by its code, or pick one from the list of open rooms ----
+
+let roomsTimer = 0;
+function showRooms() {
+  modal(`<h2>👫 <span data-t="friends"></span></h2>
+    <div class="row"><button class="big go" id="rm-create">➕ <span data-t="createRoom"></span></button></div>
+    <h3 data-t="joinFriend"></h3>
+    <div class="row code-row"><input class="text-in" id="jn-code" maxlength="4" data-tp="enterCode" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="big" id="jn-go" data-t="join"></button></div>
+    ${lobbyAvailable() ? `<h3 class="rooms-head"><span data-t="openRooms"></span><span id="rm-count"></span><button class="icon" id="rm-refresh" data-tt="refresh">🔄</button></h3><div class="rooms" id="rm-list"><p data-t="connecting"></p></div>` : ''}
+    <div class="row"><button class="big" data-close data-t="close"></button></div>`, (b, close) => {
+    $('#rm-create', b).addEventListener('click', () => { close(); askRoom(); });
+    const go = () => { const c = cleanCode($('#jn-code', b).value); if (c.length === 4) { close(); joinRoom(c); } else $('#jn-code', b).focus(); };
+    $('#jn-go', b).addEventListener('click', go);
+    $('#jn-code', b).addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    $('#rm-refresh', b)?.addEventListener('click', () => loadRooms());
+    $('#rm-list', b)?.addEventListener('click', (e) => {
+      const x = e.target.closest('[data-code]');
+      if (!x || x.disabled) return;
+      close();
+      // (a room with a lock: its password is asked for first)
+      if (x.dataset.locked) askPass(x.dataset.code, false, true); else joinRoom(x.dataset.code, false, '', true);
+    });
+    loadRooms();
+  });
+}
+// The list, fetched now and every 8 s for as long as it is on the screen (and the game is in front).
+async function loadRooms() {
+  clearTimeout(roomsTimer);
+  if (!$('#rm-list')) return;
+  let data = null;
+  if (!document.hidden) {
+    try { data = await fetchRooms(); } catch (e) { console.warn('rooms:', e.message); }
+    const box = $('#rm-list');
+    if (!box) return;
+    renderRooms(box, data);
+  }
+  clearTimeout(roomsTimer);
+  roomsTimer = setTimeout(loadRooms, 8000);
+}
+function renderRooms(box, data) {
+  const rooms = data && Array.isArray(data.rooms) ? data.rooms.filter((r) => r && /^[A-Z]{4}$/.test(r.code) && (!room || r.code !== room.code)).slice(0, 60) : null;
+  const count = $('#rm-count');
+  if (count) count.textContent = rooms && rooms.length ? ` · ${rooms.length}` : '';
+  if (!rooms) { box.innerHTML = `<p>${esc(t('roomsError'))}</p>`; return; }
+  if (!rooms.length) { box.innerHTML = `<p>${esc(t('noRooms'))}</p>`; return; }
+  // (everything here was written by other people: shown as text, and the name is cleaned again)
+  box.innerHTML = rooms.map((r) => {
+    const city = CITY[r.city], n = Math.max(1, r.players | 0), max = Math.max(2, r.max | 0), full = n >= max || data.full;
+    return `<button class="room-item" data-code="${r.code}"${r.locked ? ' data-locked="1"' : ''}${full ? ' disabled' : ''}>
+      <span class="rn">${city ? flagOf(city.cc) + ' ' : ''}${esc(cleanRoomName(r.name) || r.code)}<small>${city ? esc(city.name) : ''}${r.live ? `${city ? ' · ' : ''}🏁 ${esc(t('racingNow'))}` : ''}</small></span>
+      <span class="rp">${r.locked ? '🔒 ' : ''}${n}/${max}</span></button>`;
+  }).join('');
+}
+
+// A new room: its name, who can join and, from the globe, the circuit it opens with (the host can go on
+// drawing it in the room: everyone sees the changes).
+const ACCESS_ICON = { public: '🌍', password: '🔒', private: '👫' };
+const ACCESS_KEY = { public: 'accPublic', password: 'accPassword', private: 'accPrivate' };
+const accessChips = (on) => `<div class="seg acc">${['public', 'password', 'private'].map((a) => `<button class="${a === on ? 'on' : ''}" data-acc="${a}">${ACCESS_ICON[a]} <span data-t="${ACCESS_KEY[a]}"></span></button>`).join('')}</div>`;
+function askRoom() {
+  if (!profile.name) return askProfile(askRoom);
+  if (room) return showLobby();
+  // (in the editor with a circuit of one's own: the room opens with that one)
+  const here = screen === 'editor' && current && !editor.readOnly;
+  const saves = here ? [] : readSaves().filter((q) => q.road).slice(0, 40);
+  let access = ['public', 'password', 'private'].includes(keep.get('cm-room-access')) ? keep.get('cm-room-access') : 'public';
+  modal(`<h2>➕ <span data-t="createRoom"></span></h2>
+    <h3 data-t="roomName"></h3>
+    <input class="text-in" id="cr-name" maxlength="28" value="${esc(cleanRoomName(t('roomOf', { name: profile.name })))}">
+    <h3 data-t="whoCanJoin"></h3>
+    ${accessChips(access)}
+    <p class="note" id="cr-hint"></p>
+    <input class="text-in" id="cr-pass" maxlength="20" autocomplete="off" data-tp="password" hidden>
+    ${here ? '' : `<h3 data-t="pickCircuit"></h3><select class="text-in" id="cr-circuit">
+      ${saves.map((q) => `<option value="s:${esc(q.id)}">${CITY[q.city] ? flagOf(CITY[q.city].cc) + ' ' : ''}${esc(q.name || t('untitled'))}</option>`).join('')}
+      ${TEMPLATE_ORDER.map((id) => `<option value="t:${id}">${TEMPLATES[id].icon} ${esc(t('tpl_' + id))} (${esc(t('examples'))})</option>`).join('')}</select>`}
+    <p class="err" id="cr-err"></p>
+    <div class="row"><button class="big go" id="cr-ok" data-t="createRoom"></button><button class="big" data-close data-t="cancel"></button></div>`, (b, close) => {
+    const sync = () => {
+      $$('[data-acc]', b).forEach((x) => x.classList.toggle('on', x.dataset.acc === access));
+      $('#cr-hint', b).textContent = t(ACCESS_KEY[access] + 'Hint');
+      $('#cr-pass', b).hidden = access !== 'password';
+    };
+    $$('[data-acc]', b).forEach((x) => x.addEventListener('click', () => { access = x.dataset.acc; sync(); if (access === 'password') $('#cr-pass', b).focus(); }));
+    sync();
+    $('#cr-ok', b).addEventListener('click', async () => {
+      const typed = $('#cr-name', b).value.trim(), name = cleanRoomName(typed), pass = cleanPass($('#cr-pass', b).value);
+      if (typed && !name) { $('#cr-err', b).textContent = t('nameBad'); $('#cr-name', b).focus(); return; }
+      if (access === 'password' && !pass) { $('#cr-err', b).textContent = t('typePassword'); $('#cr-pass', b).focus(); return; }
+      const pick = $('#cr-circuit', b)?.value || '';
+      keep.set('cm-room-access', access);
+      close();
+      if (!here && !(await openForRoom(pick))) { toast(t('joinFailed')); return; }
+      hostRoom({ name, access, pass });
+    });
+  });
+}
+// The circuit a room made from the globe opens with: one of one's own, or an example laid out in a city
+// (the one picked on the globe, else the one last built in, else any).
+async function openForRoom(pick) {
+  if (pick.startsWith('s:')) {
+    const q = readSaves().find((x) => x.id === pick.slice(2)), c = q && (await openSave(q));
+    if (!c) return false;
+    await busy('busy_build', () => openEditor(c, q.id));
+    return true;
+  }
+  const tpl = TEMPLATES[pick.slice(2)] ? pick.slice(2) : TEMPLATE_ORDER[0];
+  const city = pickedCity || CITY[readSaves()[0]?.city] || CITIES[(Math.random() * CITIES.length) | 0];
+  const c = newCircuit(city.id);
+  c.name = cleanRoomName(`${city.name} GP`) || '';
+  await busy('busy_build', () => { openEditor(c, null); editor.applyTemplate(tpl); setTool('move'); });
+  return true;
+}
+
+async function hostRoom(opts = {}) {
+  if (!profile.name) return askProfile(() => hostRoom(opts));
   toast(t('connecting'), 4000);
   const r = new Room();
   try {
-    await r.host(profile, current.circuit);
+    await r.host(profile, current.circuit, opts);
   } catch (e) { console.warn(e); toast(t('joinFailed')); return; }
   $('#toast').hidden = true;
   setupRoom(r);
   showLobby();
 }
 
-async function joinRoom(code, byLink = false) {
-  if (!profile.name) return askProfile(() => joinRoom(code, byLink));
+// pass: the room's password (from an invite link, or typed); listed: picked from the room list
+async function joinRoom(code, byLink = false, pass = '', listed = false) {
+  if (!profile.name) return askProfile(() => joinRoom(code, byLink, pass, listed));
   // (by an invite link it keeps trying for a minute: the host's phone pauses the game while they are in WhatsApp
   // or Messages sending the link, and is back at the matchmaker a moment after they return to the game. A code
   // typed in gets a few tries: it may be mistyped, and a minute is long to wait to be told so.)
   let r = null;
+  const final = (e) => ['full', 'online', 'pass'].includes(e.type) || e.message === 'bad code';
   try {
     let c = null;
     for (let tries = 0, until = Date.now() + (byLink ? 60000 : 9000); ; tries++) {
       toast(t('connecting') + (tries ? ` (${tries + 1})` : ''), 30000);
       r = new Room();
-      try { c = await r.join(code, profile); break; }
-      catch (e) { if (e.type === 'full' || e.message === 'bad code' || Date.now() > until) throw e; console.warn('join, again:', e.type || e.message); r.close(); await new Promise((ok) => setTimeout(ok, 2500)); }
+      try { c = await r.join(code, profile, pass); break; }
+      catch (e) { if (final(e) || Date.now() > until) throw e; console.warn('join, again:', e.type || e.message); r.close(); await new Promise((ok) => setTimeout(ok, 2500)); }
     }
     if (!c) throw new Error('no circuit');
     $('#toast').hidden = true;
@@ -938,8 +1056,24 @@ async function joinRoom(code, byLink = false) {
   } catch (e) {
     console.warn(e);
     r?.close();
-    toast(e.type === 'full' ? t('roomFull') : t('joinFailed'));
+    $('#toast').hidden = true;
+    // (a room with a password: asked for – again, if the one tried was not it)
+    if (e.type === 'pass') { askPass(code, !!pass, listed); return; }
+    // (a room in the list that cannot be reached: the list is told, and takes it off when a second network says so)
+    if (listed && !final(e)) reportUnreachable(code);
+    toast(t(e.type === 'full' ? 'roomFull' : e.type === 'online' ? 'onlineFull' : 'joinFailed'), 3000);
   }
+}
+function askPass(code, wrong = false, listed = false) {
+  modal(`<h2>🔒 <span data-t="passwordNeeded"></span></h2>
+    <p class="err">${wrong ? esc(t('passwordWrong')) : ''}</p>
+    <input class="text-in" id="pw-in" maxlength="20" autocomplete="off" data-tp="password">
+    <div class="row"><button class="big go" id="pw-go" data-t="join"></button><button class="big" data-close data-t="cancel"></button></div>`, (b, close) => {
+    const go = () => { const p = cleanPass($('#pw-in', b).value); if (!p) { $('#pw-in', b).focus(); return; } close(); joinRoom(code, false, p, listed); };
+    $('#pw-go', b).addEventListener('click', go);
+    $('#pw-in', b).addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    $('#pw-in', b).focus();
+  });
 }
 
 function leaveRoom() {
@@ -985,12 +1119,32 @@ function inviteLinks(code, url) {
   };
 }
 
+// Who can join, in the room's dialog: the host's three choices (and the password, when it is that one), and
+// under them what the choice means and whether the room list has the room.
+function lobbyAccess() {
+  const box = $('#lobby-access');
+  if (!box || !room) return;
+  const a = room.access;
+  if (room.isHost) {
+    $$('[data-acc]', box).forEach((x) => x.classList.toggle('on', x.dataset.acc === a));
+    $('#lb-pass-row', box).hidden = a !== 'password' && !box.dataset.typing;
+  }
+  // (a room meant for the list that the list does not have: the host is told that instead)
+  const down = room.isHost && a !== 'private' && !['ok', 'wait'].includes(room.listed);
+  $('#lobby-listed', box).textContent = down ? t('listDown') : `${room.isHost ? '' : ACCESS_ICON[a] + ' '}${t(ACCESS_KEY[a] + 'Hint')}`;
+}
+
 function showLobby() {
   if (!room) return;
   const url = room.inviteUrl(), inv = inviteLinks(room.code, url);
-  modal(`<h2>👫 <span data-t="friends"></span></h2>
+  modal(`<h2>👫 ${esc(room.name || t('friends'))}</h2>
     <div><small data-t="roomCode"></small></div>
     <div class="code-big">${room.code}</div>
+    <div id="lobby-access">
+      ${room.isHost ? `<h3 data-t="whoCanJoin"></h3>${accessChips(room.access)}
+      <div class="row" id="lb-pass-row" hidden><input class="text-in" id="lb-pass" maxlength="20" autocomplete="off" data-tp="password" value="${esc(room.pass)}"><button class="big" id="lb-pass-set" data-t="ok"></button></div>` : ''}
+      <p class="note" id="lobby-listed"></p>
+    </div>
     <h3 data-t="inviteFriends"></h3>
     <div class="row invite">
       <a class="chip wa" id="lb-wa" target="_blank" rel="noopener" href="${esc(inv.whatsapp)}">🟢 <span data-t="whatsapp"></span></a>
@@ -1000,10 +1154,21 @@ function showLobby() {
     </div>
     <h3 data-t="players"></h3>
     <div class="members" id="lobby-members"></div>
-    <div class="emoji-bar">${['👍', '😂', '😮', '🏁', '❤️'].map((e) => `<button data-e="${e}">${e}</button>`).join('')}</div>
+    <div class="emoji-bar">${ROOM_EMOJIS.map((e) => `<button data-e="${e}">${e}</button>`).join('')}</div>
     <p id="lobby-note"></p>
     <div class="row">${room.isHost ? `<button class="big go" id="lobby-start" data-t="startRace"></button>` : ''}<button class="big" data-close data-t="close"></button><button class="big" id="lb-leave" data-t="leave"></button></div>`, (b, close) => {
     renderMembers();
+    lobbyAccess();
+    // (the host: who can join, changed here while the room is open – a password takes effect when it is set)
+    const box = $('#lobby-access', b);
+    $$('[data-acc]', b).forEach((x) => x.addEventListener('click', () => {
+      const a = x.dataset.acc;
+      if (a === 'password') { box.dataset.typing = '1'; $('#lb-pass-row', b).hidden = false; $('#lb-pass', b).focus(); return; }
+      if (room.setAccess(a)) { keep.set('cm-room-access', a); showLobby(); }
+    }));
+    const setPass = () => { const p = cleanPass($('#lb-pass', b).value); if (!p) { toast(t('typePassword')); $('#lb-pass', b).focus(); return; } if (room.setAccess('password', p)) { keep.set('cm-room-access', 'password'); showLobby(); } };
+    $('#lb-pass-set', b)?.addEventListener('click', setPass);
+    $('#lb-pass', b)?.addEventListener('keydown', (e) => { if (e.key === 'Enter') setPass(); });
     $('#lb-copy', b).addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); toast(t('linkCopied')); } catch { prompt('', url); } });
     $('#lb-share', b)?.addEventListener('click', () => navigator.share({ title: t('appName'), text: `🏁 ${t('inviteText', { code: room.code })}`, url }).catch(() => {}));
     $$('[data-e]', b).forEach((x) => x.addEventListener('click', () => room.emoji(x.dataset.e)));
@@ -1122,8 +1287,12 @@ async function fromAddress() {
     const c = await decodeCircuit(h.slice(2)).catch(() => null);
     if (c) { leaveRoom(); racer.stop(); await busy('busy_build', () => openEditor(sanitizeCircuit(c), null)); toast(t('sharedCircuit')); }
   } else if (h.startsWith('room=') && !room) {
+    // (#room=CODE, and &pass=… when the room has a password)
+    const q = new URLSearchParams(h), code = cleanCode(q.get('room'));
+    if (code.length !== 4) return;
     racer.stop();
-    joinRoom(h.slice(5), true);
+    $('#modal').hidden = true;
+    joinRoom(code, true, cleanPass(q.get('pass')));
   }
 }
 
@@ -1171,6 +1340,20 @@ const backInFront = () => { if (document.hidden) { hiddenAt = Date.now(); return
 document.addEventListener('visibilitychange', backInFront);
 addEventListener('pageshow', backInFront);
 addEventListener('online', () => { if (room) room.wake(); });
+// The page is going (closed, or gone to another address): out of the room now, said properly, so the others
+// see it at once and a hosted room leaves the list – not half a minute later, when the connection is given up.
+// (A browser may keep the page as it was, connection and all, for the Back button: then nobody would ever see
+// that this player has gone. So a guest leaves then too, and if the page does come back it is at the globe.
+// A host's room is closed only when the page is truly going: kept, it is the same room when the host is back.)
+// It goes to the globe in the same breath, as every way out of a room does: the circuit on the screen was the
+// host's, and must not be saved as this player's own when the page is saved a moment later.
+let leftWithPage = false;
+addEventListener('pagehide', (e) => {
+  if (!room || (room.isHost && e.persisted)) return;
+  leftWithPage = e.persisted;
+  leaveRoom(); racer.stop(); $('#modal').hidden = true; show('home');
+});
+addEventListener('pageshow', (e) => { if (e.persisted && leftWithPage) { leftWithPage = false; toast(t('hostLeft'), 3000); } });
 // (a phone seldom says a page is being closed: the circuit is saved when the page goes out of sight, too)
 addEventListener('beforeunload', saveNow);
 addEventListener('pagehide', saveNow);
