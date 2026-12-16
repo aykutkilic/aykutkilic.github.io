@@ -14,8 +14,8 @@
 // what a perfect lap does under it with the engine the car has.
 // The computer drivers aim for lim, the brake assist brakes for it, and the
 // line painted on the road is coloured by it: one model, three users.
-import { STEP, wrap, curvature3xy, BANK_TILT } from './track.js?v=600fd58.12160809';
-import { CAR, G, gripAccel, driveForceAt, dragForce, downForce } from './vehicle.js?v=600fd58.12160809';
+import { STEP, wrap, curvature3xy, BANK_TILT } from './track.js?v=82a9994.12161149';
+import { CAR, G, gripAccel, driveForceAt, dragForce, downForce } from './vehicle.js?v=82a9994.12161149';
 
 const MARGIN = 1.35; // m kept between the line and the road's edge (half a car and a bit)
 const INV6 = 1 / 6;

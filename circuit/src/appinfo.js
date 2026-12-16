@@ -7,7 +7,7 @@
 // The build stamps the three placeholders below (release.mjs: a text replace for sites of plain modules, a Vite
 // plugin for bundled ones). Left as they are, they mark a local development build, which checks for nothing.
 //
-//   import { initAppInfo } from './appinfo.js?v=600fd58.12160809';
+//   import { initAppInfo } from './appinfo.js?v=82a9994.12161149';
 //   const info = initAppInfo({ name: 'CAPUT', tag: 'br' });   // a small version tag in a corner opens About
 //   info.bind(element);                                        // or: any element of the app opens About
 //   info.openAbout();
@@ -15,7 +15,7 @@
 // A new version is noticed by comparing the stamp with version.json next to the page (on start, when the page comes
 // back to the front, and every few minutes). The notice only offers; the page is reloaded when the person taps it.
 
-const STAMP = { version: '600fd58.12160809', builtAt: '2026-12-16T08:09:50.035Z', dirty: '0' };
+const STAMP = { version: '82a9994.12161149', builtAt: '2026-12-16T11:49:25.871Z', dirty: '0' };
 
 const CHECK_EVERY = 5 * 60 * 1000;
 const GROUPS = ['features', 'changes', 'improvements', 'fixes'];

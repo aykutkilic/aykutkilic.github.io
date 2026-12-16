@@ -1,7 +1,20 @@
 {
   "app": "Circuit Maker",
-  "upTo": "5d74b486ae46c44f324cf5877fe0b461528883e7",
+  "upTo": "f69a335af82f0440db4a02d76ec702095062600a",
   "entries": [
+    {
+      "date": "2026-12-16",
+      "at": "2026-12-16T11:49:08.266Z",
+      "commit": "f69a335af82f0440db4a02d76ec702095062600a",
+      "features": [],
+      "changes": [
+        "After you leave a room on purpose, reloading a copy of that tab within a few minutes no longer puts you back in."
+      ],
+      "improvements": [],
+      "fixes": [
+        "Duplicating a tab that is in a room no longer risks adding you to the room a second time as another player."
+      ]
+    },
     {
       "date": "2026-12-16",
       "at": "2026-12-16T08:09:46.525Z",

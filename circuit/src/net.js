@@ -56,12 +56,12 @@
 // The broker is only the matchmaker: it is needed while someone joins, and a phone drops it whenever the
 // game is not in front (the host has gone to WhatsApp to send the invite). So losing it never ends a
 // room: the players already in stay connected to each other, and the host goes back to it by itself.
-import { cleanPlayerName, cleanTeamName, cleanNumber, cleanRoomName } from './names.js?v=600fd58.12160809';
-import { iceServers } from './cloud.js?v=600fd58.12160809';
-import { LobbyLink } from './lobby.js?v=600fd58.12160809';
-import { encodeCircuit, decodeCircuit } from './circuit.js?v=600fd58.12160809';
-import { COMPOUNDS } from './rules.js?v=600fd58.12160809';
-import { ClockSync } from './netclock.js?v=600fd58.12160809';
+import { cleanPlayerName, cleanTeamName, cleanNumber, cleanRoomName } from './names.js?v=82a9994.12161149';
+import { iceServers } from './cloud.js?v=82a9994.12161149';
+import { LobbyLink } from './lobby.js?v=82a9994.12161149';
+import { encodeCircuit, decodeCircuit } from './circuit.js?v=82a9994.12161149';
+import { COMPOUNDS } from './rules.js?v=82a9994.12161149';
+import { ClockSync } from './netclock.js?v=82a9994.12161149';
 
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
@@ -141,7 +141,20 @@ export function savedRoom(stale = false) {
   let s = null;
   try { s = JSON.parse(sessionStorage.getItem(SESSION) || 'null'); } catch { return null; }
   if (!s || typeof s !== 'object' || !/^[A-Z]{4}$/.test(s.code) || typeof s.id !== 'string' || typeof s.key !== 'string' || !(stale || Date.now() - s.at < SESSION_MS)) return null;
+  // (the player left that room since – in this tab or in another one: a copy of the tab keeps the place too)
+  if (leftRooms().some((x) => x.code === s.code && x.id === s.id && x.at >= s.at)) return null;
   return s;
+}
+// The rooms a player left on purpose a moment ago, for every tab of this browser.
+const LEFT = 'cm-left';
+function leftRooms() {
+  try { const l = JSON.parse(localStorage.getItem(LEFT) || '[]'); return Array.isArray(l) ? l.filter((x) => x && typeof x === 'object' && Date.now() - x.at < SESSION_MS) : []; }
+  catch { return []; }
+}
+export function markLeft(code, id) {
+  if (!code || !id) return;
+  try { localStorage.setItem(LEFT, JSON.stringify([...leftRooms().filter((x) => x.code !== code || x.id !== id), { code, id, at: Date.now() }].slice(-8))); }
+  catch { /* storage unavailable */ }
 }
 // (code, id: only if it is that room's and that player's place)
 export function forgetRoom(code = '', id = '') {
@@ -1063,9 +1076,10 @@ export class Room {
 
   // ---- this page's place in the room, kept over a reload ---------------------------------------------------
 
-  save() {
+  // (left: the page is going – a reload –; a copy of the tab, made while this page was in the room, has no such mark)
+  save(left = false) {
     if (this.closed || !this.code || !this.id || !this.key) return;
-    const s = { code: this.code, id: this.id, key: this.key, pass: this.pass, host: this.isHost, hostPid: this.hostPid, hostId: this.hostId, members: this.members, name: this.name, access: this.access, city: this.city, circuit: this.circuitCode, racing: !!this.racing, race: this.raceId, cid: this.cid, at: Date.now() };
+    const s = { code: this.code, id: this.id, key: this.key, pass: this.pass, host: this.isHost, hostPid: this.hostPid, hostId: this.hostId, members: this.members, name: this.name, access: this.access, city: this.city, circuit: this.circuitCode, racing: !!this.racing, race: this.raceId, cid: this.cid, at: Date.now(), ...(left ? { left: true } : {}) };
     try { sessionStorage.setItem(SESSION, JSON.stringify(s)); } catch { /* storage full or unavailable */ }
   }
   // (now, and every few seconds while in the room: a page reloaded later than a few minutes on starts afresh.
@@ -1094,7 +1108,7 @@ export class Room {
     // (goodbye, so the others know at once that this was no lost connection: best done, never waited for)
     const bye = { k: 'bye', ...(soon ? { soon: true } : {}) };
     try { if (this.isHost) this.broadcast(bye); else if (this.conn && this.conn.open) this.conn.send(bye); } catch { /* gone */ }
-    if (soon) this.save(); else if (this.id) forgetRoom(this.code, this.id);
+    if (soon) this.save(true); else if (this.id) forgetRoom(this.code, this.id);
     this.closed = true;
     for (const l of this.links.values()) clearTimeout(l.dropT);
     this.peer = null; this.front = null; this.racing = false; this.attempt = null;

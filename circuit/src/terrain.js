@@ -10,8 +10,8 @@
 // lowest ground it covers; the ground under it is dug out to a bed. A bank that runs into a lake
 // goes down into it as a slope (SHORE: never a sheer pit beside a raised road), and the road goes
 // on over the water on pillars.
-import { PLOT, HALF, STEP, SHOULDER, RAIL, surfaceH, surfaceReach, isSpan, wrap, build } from './track.js?v=600fd58.12160809';
-import { GRID, GROUND, decodeGround } from './circuit.js?v=600fd58.12160809';
+import { PLOT, HALF, STEP, SHOULDER, RAIL, surfaceH, surfaceReach, isSpan, wrap, build } from './track.js?v=82a9994.12161149';
+import { GRID, GROUND, decodeGround } from './circuit.js?v=82a9994.12161149';
 
 export const CELL = 4;             // m between the ground's height points
 export const BED_DROP = 0.3;       // m: the ground under a road lies this far below its surface

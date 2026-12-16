@@ -1,27 +1,27 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=600fd58.12160809';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=600fd58.12160809';
-import { Globe } from './globe.js?v=600fd58.12160809';
-import { World } from './world.js?v=600fd58.12160809';
-import { Post } from './post.js?v=600fd58.12160809';
-import { Editor } from './editor.js?v=600fd58.12160809';
-import { Racer } from './racer.js?v=600fd58.12160809';
-import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom } from './net.js?v=600fd58.12160809';
-import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=600fd58.12160809';
-import { XR } from './xr.js?v=600fd58.12160809';
-import { CITIES, CITY, flagOf } from './cities.js?v=600fd58.12160809';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=600fd58.12160809';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=600fd58.12160809';
-import { PIECES, build } from './track.js?v=600fd58.12160809';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=600fd58.12160809';
+import { THREE, drawLogo } from './gfx.js?v=82a9994.12161149';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=82a9994.12161149';
+import { Globe } from './globe.js?v=82a9994.12161149';
+import { World } from './world.js?v=82a9994.12161149';
+import { Post } from './post.js?v=82a9994.12161149';
+import { Editor } from './editor.js?v=82a9994.12161149';
+import { Racer } from './racer.js?v=82a9994.12161149';
+import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=82a9994.12161149';
+import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=82a9994.12161149';
+import { XR } from './xr.js?v=82a9994.12161149';
+import { CITIES, CITY, flagOf } from './cities.js?v=82a9994.12161149';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=82a9994.12161149';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=82a9994.12161149';
+import { PIECES, build } from './track.js?v=82a9994.12161149';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=82a9994.12161149';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=600fd58.12160809';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=600fd58.12160809';
-import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=600fd58.12160809';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=600fd58.12160809';
-import { initAppInfo } from './appinfo.js?v=600fd58.12160809';
-import { LogoPad } from './logo.js?v=600fd58.12160809';
+import { PROP_ICONS } from './props.js?v=82a9994.12161149';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=82a9994.12161149';
+import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=82a9994.12161149';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=82a9994.12161149';
+import { initAppInfo } from './appinfo.js?v=82a9994.12161149';
+import { LogoPad } from './logo.js?v=82a9994.12161149';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -1112,14 +1112,16 @@ async function hostRoom(opts = {}) {
 }
 
 // A page copied with its tab (the browser's Duplicate) brings this page's place in the room along: it is not
-// taken twice. (Every page in a room answers for its place, a moment.)
+// taken twice. (Every page in a room answers for its place. A reloaded page marked its place as it went, and
+// asks only a moment; a place without that mark – a copy of a tab still in the room – waits longer for the
+// answer: the other tab may be busy drawing.)
 const tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('cm-room') : null;
 if (tabs) tabs.onmessage = (e) => { const q = e.data; if (q && q.ask && room && room.code === q.code && room.id === q.id) tabs.postMessage({ have: q.ask }); };
 function inOtherTab(s) {
   if (!tabs) return Promise.resolve(false);
   const ask = Math.random().toString(36).slice(2);
   return new Promise((ok) => {
-    const t = setTimeout(() => { tabs.removeEventListener('message', on); ok(false); }, 400);
+    const t = setTimeout(() => { tabs.removeEventListener('message', on); ok(false); }, s.left ? 400 : 2500);
     const on = (e) => { if (e.data && e.data.have === ask) { clearTimeout(t); tabs.removeEventListener('message', on); ok(true); } };
     tabs.addEventListener('message', on);
     tabs.postMessage({ ask, code: s.code, id: s.id });
@@ -1233,6 +1235,7 @@ function askPass(code, wrong = false, listed = false) {
 // (soon: the page is going, and may be back in a moment – a reload –: the others keep this player's place a while)
 function leaveRoom(soon = false) {
   if (!room) return;
+  if (!soon) markLeft(room.code, room.id);
   room.close(soon);
   room = null;
   editor.readOnly = false;
