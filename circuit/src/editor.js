@@ -4,13 +4,13 @@
 // The editor changes the circuit object and asks the world to rebuild only
 // what changed; every finished change goes on the undo list and is reported
 // through onChange (autosave, the room's guests).
-import { THREE, basic, mat } from './gfx.js?v=28c2355.12150847';
-import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, PITS, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=28c2355.12150847';
-import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=28c2355.12150847';
-import { propModel } from './props.js?v=28c2355.12150847';
-import { TEMPLATES } from './templates.js?v=28c2355.12150847';
-import { CITY, BIOMES } from './cities.js?v=28c2355.12150847';
-import { speedMarks, straightZones } from './line.js?v=28c2355.12150847';
+import { THREE, basic, mat } from './gfx.js?v=600fd58.12160809';
+import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, PITS, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=600fd58.12160809';
+import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=600fd58.12160809';
+import { propModel } from './props.js?v=600fd58.12160809';
+import { TEMPLATES } from './templates.js?v=600fd58.12160809';
+import { CITY, BIOMES } from './cities.js?v=600fd58.12160809';
+import { speedMarks, straightZones } from './line.js?v=600fd58.12160809';
 
 const ROAD_TOOLS = new Set(['pitbox', 'kerb', 'bridge', 'start', 'hill', 'zone']);
 const FACE_ROAD = new Set(['grandstand', 'marshal', 'tyres', 'waterfront', 'hotel']);

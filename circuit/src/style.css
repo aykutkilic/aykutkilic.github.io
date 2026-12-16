@@ -110,8 +110,6 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .year { width: 100%; font-size: 38px; font-weight: 900; padding: 6px; background: var(--blue); color: #fff; text-shadow: 0 3px 0 var(--ink); }
 .year small { display: block; font-size: 11px; text-shadow: none; opacity: .9; }
 .weather { display: flex; gap: 4px; margin-top: 6px; }
-#ed-weather { gap: 3px; }
-#ed-weather button { font-size: 15px; border-width: 2px; border-radius: 10px; padding: 4px 0; }   /* (six of them in the one row) */
 .weather button { flex: 1; min-width: 0; font-size: 19px; border: 3px solid var(--ink); border-radius: 12px; background: #fff; padding: 3px 0; }
 .weather button.on { background: var(--yellow); }
 .tools { bottom: 0; left: 0; right: 0; padding: 8px 10px calc(env(safe-area-inset-bottom) + 8px); overflow-x: auto; background: linear-gradient(#14244d00, #14244dcc); scrollbar-width: none; }
@@ -164,6 +162,8 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .presets button { border: 3px solid var(--ink); border-radius: 16px; background: #fff; padding: 8px 6px; font-weight: 900; font-size: 18px; box-shadow: var(--shadow); }
 .presets button small { display: block; font-size: 10px; font-weight: 700; opacity: .75; }
 .presets button.on { background: var(--blue); color: #fff; }
+.more-rules { margin: 10px 0 4px; border-top: 3px dashed #0002; padding-top: 6px; }
+.more-rules > summary { cursor: pointer; font-weight: 900; font-size: 18px; padding: 6px 0; }
 .tpls { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 .tpls button { border: 3px solid var(--ink); border-radius: 18px; background: #fff; padding: 8px; font-weight: 900; box-shadow: var(--shadow); }
 .tpls canvas { width: 100%; height: auto; display: block; }
@@ -237,6 +237,13 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .toast.drs { color: var(--green); }
 .toast.sm { color: #22d3ee; }
 .toast.final { color: var(--yellow); }
+.toast.net { font-size: clamp(18px, 2.6vw, 26px); max-width: min(80vw, 560px); }
+/* the connection to the room's host: lost (the computer drives), the countdown back, and the car yours again */
+.netbar { border: 4px solid var(--ink); border-radius: 16px; padding: 6px 18px; font-weight: 900; font-size: 18px; box-shadow: var(--shadow); background: #fff; color: var(--ink); text-align: center; max-width: min(90vw, 520px); }
+.netbar.lost { background: var(--yellow); }
+.netbar.count { background: var(--blue); color: #fff; }
+.netbar.count b { display: block; font-size: 56px; line-height: 1.1; animation: pop .25s; }
+.netbar.go { background: var(--green); color: #fff; font-size: 24px; }
 /* minimap, times and the buttons in one column, so they can never overlap */
 .hud-tr { position: absolute; top: calc(env(safe-area-inset-top) + 10px); right: calc(env(safe-area-inset-right) + 12px); display: flex; flex-direction: column; align-items: flex-end; gap: 10px; text-align: right; color: #fff; font-weight: 900; text-shadow: 0 2px 0 var(--ink); }
 .minimap { width: 130px; height: 130px; display: block; margin-left: auto; filter: drop-shadow(0 3px 0 var(--ink)); }
@@ -421,6 +428,8 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .tw-row.up .tw-p { color: #3bd16f; } .tw-row.up .tw-p::before { content: '▲'; font-size: 8px; margin-right: 1px; }
 .tw-row.down .tw-p { color: #ff5a5a; } .tw-row.down .tw-p::before { content: '▼'; font-size: 8px; margin-right: 1px; }
 .tw-row.pit .tw-gap { color: #ffd23b; }
+.tw-row.bot .tw-name { white-space: nowrap; }
+.tw-row.bot .tw-name::before { content: '🤖'; font-size: .8em; margin-right: 3px; letter-spacing: 0; }
 .tw-row.fl .tw-name::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: #b44dff; vertical-align: middle; }
 .fl-banner { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); background: linear-gradient(90deg, #5b1aa0, #a855f7); color: #fff; font: 900 18px system-ui, sans-serif; padding: 9px 18px; border-radius: 10px; white-space: nowrap; box-shadow: 0 4px 0 #2a0b4d; }
 .fl-banner.in { animation: flIn .35s ease-out; }
@@ -442,3 +451,5 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .rivals { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; max-height: 46vh; overflow: auto; }
 .rivals input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 8px 10px; }
 small.team { opacity: 0.65; font-weight: 600; }
+#ru-tyres { flex: 1; justify-content: flex-end; }
+#ru-tyres .tyre-btn { width: 40px; height: 40px; }

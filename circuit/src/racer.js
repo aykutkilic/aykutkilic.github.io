@@ -1,25 +1,28 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=28c2355.12150847';
-import { boatsOffRoad } from './circuit.js?v=28c2355.12150847';
-import { landOf } from './terrain.js?v=28c2355.12150847';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose } from './sim.js?v=28c2355.12150847';
-import { RaceStats } from './stats.js?v=28c2355.12150847';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=28c2355.12150847';
-import { PitCrew } from './pitcrew.js?v=28c2355.12150847';
-import { Particles, SkidMarks } from './fx.js?v=28c2355.12150847';
-import { Mirrors } from './mirror.js?v=28c2355.12150847';
-import { PEAK_SLIP } from './vehicle.js?v=28c2355.12150847';
+import { THREE } from './gfx.js?v=600fd58.12160809';
+import { boatsOffRoad } from './circuit.js?v=600fd58.12160809';
+import { landOf } from './terrain.js?v=600fd58.12160809';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=600fd58.12160809';
+import { RaceStats } from './stats.js?v=600fd58.12160809';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R } from './car.js?v=600fd58.12160809';
+import { PitCrew } from './pitcrew.js?v=600fd58.12160809';
+import { Particles, SkidMarks } from './fx.js?v=600fd58.12160809';
+import { Mirrors } from './mirror.js?v=600fd58.12160809';
+import { PEAK_SLIP } from './vehicle.js?v=600fd58.12160809';
 const WX_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' };
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=28c2355.12150847';
-import { racingLine, speedProfile } from './line.js?v=28c2355.12150847';
-import { t, applyDom } from './i18n.js?v=28c2355.12150847';
-import { CAR } from './vehicle.js?v=28c2355.12150847';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=28c2355.12150847';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=28c2355.12150847';
-import { safetyCarModel } from './safetycar.js?v=28c2355.12150847';
+import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=600fd58.12160809';
+import { racingLine, speedProfile } from './line.js?v=600fd58.12160809';
+import { t, applyDom } from './i18n.js?v=600fd58.12160809';
+import { unpackCar } from './net.js?v=600fd58.12160809';
+// what of a car keepTrack keeps
+const TRACKED = ['x', 'y', 'h', 'yaw', 'v', 'vl', 'yr', 'steer', 'prog', 'lap', 'i', 'lat', 'lapStart', 'best', 'spin', 'respawn', 'ghost'];
+import { CAR } from './vehicle.js?v=600fd58.12160809';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=600fd58.12160809';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=600fd58.12160809';
+import { safetyCarModel } from './safetycar.js?v=600fd58.12160809';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -132,6 +135,9 @@ export class Racer {
     this.finishedShown = false;
     this.results.hidden = true;
     this.pauseEl.hidden = true;
+    clearInterval(this.netTimer); this.netTimer = 0; this.hud.querySelector('.netbar').hidden = true;
+    this.track = []; this.lostSnap = null;
+    this.tickAt = 0;
     this.paused = false;
     this.root.hidden = false;
     this.drawMinimapBase();
@@ -146,6 +152,7 @@ export class Racer {
 
   stop() {
     this.race = null;
+    clearInterval(this.netTimer); this.netTimer = 0;
     if (this.lineMesh) this.lineMesh.visible = false;
     this.root.hidden = true;
     silence();
@@ -221,7 +228,7 @@ export class Racer {
         <div class="hud-tl"><div class="pos"><b class="pos-n"></b><small class="pos-tot"></small></div><div class="lapc"></div></div>
         <div class="tower"><div class="tw-head"><span class="tw-lap"></span><span class="tw-mode"></span></div><div class="tw-rows"></div></div>
         <div class="fl-banner" hidden></div>
-        <div class="hud-tc"><div class="flag-banner" hidden></div><div class="toast" hidden></div></div>
+        <div class="hud-tc"><div class="flag-banner" hidden></div><div class="toast" hidden></div><div class="netbar" hidden></div></div>
         <div class="hud-tr">
           <div class="tr-info"><canvas class="minimap" width="170" height="170"></canvas><div class="times"><span class="time-cur"></span><br><small class="time-best"></small></div><div class="secs"></div></div>
           <div class="hud-top-btns">
@@ -344,6 +351,95 @@ export class Racer {
     this.world.setStartLights(n);
   }
 
+  // ---- the connection to the room's host (net.js) ---------------------------------------------------------
+  // lost: the computer drives this car (as an average driver) and a bar says so until the host is heard again;
+  // count: the host says the car is ours again after n seconds (held: the host's computer drives it meanwhile,
+  // and this screen follows it); yours: the car as the host's computer left it, driven here from now on.
+  netEvent(what, info = {}) {
+    const race = this.race, me = this.me;
+    if (!race || !me) return;
+    const bar = this.hud.querySelector('.netbar');
+    const say = (text, cls = '') => { bar.innerHTML = text; bar.className = 'netbar ' + cls; bar.hidden = !text; };
+    if (what === 'lost') {
+      if (race.phase === 'done' || me.finished) return;
+      // (where this car was when the host was last heard of, and half a second on: as far as the others are carried)
+      const tr = this.track || [], at = Number.isFinite(info.at) && info.at > 0 ? info.at + 500 : 0;
+      let snap = null;
+      for (const e of tr) if (e.t <= at) snap = e;
+      if (!this.lostSnap) this.lostSnap = snap;
+      clearInterval(this.netTimer); this.netTimer = 0;
+      // (a car that was following the host's computer is driven here again, from where it is)
+      if (!me.local) { me.local = true; me.remote = null; me.netErr = null; me.pose0 = null; me.lastDist = undefined; me.prevI = me.i; }
+      botDrive(me, true);
+      say(`📡 ${t('netLost')}`, 'lost');
+    } else if (what === 'count') {
+      if (race.phase === 'done' || me.finished) { say(''); return; }
+      if (info.held) { me.local = false; me.remote = null; me.netErr = null; me.bot = true; }
+      else if (!me.bot) { say(''); return; }
+      clearInterval(this.netTimer);
+      let n = info.n || 3;
+      const show = () => say(`${t('netBack')}<b>${n}</b>`, 'count');
+      show(); sfx.click();
+      this.netTimer = setInterval(() => {
+        if (this.race !== race) { clearInterval(this.netTimer); this.netTimer = 0; return; }
+        n--;
+        if (n > 0) { show(); sfx.click(); return; }
+        clearInterval(this.netTimer); this.netTimer = 0;
+        // (counted down here alone: the car was never the host's, and is the player's again now)
+        if (!info.held && me.local) { botDrive(me, false); this.netGo(); }
+      }, 1000);
+    } else if (what === 'yours') {
+      clearInterval(this.netTimer); this.netTimer = 0; this.lostSnap = null;
+      if (race.phase === 'done') { say(''); return; }
+      // (as the host's computer left it: everything the network says of a car, then carried on to now)
+      // (the battery and the damage are this screen's own: the host never knew them. The lap's clock is the
+      // host's only if the computer began a new lap meanwhile.)
+      const lap = me.lap, energy = me.energy, damage = me.damage;
+      me.remote = null; me.local = false;
+      if (!unpackCar(me, info.a, info.at)) { me.local = true; botDrive(me, false); this.netGo(); return; }
+      takeBack(race, me, me.remote, performance.now());
+      if (me.lap !== lap) me.lapStart = race.t - info.lapIn;
+      me.energy = energy; me.damage = damage;
+      this.netGo();
+    } else if (what === 'found') {
+      // (heard again: the bar stays until the host gives the word)
+      if (!me.bot) say('');
+    } else if (what === 'off') { clearInterval(this.netTimer); this.netTimer = 0; say(''); }
+  }
+  // This screen's own car a few seconds back, ten times a second (in a room). When the host is lost, every other
+  // car on this screen stops where the host last said it was, while the computer drives this one on; should this
+  // screen then host the race, its car goes back to where it was then, as everyone else's does – no lead for
+  // the new host (restoreLost, main.js).
+  keepTrack(now) {
+    const me = this.me;
+    if (!me || !me.local || me.bot || now - (this.trackT || 0) < 100) return;
+    this.trackT = now;
+    const tr = this.track || (this.track = []);
+    tr.push({ t: now, s: TRACKED.map((k) => me[k]), laps: me.lapTimes.length });
+    if (tr.length > 40) tr.shift();
+  }
+  restoreLost() {
+    const me = this.me, snap = this.lostSnap, race = this.race;
+    this.lostSnap = null;
+    if (!snap || !me || !race || !me.local || !me.bot || me.finished || me.pit.state || race.phase !== 'race') return;
+    TRACKED.forEach((k, i) => { me[k] = snap.s[i]; });
+    me.lapTimes.length = Math.min(me.lapTimes.length, snap.laps);
+    me.pose0 = null; me.lastDist = undefined; me.prevI = me.i; me.netErr = null;
+  }
+  // the room changed hands: "again" is the host's to press
+  hostChanged() {
+    const host = !this.net || this.net.isHost;
+    this.pauseEl.querySelector('.again').hidden = !host;
+    this.results.querySelector('.again').hidden = !host;
+  }
+  netGo() {
+    const bar = this.hud.querySelector('.netbar');
+    bar.textContent = `🏁 ${t('netYours')}`; bar.className = 'netbar go'; bar.hidden = false;
+    sfx.go();
+    clearTimeout(this.netGoT);
+    this.netGoT = setTimeout(() => { if (bar.classList.contains('go')) bar.hidden = true; }, 1400);
+  }
+
   toast(text, ms = 1600, cls = '') {
     const el = this.hud.querySelector('.toast');
     el.textContent = text;
@@ -447,19 +543,26 @@ export class Racer {
       const inputs = this._inputs;
       // The race keeps its own time (sim.js: ticksDue): as many ticks as the frame took, at any frame rate.
       // (should the ticks themselves ever be what is slow, the rest is let go: the race slows, it does not stall)
-      const t0 = performance.now();
-      for (let n = ticksDue(this.clock, real); n > 0; n--) {
-        for (const car of race.cars) if (car.local) keepPose(car);
+      // (friends' cars are carried on to each tick's moment from what the network last said: sim.js followRemote.
+      // Each tick's moment is the last one's and a tick more, drawn gently towards the clock: a frame's own
+      // moment wavers by a few ms, and a few ms is a third of a metre at racing speed.)
+      const t0 = performance.now(), due = ticksDue(this.clock, real), end = t0 - this.clock.acc * 1000;
+      for (let n = due; n > 0; n--) {
+        const want = end - (n - 1) * DT * 1000, next = this.tickAt + DT * 1000;
+        this.tickAt = this.tickAt && Math.abs(want - next) < 100 ? next + (want - next) * 0.05 : want;
+        for (const car of race.cars) keepPose(car);
+        for (const car of race.cars) if (!car.local) followRemote(race, car, this.tickAt);
         step(race, inputs, DT);
         for (const e of race.events) this.event(e);
         if (n > 1 && performance.now() - t0 > 40) { this.clock.acc = 0; break; }
       }
+      if (this.net) this.keepTrack(t0);
       this.lastInput = inp;
     }
     // The picture: each of this screen's cars is drawn between its last two ticks, as far along as the time
     // that is owed says, so it moves evenly on a screen of any rate. (The truth is put back at the end.)
     const a = shownAt(this.clock);
-    for (const car of race.cars) if (car.local) showPose(car, a);
+    for (const car of race.cars) showPose(car, a);
     try { this.draw(dt); } finally { for (const car of race.cars) truePose(car); }
   }
   // where the player's car is drawn this frame (for a headset's camera, which is moved after the frame)
@@ -474,23 +577,8 @@ export class Racer {
 
   draw(dt) {
     const race = this.race;
-    // remote cars: glide towards what the network last said
-    for (const car of race.cars) {
-      if (car.local || !car.remote) continue;
-      if (car.pit.state && !this.paused) car.pit.t += dt;      // (its stop's clock runs on between what the network says)
-      const r = car.remote, k = Math.min(1, dt * 12);
-      // extrapolate a little from the last report
-      const age = Math.min(0.25, (performance.now() - r.at) / 1000);
-      const tx = r.x + (Math.cos(r.yaw) * r.v - Math.sin(r.yaw) * (r.vl || 0)) * age, ty = r.y + (Math.sin(r.yaw) * r.v + Math.cos(r.yaw) * (r.vl || 0)) * age;
-      if (Math.hypot(tx - car.x, ty - car.y) > 25) { car.x = tx; car.y = ty; }
-      car.x += (tx - car.x) * k; car.y += (ty - car.y) * k;
-      let dy = r.yaw - car.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
-      car.yaw += dy * k;
-      car.h += (r.h - car.h) * k;
-      // where on the road that is (the help that brakes for and passes other cars goes by it)
-      const q = nearest(race.T, car.x, car.y, car.i);
-      if (Math.abs(q.lat) > race.T.width) { const g = nearest(race.T, car.x, car.y); car.i = g.i; car.lat = g.lat; } else { car.i = q.i; car.lat = q.lat; }
-    }
+    // (a friend's car in its pit stop: the stop's clock runs on between what the network says)
+    if (!this.paused) for (const car of race.cars) if (!car.local && car.remote && car.pit.state) car.pit.t += dt;
     for (const car of race.cars) {
       const m = this.models.get(car.id);
       if (!m) continue;
@@ -740,6 +828,7 @@ export class Racer {
       el.classList.toggle('down', !!(live && !f.up));
       el.classList.toggle('fl', c.id === tw.flId);
       el.classList.toggle('pit', !!c.pit?.state);
+      el.classList.toggle('bot', !!c.bot);       // (a friend's car the computer drives while they are away)
       const k = compact ? shown.indexOf(c) : i;
       el.hidden = k < 0;
       const y = Math.max(0, k) * rowH;

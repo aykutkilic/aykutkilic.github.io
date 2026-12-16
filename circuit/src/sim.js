@@ -12,14 +12,14 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=28c2355.12150847';
-import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=28c2355.12150847';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=28c2355.12150847';
-import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=28c2355.12150847';
-import { CITY } from './cities.js?v=28c2355.12150847';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=28c2355.12150847';
-import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=28c2355.12150847';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=28c2355.12150847';
+import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=600fd58.12160809';
+import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=600fd58.12160809';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=600fd58.12160809';
+import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=600fd58.12160809';
+import { CITY } from './cities.js?v=600fd58.12160809';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=600fd58.12160809';
+import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=600fd58.12160809';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=600fd58.12160809';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
@@ -457,7 +457,7 @@ export function step(race, inputs, dt = DT) {
     const car = cars[i];
     if (!car.local) continue;
     let inp = inputs.get(car.id) || NO_INPUT;
-    const robot = !car.human || car.finished, aids = robot ? AI_AIDS : humanAids;
+    const robot = !car.human || car.finished || car.bot, aids = robot ? AI_AIDS : humanAids;
     pitWall(race, car, robot || !!aids.pit);
     if (robot) inp = aiInput(race, car);
     else inp = assisted(race, car, inp, aids);
@@ -553,10 +553,115 @@ export const NO_INPUT = { steer: 0, thr: 0, brk: 0, boost: false, ot: false, sm:
 // A friend has left the race: the computer drives their car on from where it is. (On the host's screen,
 // where the computer's cars are driven; it tells the others where the car is, as it does for those.)
 export function handOver(race, car) {
-  if (!car || !car.human || car.local) return;
-  car.human = false; car.local = true; car.remote = null;
+  if (!car || !car.human || (car.local && !car.bot)) return;
+  car.human = false; car.local = true; car.remote = null; car.bot = false; car.netErr = null;
   car.skill = AI_LEVELS[race.rules.aiLevel]; car.power = 0.6 + 0.4 * Math.min(1, car.skill);
-  car.prevI = car.i; car.pose0 = null; car.respawn = 0;
+  car.prevI = car.i; car.pose0 = null; car.respawn = 0; car.lastDist = undefined;
+}
+
+// A friend whose connection is lost for a moment: the computer drives their car until they are back, as an
+// average driver (the 'normal' level, whatever the race's own computer cars are), and gives it back after a
+// countdown (net.js). `bot` marks a car its player is still in: it is theirs again when they are back.
+//   botDrive(car, on): this screen's own car, driven by the computer (on) or by its player again
+//   takeOver(race, car): the host takes a friend's car on (it is driven here now)
+//   handBack(car, now): the host lets it go (it follows the network again, from where it is now)
+export function botDrive(car, on) {
+  car.bot = !!on;
+  car.skill = on ? AI_LEVELS.normal : 1;
+  car.power = on ? 0.6 + 0.4 * Math.min(1, car.skill) : 1;
+}
+export function takeOver(race, car) {
+  if (!car || !car.human || car.local) return;
+  car.local = true; car.remote = null; car.netErr = null;
+  botDrive(car, true);
+  car.prevI = car.i; car.pose0 = null; car.lastDist = undefined;
+}
+export function handBack(car, now) {
+  if (!car || !car.bot) return;
+  botDrive(car, false);
+  car.local = false; car.pose0 = null; car.netErr = null;
+  car.remote = { x: car.x, y: car.y, h: car.h, yaw: car.yaw, v: car.v, vl: car.vl || 0, yr: car.yr || 0, prog: car.prog, at: now };
+}
+// The room changed hands in a race (net.js): a car the host's screen drove (a computer car) is driven here now,
+// from where it is (driveHere); or one driven here is the new host's to drive, and follows the network from
+// where it is (letGo).
+export function driveHere(car) {
+  if (!car || car.local) return;
+  car.local = true; car.remote = null; car.netErr = null;
+  car.prevI = car.i; car.pose0 = null; car.lastDist = undefined;
+}
+export function letGo(car, now) {
+  if (!car || !car.local) return;
+  car.local = false; car.pose0 = null; car.netErr = null; car.bot = false;
+  car.remote = { x: car.x, y: car.y, h: car.h, yaw: car.yaw, v: car.v, vl: car.vl || 0, yr: car.yr || 0, prog: car.prog, at: now };
+}
+// This screen's car back from the host after a countdown: as the host's computer left it (`s`, net.js's
+// unpacked state; `at`: when that was, on this screen's clock), carried on to now, and driven here again.
+export function takeBack(race, car, s, now) {
+  const age = clamp((now - s.at) / 1000, 0, REMOTE_HOLD);
+  predictPose(s, age, _pred);
+  car.x = _pred.x; car.y = _pred.y; car.yaw = _pred.yaw; car.prog = _pred.prog; car.h = s.h;
+  car.v = s.v; car.vl = s.vl || 0; car.yr = s.yr || 0;
+  const q = nearest(race.T, car.x, car.y, car.i);
+  car.i = q.i; car.lat = q.lat; car.prevI = q.i; car.lastDist = undefined;
+  car.local = true; car.remote = null; car.netErr = null; car.pose0 = null;
+  car.stuck = 0; car.spin = 0;
+  botDrive(car, false);
+}
+
+// ---- a friend's car, between what the network says ----------------------------------------------------
+// The network says where a friend's car was, how fast it was going and turning, and when (on this screen's
+// clock: net.js). Every tick it is carried on from there to now, as it was going (and its progress round the
+// lap with it, which the help that brakes for the car ahead and the computer's drivers go by). A new report
+// that puts it somewhere else is eased in over a short while, and one far off is jumped to (a car put back on
+// the road). No further than half a second on from the last report: past that it waits where it is.
+export const REMOTE_HOLD = 0.5;
+const NET_EASE = 0.12;            // s: how quickly a correction is eased out
+const _pred = { x: 0, y: 0, yaw: 0, prog: 0 };
+// where a car is `age` seconds after the state s: turning at its rate, at its speed forward and sideways
+export function predictPose(s, age, out) {
+  const yr = s.yr || 0, mid = s.yaw + yr * age * 0.5, c = Math.cos(mid), n = Math.sin(mid), vl = s.vl || 0;
+  out.x = s.x + (c * s.v - n * vl) * age;
+  out.y = s.y + (n * s.v + c * vl) * age;
+  out.yaw = s.yaw + yr * age;
+  out.prog = s.prog + s.v * age;
+  return out;
+}
+const _old = { x: 0, y: 0, yaw: 0, prog: 0 };
+const ageOf = (s, now) => clamp((now - s.at) / 1000, 0, REMOTE_HOLD);
+export function followRemote(race, car, now) {
+  const r = car.remote;
+  if (!r || car.local) return;
+  let e = car.netErr;
+  if (e) {
+    const k = Math.exp(-Math.max(0, now - e.t) / 1000 / NET_EASE);
+    e.t = now; e.x *= k; e.y *= k; e.yaw *= k; e.prog *= k; e.h *= k;
+  }
+  predictPose(r, ageOf(r, now), _pred);
+  if (r.fresh) {
+    // A new report. Where it puts the car now, against where the last one put it now (and what was still being
+    // eased out of that): the difference is eased out from here. (Not against where the car was drawn a tick
+    // ago, which is a tick's way behind.)
+    r.fresh = false;
+    const o = r.prev;
+    r.prev = null;
+    if (!e) e = car.netErr = { x: 0, y: 0, yaw: 0, prog: 0, h: 0, t: now };
+    if (o) {
+      predictPose(o, ageOf(o, now), _old);
+      const ex = _old.x + e.x - _pred.x, ey = _old.y + e.y - _pred.y, ep = _old.prog + e.prog - _pred.prog;
+      if (!Number.isFinite(ex + ey + ep) || ex * ex + ey * ey > 100 || Math.abs(ep) > 30) { e.x = e.y = e.yaw = e.prog = e.h = 0; }
+      else {
+        e.x = ex; e.y = ey; e.prog = ep; e.h += o.h - r.h;
+        e.yaw = Math.atan2(Math.sin(_old.yaw + e.yaw - _pred.yaw), Math.cos(_old.yaw + e.yaw - _pred.yaw));
+      }
+    }
+  }
+  if (e) { car.x = _pred.x + e.x; car.y = _pred.y + e.y; car.yaw = _pred.yaw + e.yaw; car.prog = _pred.prog + e.prog; car.h = r.h + e.h; }
+  else { car.x = _pred.x; car.y = _pred.y; car.yaw = _pred.yaw; car.prog = _pred.prog; car.h = r.h; }
+  const m = car.prog % race.T.length; car._lapProg = m < 0 ? m + race.T.length : m;
+  // where on the road that is (the help that brakes for and passes other cars goes by it)
+  const q = nearest(race.T, car.x, car.y, car.i);
+  if (Math.abs(q.lat) > race.T.width) { const g = nearest(race.T, car.x, car.y); car.i = g.i; car.lat = g.lat; } else { car.i = q.i; car.lat = q.lat; }
 }
 
 export function startLights(race) {
@@ -737,7 +842,8 @@ function moveCar(race, car, inp, dt, aids) {
   _env.mu = mu; _env.crr = (rL + rR) * 0.5; _env.crrL = rL; _env.crrR = rR;
   _env.gn = car.air ? 0 : car.gn; _env.slopeX = GRAV * Math.sin(car.pitch || 0); _env.slopeY = GRAV * Math.sin(car.roll || 0);
   _env.dragK = dragK; _env.downK = downK;
-  _env.powerK = (car.human ? 1 : car.power * (rules.catchup ? catchup(race, car) ** 2.5 : 1)) * (rules.fuel ? (car.fuel > 0 ? 1 - 0.05 * car.fuel : 0.22) : 1);
+  // (a player's car the computer drives while they are away: an average driver's power, and no catching up)
+  _env.powerK = (car.human ? (car.bot ? car.power : 1) : car.power * (rules.catchup ? catchup(race, car) ** 2.5 : 1)) * (rules.fuel ? (car.fuel > 0 ? 1 - 0.05 * car.fuel : 0.22) : 1);
   _env.extraPower = (boostOn ? 120e3 : 0) + (car.ot.active ? 90e3 : 0);
   _env.tc = aids.tc; _env.abs = aids.abs; _env.esc = aids.esc;
   drive(car, _ctl, _env, dt);
@@ -1020,7 +1126,8 @@ function bumpCars(race) {
         }
       }
       if (!pen) continue;
-      const ka = A.local ? (B.local ? 0.5 : 1) : 0, kb = B.local ? (A.local ? 0.5 : 1) : 0;
+      // (each car is pushed half the way out: a friend's car takes its half on its own screen)
+      const ka = A.local ? 0.5 : 0, kb = B.local ? 0.5 : 0;
       A.x -= nx * pen * ka; A.y -= ny * pen * ka;
       B.x += nx * pen * kb; B.y += ny * pen * kb;
       const rel = hitCars(A, B, px, py, nx, ny, A.local, B.local);

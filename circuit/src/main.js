@@ -1,27 +1,27 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=28c2355.12150847';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=28c2355.12150847';
-import { Globe } from './globe.js?v=28c2355.12150847';
-import { World } from './world.js?v=28c2355.12150847';
-import { Post } from './post.js?v=28c2355.12150847';
-import { Editor } from './editor.js?v=28c2355.12150847';
-import { Racer } from './racer.js?v=28c2355.12150847';
-import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS } from './net.js?v=28c2355.12150847';
-import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=28c2355.12150847';
-import { XR } from './xr.js?v=28c2355.12150847';
-import { CITIES, CITY, flagOf } from './cities.js?v=28c2355.12150847';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=28c2355.12150847';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=28c2355.12150847';
-import { PIECES, build } from './track.js?v=28c2355.12150847';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=28c2355.12150847';
+import { THREE, drawLogo } from './gfx.js?v=600fd58.12160809';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=600fd58.12160809';
+import { Globe } from './globe.js?v=600fd58.12160809';
+import { World } from './world.js?v=600fd58.12160809';
+import { Post } from './post.js?v=600fd58.12160809';
+import { Editor } from './editor.js?v=600fd58.12160809';
+import { Racer } from './racer.js?v=600fd58.12160809';
+import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom } from './net.js?v=600fd58.12160809';
+import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=600fd58.12160809';
+import { XR } from './xr.js?v=600fd58.12160809';
+import { CITIES, CITY, flagOf } from './cities.js?v=600fd58.12160809';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=600fd58.12160809';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=600fd58.12160809';
+import { PIECES, build } from './track.js?v=600fd58.12160809';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=600fd58.12160809';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=28c2355.12150847';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=28c2355.12150847';
-import { startLights, handOver, COLORS, AI_NAMES } from './sim.js?v=28c2355.12150847';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=28c2355.12150847';
-import { initAppInfo } from './appinfo.js?v=28c2355.12150847';
-import { LogoPad } from './logo.js?v=28c2355.12150847';
+import { PROP_ICONS } from './props.js?v=600fd58.12160809';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=600fd58.12160809';
+import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=600fd58.12160809';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=600fd58.12160809';
+import { initAppInfo } from './appinfo.js?v=600fd58.12160809';
+import { LogoPad } from './logo.js?v=600fd58.12160809';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -526,12 +526,11 @@ $('#ed-name').addEventListener('change', (e) => {
 $('#ed-city').addEventListener('click', () => { saveCurrent(true); show('home'); });
 $('#ed-examples').addEventListener('click', showExamples);
 $('#ed-sponsor').addEventListener('click', showSponsor);
-$('#ed-rules').addEventListener('click', showRules);
-$('#ed-race').addEventListener('click', () => startRace());
+// (Race asks how the race is to be – laps, computer cars, the help – and then starts it)
+$('#ed-race').addEventListener('click', () => { if (raceable()) showRules(() => startRace()); });
 $('#ed-share').addEventListener('click', shareCircuit);
 $('#ed-friends').addEventListener('click', () => (room ? showLobby() : askRoom()));
 $('#ed-room').addEventListener('click', showLobby);
-$('#ed-pitreq').addEventListener('click', () => editor.change([], (c) => { c.rules.pitRequired = !c.rules.pitRequired; }));
 $('#ed-autokerb').addEventListener('click', () => editor.change(['track'], (c) => { c.autoKerbs = !c.autoKerbs; }));
 // how smooth the road is: each tap goes on to the next level, and the road follows at once
 const SMOOTH_ICON = ['✍️', '〰️', '🌊', '📏'];
@@ -587,37 +586,18 @@ $$('#ed-select [data-sel]').forEach((b) => b.addEventListener('click', () => {
   }));
 })();
 
-let _edSpSig = '', _edBtnLang = '', _edRulesSig = '';
+let _edSpSig = '';
 const TYRE_LIST = ['soft', 'medium', 'hard', 'inter', 'wet'];
-function ensureEditorButtons() {
-  const lang = getLang();
-  if (_edBtnLang === lang) return;
-  _edBtnLang = lang;
-  const first = TYRE_LIST.map((k) => [...t('tyre_' + k)][0]);
-  const letter = (k, i) => (first.filter((f) => f === first[i]).length > 1 ? [...t('tyre_' + k)].slice(0, 2).join('') : first[i]);
-  $('#ed-tyres').innerHTML = TYRE_LIST.map((k, i) => `<button class="tyre-btn" style="--tc:${COMPOUNDS[k].color}" data-tyre="${k}" title="${t('tyre_' + k)}">${letter(k, i)}</button>`).join('');
-  $$('#ed-tyres [data-tyre]').forEach((b) => b.addEventListener('click', () => editor.change([], (cc) => {
-    const k = b.dataset.tyre, has = cc.rules.compounds.includes(k);
-    if (has && cc.rules.compounds.length > 1) cc.rules.compounds = cc.rules.compounds.filter((x) => x !== k);
-    else if (!has) cc.rules.compounds.push(k);
-  })));
-  $('#ed-weather').innerHTML = WEATHER.map((w) => `<button data-w="${w}" title="${t('weather_' + w)}">${WEATHER_ICON[w]}</button>`).join('');
-  $('#ed-time').innerHTML = TIMES.map((w) => `<button data-time="${w}" title="${t('time_' + w)}">${TIME_ICON[w]}</button>`).join('');
-  $$('#ed-weather [data-w]').forEach((b) => b.addEventListener('click', () => {
-    editor.change([], (cc) => { cc.rules.weather = b.dataset.w; });
-    world.setWeather(b.dataset.w, current.circuit.rules.time);
-  }));
-  $$('#ed-time [data-time]').forEach((b) => b.addEventListener('click', () => {
-    editor.change([], (cc) => { cc.rules.time = b.dataset.time; });
-    world.setWeather(current.circuit.rules.weather, b.dataset.time);
-  }));
+// a tyre's letter (two where two share one in this language)
+function tyreLetter(k) {
+  const first = TYRE_LIST.map((x) => [...t('tyre_' + x)][0]), i = TYRE_LIST.indexOf(k);
+  return first.filter((f) => f === first[i]).length > 1 ? [...t('tyre_' + k)].slice(0, 2).join('') : first[i];
 }
 
 function fillEditorUi(light = false) {
   const c = current?.circuit;
   if (!c) return;
   roadButtons();
-  ensureEditorButtons();
   const city = CITY[c.city];
   const nameEl = $('#ed-name');
   if (nameEl.value !== c.name) nameEl.value = c.name;
@@ -630,17 +610,8 @@ function fillEditorUi(light = false) {
     const lc = $('#ed-sponsor canvas'), g = lc.getContext('2d');
     g.clearRect(0, 0, 64, 64); drawLogo(g, c.sponsor, 32, 32, 26);
   }
-  const rulesSig = `${c.rules.preset}|${c.rules.laps}|${c.rules.ai}|${getLang()}`;
-  if (rulesSig !== _edRulesSig) {
-    _edRulesSig = rulesSig;
-    $('#ed-rules').innerHTML = `${t('preset_' + c.rules.preset)}<small>${t('laps')}: ${c.rules.laps} · 🏎️ ${c.rules.ai}</small>`;
-  }
-  $('#ed-pitreq').classList.toggle('on', c.rules.pitRequired);
   $('#ed-autokerb').classList.toggle('on', c.autoKerbs);
   smoothButton();
-  $$('#ed-tyres [data-tyre]').forEach((b) => b.classList.toggle('off', !c.rules.compounds.includes(b.dataset.tyre)));
-  $$('#ed-weather [data-w]').forEach((b) => b.classList.toggle('on', c.rules.weather === b.dataset.w));
-  $$('#ed-time [data-time]').forEach((b) => b.classList.toggle('on', c.rules.time === b.dataset.time));
   if (light) return;
   const bld = ['hotel', 'waterfront', 'house', 'block', 'skyscraper', 'ferris', 'fountain', 'statue', 'balloon', 'marshal'];
   $('#ed-buildings').innerHTML = bld.map((k) => `<button class="tool" data-tool="place:${k}">${PROP_ICONS[k]}<small data-t="prop_${k}"></small></button>`).join('');
@@ -744,24 +715,29 @@ function showSponsor() {
   });
 }
 
-function showRules() {
+// The race's settings, chosen as a race is begun (go: what starts it, after the choices are kept in the circuit's
+// rules, where the next race starts from and a room's friends get them): the rules at a glance – how many laps,
+// how many computer cars and how good, the driving help – and the rest under "More rules".
+function showRules(go = null) {
   const c = current.circuit;
   const host = !room || room.isHost;
   let r = { ...c.rules };
   const seg = (key, opts, label) => `<div class="row"><label>${label}</label><div class="seg" data-key="${key}">${opts.map(([v, txt]) => `<button data-v="${v}">${txt}</button>`).join('')}</div></div>`;
   const num = (key, label, min, max) => `<div class="row"><label>${label}</label><div class="step-num" data-num="${key}" data-min="${min}" data-max="${max}"><button data-d="-1">−</button><b></b><button data-d="1">+</button></div></div>`;
   const yn = (key, label) => seg(key, [['1', '✅'], ['0', '❌']], label);
-  modal(`<h2>📋 <span data-t="rules"></span></h2>
+  modal(`<h2>${go ? '🏁 <span data-t="startRace"></span>' : '📋 <span data-t="rules"></span>'}</h2>
     <div class="presets">${PRESET_ORDER.map((p) => `<button data-p="${p}">${t('preset_' + p)}<small>${t('presetInfo_' + p)}</small></button>`).join('')}</div>
     ${num('laps', t('laps'), 1, 30)}${num('ai', t('opponents'), 0, 11)}
     ${seg('aiLevel', [['easy', t('level_easy')], ['normal', t('level_normal')], ['pro', t('level_pro')]], t('aiLevel'))}
+    ${seg('assist', ASSISTS.map((a) => [a, t('assist_' + a)]), t('assist'))}<p class="rule-info" id="ru-assist"></p>
+    <details class="more-rules"${go ? '' : ' open'}><summary data-t="moreRules"></summary>
+    <div class="row"><label>${t('tyres')}</label><div class="tyres" id="ru-tyres">${TYRE_LIST.map((k) => `<button class="tyre-btn" style="--tc:${COMPOUNDS[k].color}" data-tyre="${k}" title="${t('tyre_' + k)}">${tyreLetter(k)}</button>`).join('')}</div></div>
     ${seg('tyreWear', [['0', t('wear_0')], ['1', t('wear_1')], ['2', t('wear_2')]], t('tyreWear'))}
     ${yn('fuel', '⛽ ' + t('fuel'))}${yn('pitRequired', t('pitRequired'))}
     ${seg('overtake', [['none', t('ot_none')], ['overtake', t('ot_overtake')], ['drs', t('ot_drs')]], t('overtakeHelp'))}
     ${yn('boost', t('boostButton'))}${yn('damage', t('damage'))}
     ${seg('collisions', [['bumper', t('col_bumper')], ['ghost', t('col_ghost')]], t('collisions'))}
     ${seg('offTrack', [['gentle', t('off_gentle')], ['normal', t('off_normal')]], t('offTrack'))}
-    ${seg('assist', ASSISTS.map((a) => [a, t('assist_' + a)]), t('assist'))}<p class="rule-info" id="ru-assist"></p>
     ${yn('autoThrottle', t('autoThrottle'))}${yn('catchup', t('catchup'))}${yn('flags', t('flags'))}
     ${seg('safetyCar', [['off', '❌'], ['vsc', 'VSC'], ['sc', '🚨 SC'], ['both', 'SC + VSC']], t('safetyCar'))}
     ${seg('weather', WEATHER.map((w) => [w, WEATHER_ICON[w]]), t('weather'))}<p class="rule-info" id="ru-weather"></p>
@@ -769,8 +745,9 @@ function showRules() {
     ${seg('time', TIMES.map((w) => [w, TIME_ICON[w]]), t('timeOfDay'))}
     <h3 data-t="flags"></h3>
     <p style="font-size:14px;line-height:1.6">🟩 ${t('flag_green')}<br>🟨 ${t('flag_yellow')}<br>🟦 ${t('flag_blue')}<br>🟥 ${t('flag_red')}<br>⬜ ${t('flag_white')}<br>🏁 ${t('flag_chequered')}</p>
+    </details>
     ${host ? '' : `<p><b>${t('onlyHost')}</b></p>`}
-    <div class="row"><button class="big go" id="ru-ok" data-t="done"></button></div>`, (b, close) => {
+    <div class="row">${go && host ? '<button class="big go" id="ru-ok" data-t="race"></button><button class="big" data-close data-t="cancel"></button>' : '<button class="big go" id="ru-ok" data-t="done"></button>'}</div>`, (b, close) => {
     const paint = () => {
       $$('[data-p]', b).forEach((x) => x.classList.toggle('on', x.dataset.p === r.preset));
       $$('[data-key]', b).forEach((s) => {
@@ -778,6 +755,7 @@ function showRules() {
         $$('button', s).forEach((x) => x.classList.toggle('on', x.dataset.v === v));
       });
       $$('[data-num]', b).forEach((s) => { $('b', s).textContent = r[s.dataset.num]; });
+      $$('[data-tyre]', b).forEach((x) => x.classList.toggle('off', !r.compounds.includes(x.dataset.tyre)));
       $('#ru-assist', b).textContent = t('assistInfo_' + r.assist);
       $('#ru-weather', b).textContent = t('weather_' + r.weather) + (r.weather === 'changing' ? ' · ' + t('season_' + r.season) + ' – ' + t('changingInfo') : '');
       $('#ru-season', b).hidden = r.weather !== 'changing';
@@ -789,6 +767,13 @@ function showRules() {
         r[k] = typeof cur === 'boolean' ? x.dataset.v === '1' : (k === 'tyreWear' ? +x.dataset.v : x.dataset.v);
         paint();
       })));
+      // (the tyres there are to race on: at least one)
+      $$('[data-tyre]', b).forEach((x) => x.addEventListener('click', () => {
+        const k = x.dataset.tyre, has = r.compounds.includes(k);
+        if (has && r.compounds.length > 1) r.compounds = r.compounds.filter((y) => y !== k);
+        else if (!has) r.compounds = [...r.compounds, k];
+        paint();
+      }));
       $$('[data-num]', b).forEach((s) => $$('button', s).forEach((x) => x.addEventListener('click', () => {
         const k = s.dataset.num;
         r[k] = Math.max(+s.dataset.min, Math.min(+s.dataset.max, r[k] + +x.dataset.d));
@@ -799,9 +784,11 @@ function showRules() {
       close();
       if (!host) return;
       const weatherChanged = r.weather !== c.rules.weather || r.time !== c.rules.time, otChanged = r.overtake !== c.rules.overtake;
-      editor.change(otChanged ? ['track'] : [], (cc) => { cc.rules = sanitizeRules(r); });
+      // (unchanged rules are no change to undo)
+      if (JSON.stringify(sanitizeRules(r)) !== JSON.stringify(c.rules)) editor.change(otChanged ? ['track'] : [], (cc) => { cc.rules = sanitizeRules(r); });
       keep.set('cm-rules', JSON.stringify(sanitizeRules(r)));
       if (weatherChanged) world.setWeather(r.weather, r.time);
+      if (go) go();
     });
     paint();
   });
@@ -819,10 +806,17 @@ async function shareCircuit() {
 
 // ---- racing -------------------------------------------------------------------------------------
 
+// whether the circuit on the screen can be raced (an open road is closed first); if not, the child is shown why
+function raceable() {
+  const c = current.circuit;
+  if (!finishRoad()) return false;
+  if (!c.track.pts.length || !build(c.track)) { hint('needTrack'); if (!room || room.isHost) setTool('draw'); return false; }
+  return true;
+}
+
 function startRace(net = null) {
   const c = current.circuit;
-  if (!finishRoad()) return;
-  if (!c.track.pts.length || !build(c.track)) { hint('needTrack'); setTool('draw'); return; }
+  if (!raceable()) return;
   unlock();
   saveCurrent(true);
   if (net) return;
@@ -836,7 +830,8 @@ function startRace(net = null) {
 }
 
 racer.onExit = (where) => {
-  if (room) {
+  // (a race of one's own while in a room – a solo race – is nobody else's business)
+  if (room && racer.net) {
     if (where === 'again' && room.isHost) return roomStart();
     if (room.isHost) room.backToLobby(); else if (where !== 'home') room.leaveRace();
     racer.stop();
@@ -854,6 +849,7 @@ racer.onExit = (where) => {
 
 // ---- rooms --------------------------------------------------------------------------------------
 
+let askedNewer = 0;
 function setupRoom(r) {
   // (never two rooms at once: one left behind would stay open, and in the list, with nobody in it)
   if (room && room !== r) room.close();
@@ -871,8 +867,70 @@ function setupRoom(r) {
   r.on.emoji = (id, e) => popEmoji(id, e);
   // (the host: a friend who leaves in the middle of a race – the computer takes their car on)
   r.on.out = (id) => { const race = racer.race; if (race && race.phase !== 'done') handOver(race, race.cars.find((c) => c.id === id)); };
-  if (!r.isHost) {
+  // (the host: a friend whose connection is lost in a race – the computer drives their car until they are back,
+  // and gives it back after a countdown: net.js)
+  const nameOf = (id) => r.members.find((m) => m.id === id)?.name || '';
+  r.on.away = (id) => { const race = racer.race, car = race?.cars.find((c) => c.id === id); if (!car || race.phase === 'done') return; takeOver(race, car); racer.toast(t('playerAway', { name: nameOf(id) }), 2600, 'net'); };
+  r.on.returning = (id) => { if (racer.race) racer.toast(t('playerBack', { name: nameOf(id) }), 2000, 'net'); };
+  r.on.handback = (id) => { const car = racer.race?.cars.find((c) => c.id === id); if (car) handBack(car, performance.now()); };
+  // The room changed hands (net.js): this screen hosts it now – its host was lost, or it is its own host's
+  // again –, or it hosts it no more. A race goes on: the computer cars are driven by whoever hosts.
+  r.on.promoted = (was) => {
+    editor.readOnly = false;
+    const race = racer.race;
+    if (race && racer.net) {
+      racer.net = { isHost: true };
+      race.host = true;
+      racer.raceDoneSent = race.phase === 'done';
+      for (const car of race.cars) {
+        if (car.id === r.id) continue;
+        if (!car.human) driveHere(car);
+        // (a friend who had left the race: the computer drives on)
+        else if (!r.members.some((m) => m.id === car.id)) handOver(race, car);
+      }
+      if (race.phase !== 'done') {
+        // (the lights had not come on yet: they do now)
+        if (race.phase === 'grid') setTimeout(() => { if (racer.race === race && room === r && r.isHost) { startLights(race); r.lights(); } }, 2500);
+        // this screen's own car, driven by the computer while the host was lost: back where it was then (as every
+        // other car is), and the player's again after the countdown
+        racer.restoreLost();
+        racer.netEvent('count', { n: RESUME_S, held: false });
+      }
+      racer.hostChanged();
+    }
+    toast(t('youHost'), 2600);
+    if (screen === 'editor') fillEditorUi();
+    updateRoomPill();
+    if (!$('#modal').hidden && $('#lobby-members')) showLobby();
+  };
+  r.on.demoted = () => {
+    editor.readOnly = true;
+    const race = racer.race;
+    if (race && racer.net) {
+      racer.net = { isHost: false };
+      race.host = false;
+      const now = performance.now();
+      for (const car of race.cars) if (car.id !== r.id) letGo(car, now);
+      racer.hostChanged();
+    }
+    if (screen === 'editor') fillEditorUi();
+    updateRoomPill();
+    if (!$('#modal').hidden && $('#lobby-members')) showLobby();
+  };
+  // (a friend came with a newer version of the game: this host is asked to update – the room waits, and is
+  // opened again after the reload)
+  // (asked once a minute at most, and not in the middle of a race)
+  // (back in a room whose host has a newer game now: this one is updated, and goes back in after the reload)
+  r.on.update = () => { racer.stop(); show('home'); leaveRoom(true); askUpdate('updateToJoin'); };
+  r.on.newer = () => {
+    if (Date.now() - askedNewer < 60000 || (racer.race && racer.net && racer.race.phase !== 'done')) return;
+    askedNewer = Date.now();
+    askUpdate('hostOldYou');
+  };
+  {
     r.on.circuit = (c) => { current.circuit = c; if (screen === 'editor') { editor.load(c); fillEditorUi(); } };
+    // (late: this page was reloaded in the middle of the race, and goes back into it: the host's computer drives
+    // its car meanwhile, and gives it back after the countdown)
     r.on.start = (m) => {
       if (!build(current.circuit.track)) return;
       const players = (Array.isArray(m.players) ? m.players : []).slice(0, 12).filter((p) => p && typeof p.id === 'string')
@@ -882,26 +940,46 @@ function setupRoom(r) {
       busy('busy_race', () => {
         show('race');
         racer.start(current.circuit, players, { seed: m.seed, host: false, localId: r.id, autoLights: false, aiNames: cleanAiNames(m.aiNames) });
+        if (m.late && racer.race) {
+          const race = racer.race;
+          if (m.phase === 'race') { race.phase = 'race'; race.lit = 0; race.lightsT = race.goAt; race.raceT0 = race.t; } else startLights(race);
+          // (the car follows the host's computer until it is given back: net.js)
+          const me = racer.me;
+          me.local = false; me.remote = null; me.netErr = null; me.bot = true;
+          r.found();
+        }
       });
     };
-    r.on.lights = () => { if (racer.race) startLights(racer.race); };
-    r.on.cars = (list, m) => {
+    r.on.lights = () => { if (racer.race && racer.net) startLights(racer.race); };
+    r.on.cars = (list, m, at = []) => {
       const race = racer.race;
-      if (!race) return;
-      for (const a of list) { const car = race.cars.find((c) => c.id === a[0]); if (car && !car.local) unpackCar(car, a); }
+      if (!race || !racer.net) return;
+      for (let i = 0; i < list.length; i++) { const a = list[i]; if (!Array.isArray(a)) continue; const car = race.cars.find((c) => c.id === a[0]); if (car && !car.local) unpackCar(car, a, at[i]); }
       // The start is the host's: lights that were missed (this screen was not ready when they were sent) come on
       // now, and when the host's race is off, so is this one – nobody is left standing on the grid.
       if ((m.phase === 'lights' || m.phase === 'race') && race.phase === 'grid') startLights(race);
       if (m.phase === 'race' && race.phase === 'lights') race.lightsT = Math.max(race.lightsT, race.goAt);
       if (m.phase === 'done' && race.phase !== 'done') { race.phase = 'done'; race.leaderDone = true; }
+      // A screen that was stopped a while (a phone put away) missed that much of the race's clock: it is put
+      // forward to the host's, so lap and finish times and the weather are as long as the race really was.
+      if (m.phase === 'race' && race.phase === 'race' && Number.isFinite(m.rt)) {
+        const behind = m.rt + Math.max(0, performance.now() - (at[0] ?? performance.now())) / 1000 - (race.t - race.raceT0);
+        if (behind > 0.5) race.t += behind;
+      }
       // the host's safety car (checked: it came over the network)
       const s = m.sc;
       if (s && ['', 'vsc', 'sc', 'in'].includes(s.state) && Number.isFinite(s.prog) && Number.isFinite(s.v)) {
         race.sc.state = s.state; race.sc.prog = s.prog; race.sc.v = Math.max(0, Math.min(80, s.v));
       }
     };
-    r.on.done = () => { if (racer.race) { racer.race.phase = 'done'; racer.race.leaderDone = true; } lobbyNote(); };
-    r.on.back = () => { racer.stop(); show('editor'); editor.load(current.circuit); fillEditorUi(); showLobby(); };
+    r.on.done = () => { if (racer.race && racer.net) { racer.race.phase = 'done'; racer.race.leaderDone = true; } lobbyNote(); };
+    r.on.back = () => { if (!racer.net && racer.race) return; racer.stop(); show('editor'); editor.load(current.circuit); fillEditorUi(); showLobby(); };
+    // the connection to the host: lost (in a race, the computer drives this car), back, the countdown, the car ours again
+    r.on.net = (what, info) => {
+      if (racer.race && racer.net && screen === 'race') racer.netEvent(what, info);
+      else if (what === 'lost') toast(t('reconnecting'), 4000);
+      else if (what === 'found') $('#toast').hidden = true;
+    };
   }
   updateRoomPill();
 }
@@ -1024,12 +1102,79 @@ async function hostRoom(opts = {}) {
   if (!profile.name) return askProfile(() => hostRoom(opts));
   toast(t('connecting'), 4000);
   const r = new Room();
+  r.cid = current.id;
   try {
     await r.host(profile, current.circuit, opts);
   } catch (e) { console.warn(e); toast(t('joinFailed')); return; }
   $('#toast').hidden = true;
   setupRoom(r);
   showLobby();
+}
+
+// A page copied with its tab (the browser's Duplicate) brings this page's place in the room along: it is not
+// taken twice. (Every page in a room answers for its place, a moment.)
+const tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('cm-room') : null;
+if (tabs) tabs.onmessage = (e) => { const q = e.data; if (q && q.ask && room && room.code === q.code && room.id === q.id) tabs.postMessage({ have: q.ask }); };
+function inOtherTab(s) {
+  if (!tabs) return Promise.resolve(false);
+  const ask = Math.random().toString(36).slice(2);
+  return new Promise((ok) => {
+    const t = setTimeout(() => { tabs.removeEventListener('message', on); ok(false); }, 400);
+    const on = (e) => { if (e.data && e.data.have === ask) { clearTimeout(t); tabs.removeEventListener('message', on); ok(true); } };
+    tabs.addEventListener('message', on);
+    tabs.postMessage({ ask, code: s.code, id: s.id });
+  });
+}
+
+// This page was in a room a moment ago (it was reloaded, or came back from the browser's Back): back in, as the
+// same player – into the race, if one is on. A host whose room nobody took on opens it again.
+async function resumeRoom(s) {
+  if (!profile.name || room) return;
+  toast(t('reconnecting'), 30000);
+  const r = new Room();
+  r.cid = s.cid;
+  try {
+    const got = await r.comeBack(s, profile);
+    if (room) { r.close(); return; }
+    $('#toast').hidden = true;
+    if (got.hosted) {
+      const c = await decodeCircuit(s.circuit).catch(() => null);
+      const id = readSaves().some((x) => x.id === s.cid) ? s.cid : null;
+      if (c) await busy('busy_build', () => openEditor(sanitizeCircuit(c), id));
+      setupRoom(r);
+      showLobby();
+      return;
+    }
+    if (!got.circuit) throw new Error('no circuit');
+    setupRoom(r);
+    openEditor(got.circuit, null, !r.isHost);
+    if (r.lateStart) { const m = r.lateStart; r.lateStart = null; r.on.start({ ...m, late: m.phase !== 'grid' }); }
+    else showLobby();
+  } catch (e) {
+    console.warn('room, back:', e.type || e.message);
+    r.close();
+    $('#toast').hidden = true;
+    if (e.type === 'update') askUpdate('updateToJoin', s.code, s.pass);
+    else if (e.type === 'hostOld') toast(t('hostOldThem'), 5000);
+    else toast(t('joinFailed'), 3000);
+  }
+}
+
+// Another version of the game than the room's: the older one is updated (the page is reloaded with the new
+// version), and goes back into the room after (code, pass: the room to join; none: this page's own room, kept
+// over the reload by net.js).
+function askUpdate(key, code = '', pass = '') {
+  modal(`<h2>⬆️ <span data-t="updateTitle"></span></h2><p>${esc(t(key))}</p>
+    <div class="row"><button class="big go" id="up-go" data-t="updateNow"></button><button class="big" data-close data-t="${code ? 'cancel' : 'later'}"></button></div>`, (b, close) => {
+    $('#up-go', b).addEventListener('click', async () => {
+      close();
+      toast(t('updating'), 20000);
+      if (code) history.replaceState(null, '', location.pathname + location.search + '#room=' + code + (pass ? '&pass=' + encodeURIComponent(pass) : ''));
+      try { await appInfo.apply(); } catch (e) { console.warn('update:', e.message); }
+      // (no newer version to be had – or a development build –: the page is loaded again all the same)
+      location.reload();
+    });
+  });
 }
 
 // pass: the room's password (from an invite link, or typed); listed: picked from the room list
@@ -1039,14 +1184,20 @@ async function joinRoom(code, byLink = false, pass = '', listed = false) {
   // or Messages sending the link, and is back at the matchmaker a moment after they return to the game. A code
   // typed in gets a few tries: it may be mistyped, and a minute is long to wait to be told so.)
   let r = null;
-  const final = (e) => ['full', 'online', 'pass'].includes(e.type) || e.message === 'bad code';
+  // (a host with an older game was asked to update: it is waited for – a minute – and then joined; one from
+  // before versions cannot be asked, and is not waited for)
+  const final = (e) => ['full', 'online', 'pass', 'update'].includes(e.type) || (e.type === 'hostOld' && e.legacy) || e.message === 'bad code';
   try {
-    let c = null;
+    let c = null, waitHost = false;
     for (let tries = 0, until = Date.now() + (byLink ? 60000 : 9000); ; tries++) {
-      toast(t('connecting') + (tries ? ` (${tries + 1})` : ''), 30000);
+      toast(waitHost ? t('waitHostUpdate') : t('connecting') + (tries ? ` (${tries + 1})` : ''), 30000);
       r = new Room();
       try { c = await r.join(code, profile, pass); break; }
-      catch (e) { if (final(e) || Date.now() > until) throw e; console.warn('join, again:', e.type || e.message); r.close(); await new Promise((ok) => setTimeout(ok, 2500)); }
+      catch (e) {
+        if (e.type === 'hostOld' && !waitHost) { waitHost = true; until = Date.now() + 60000; }
+        if (final(e) || Date.now() > until) throw e;
+        console.warn('join, again:', e.type || e.message); r.close(); await new Promise((ok) => setTimeout(ok, 2500));
+      }
     }
     if (!c) throw new Error('no circuit');
     $('#toast').hidden = true;
@@ -1059,6 +1210,9 @@ async function joinRoom(code, byLink = false, pass = '', listed = false) {
     $('#toast').hidden = true;
     // (a room with a password: asked for – again, if the one tried was not it)
     if (e.type === 'pass') { askPass(code, !!pass, listed); return; }
+    // (another version of the game: this one is older, and is updated; or the host's is)
+    if (e.type === 'update') { askUpdate('updateToJoin', code, pass); return; }
+    if (e.type === 'hostOld') { toast(t('hostOldThem'), 5000); return; }
     // (a room in the list that cannot be reached: the list is told, and takes it off when a second network says so)
     if (listed && !final(e)) reportUnreachable(code);
     toast(t(e.type === 'full' ? 'roomFull' : e.type === 'online' ? 'onlineFull' : 'joinFailed'), 3000);
@@ -1076,9 +1230,10 @@ function askPass(code, wrong = false, listed = false) {
   });
 }
 
-function leaveRoom() {
+// (soon: the page is going, and may be back in a moment – a reload –: the others keep this player's place a while)
+function leaveRoom(soon = false) {
   if (!room) return;
-  room.close();
+  room.close(soon);
   room = null;
   editor.readOnly = false;
   racer.net = null;
@@ -1094,7 +1249,7 @@ function updateRoomPill() {
 function renderMembers() {
   const box = $('#lobby-members');
   if (!box || !room) return;
-  box.innerHTML = room.members.map((m) => `<div class="member"><span class="dot" style="background:${m.color}"></span>${esc(m.name)}${m.team ? ` <small class="team">${esc(m.team)}</small>` : ''}${m.number ? ` <small>#${m.number}</small>` : ''}${m.host ? ' 👑' : ''}${m.id === room.id ? ` (${t('you')})` : ''}</div>`).join('');
+  box.innerHTML = room.members.map((m) => `<div class="member"><span class="dot" style="background:${m.color}"></span>${esc(m.name)}${m.team ? ` <small class="team">${esc(m.team)}</small>` : ''}${m.number ? ` <small>#${m.number}</small>` : ''}${m.host ? ' 👑' : ''}${m.away ? ' 📡' : ''}${m.id === room.id ? ` (${t('you')})` : ''}</div>`).join('');
   const s = $('#lobby-start');
   if (s) s.disabled = false;
   lobbyNote();
@@ -1127,7 +1282,9 @@ function lobbyAccess() {
   const a = room.access;
   if (room.isHost) {
     $$('[data-acc]', box).forEach((x) => x.classList.toggle('on', x.dataset.acc === a));
-    $('#lb-pass-row', box).hidden = a !== 'password' && !box.dataset.typing;
+    // (the dialog drawn for a guest, who hosts now: it is drawn again in a moment)
+    const row = $('#lb-pass-row', box);
+    if (row) row.hidden = a !== 'password' && !box.dataset.typing;
   }
   // (a room meant for the list that the list does not have: the host is told that instead)
   const down = room.isHost && a !== 'private' && !['ok', 'wait'].includes(room.listed);
@@ -1172,7 +1329,7 @@ function showLobby() {
     $('#lb-copy', b).addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); toast(t('linkCopied')); } catch { prompt('', url); } });
     $('#lb-share', b)?.addEventListener('click', () => navigator.share({ title: t('appName'), text: `🏁 ${t('inviteText', { code: room.code })}`, url }).catch(() => {}));
     $$('[data-e]', b).forEach((x) => x.addEventListener('click', () => room.emoji(x.dataset.e)));
-    $('#lobby-start', b)?.addEventListener('click', () => { close(); roomStart(); });
+    $('#lobby-start', b)?.addEventListener('click', () => { close(); if (raceable()) showRules(() => roomStart()); else showLobby(); });
     $('#lb-leave', b).addEventListener('click', () => { close(); leaveRoom(); show('home'); });
   });
 }
@@ -1189,7 +1346,7 @@ function roomStart() {
     racer.net = { isHost: true };
     busy('busy_race', () => {
       show('race');
-      racer.start(c, players.map((p) => ({ ...p, local: p.id === 'h' })), { seed, host: true, localId: 'h', autoLights: false, aiNames });
+      racer.start(c, players.map((p) => ({ ...p, local: p.id === room.id })), { seed, host: true, localId: room.id, autoLights: false, aiNames });
     });
     setTimeout(() => { if (racer.race) { startLights(racer.race); room.lights(); } }, 2500);
     racer.raceDoneSent = false;
@@ -1231,7 +1388,7 @@ renderer.setAnimationLoop((now) => {
   if (xr.on) {
     if (screen === 'race' && racer.race) {
       racer.frame(dt, real);
-      if (room) room.tick(dt, racer.race);
+      if (room && racer.net) room.tick(dt, racer.race);
       xr.followCar(racer.shownPose());
       boardT += dt;
       if (boardT > 0.15) { boardT = 0; const me = racer.me; xr.drawBoard([`P${me.place}/${racer.race.cars.length}  ${Math.round(Math.abs(me.v) * 3.6)} ${t('kmh')}`, t('lap', { n: Math.min(me.lap + 1, racer.race.rules.laps), total: racer.race.rules.laps })], me.flag); }
@@ -1262,7 +1419,7 @@ renderer.setAnimationLoop((now) => {
     if (racer.paused) pauseDrawAt = now;
     racer.frame(dt, real);
     if (!racer.paused) watchSpeed(dt);
-    if (room && racer.race) {
+    if (room && racer.race && racer.net) {
       room.tick(dt, racer.race);
       if (room.isHost && racer.race.phase === 'done' && !racer.raceDoneSent) { racer.raceDoneSent = true; room.done(); }
     }
@@ -1303,8 +1460,11 @@ async function fromAddress() {
   window.__cmStarted = true;
   // the loading screen goes once the globe has been drawn
   requestAnimationFrame(() => requestAnimationFrame(() => { const b = $('#boot'); if (b) { b.classList.add('gone'); setTimeout(() => b.remove(), 400); } }));
+  // (a page that was in a room a moment ago – a reload – goes back into it, unless the address says where to go)
+  const linked = /^#(room|c)=/.test(location.hash);
   await fromAddress();
   addEventListener('hashchange', fromAddress);
+  if (!linked && !room) { const s = savedRoom(); if (s && !(await inOtherTab(s))) resumeRoom(s); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
 })();
 
@@ -1351,9 +1511,10 @@ let leftWithPage = false;
 addEventListener('pagehide', (e) => {
   if (!room || (room.isHost && e.persisted)) return;
   leftWithPage = e.persisted;
-  leaveRoom(); racer.stop(); $('#modal').hidden = true; show('home');
+  leaveRoom(true); racer.stop(); $('#modal').hidden = true; show('home');
 });
-addEventListener('pageshow', (e) => { if (e.persisted && leftWithPage) { leftWithPage = false; toast(t('hostLeft'), 3000); } });
+// (back from the browser's Back: into the room again, as after a reload)
+addEventListener('pageshow', (e) => { if (e.persisted && leftWithPage) { leftWithPage = false; const s = savedRoom(); if (s) resumeRoom(s); else toast(t('hostLeft'), 3000); } });
 // (a phone seldom says a page is being closed: the circuit is saved when the page goes out of sight, too)
 addEventListener('beforeunload', saveNow);
 addEventListener('pagehide', saveNow);

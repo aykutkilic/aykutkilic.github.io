@@ -1,7 +1,28 @@
 {
   "app": "Circuit Maker",
-  "upTo": "69f17efd7e6323eb52746995511473e26f38e8aa",
+  "upTo": "5d74b486ae46c44f324cf5877fe0b461528883e7",
   "entries": [
+    {
+      "date": "2026-12-16",
+      "at": "2026-12-16T08:09:46.525Z",
+      "commit": "5d74b486ae46c44f324cf5877fe0b461528883e7",
+      "features": [
+        "A new dialog lets you begin a race.",
+        "Rooms can now carry on when the person who created them drops out."
+      ],
+      "changes": [
+        "A host who never left keeps their room.",
+        "Everyone in a room is now moved to the same game version, including players already inside when the host's game has been updated.",
+        "A two-player room no longer moves to the guest while that guest is offline."
+      ],
+      "improvements": [
+        "Friends' cars now move much more smoothly and appear close to where they really are, even on a slow connection.",
+        "A host who reloads the page gets their room open again right away."
+      ],
+      "fixes": [
+        "Driving help and computer drivers no longer brake for friends' cars that aren't really there."
+      ]
+    },
     {
       "date": "2026-12-15",
       "at": "2026-12-15T08:47:03.724Z",
