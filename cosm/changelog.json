@@ -1,7 +1,18 @@
 {
   "app": "How Far Is Home?",
-  "upTo": "d4decbae22410a09e2de408a46da599839a50f2b",
+  "upTo": "1d15ca9a6dea3e80f379b12521653ceea862336e",
   "entries": [
+    {
+      "date": "2026-12-17",
+      "at": "2026-12-17T19:21:03.965Z",
+      "commit": "1d15ca9a6dea3e80f379b12521653ceea862336e",
+      "features": [],
+      "changes": [],
+      "improvements": [],
+      "fixes": [
+        "On touch screens, pinching or double-tapping no longer zooms the whole page by accident."
+      ]
+    },
     {
       "date": "2026-12-11",
       "at": "2026-12-11T08:32:35.329Z",
