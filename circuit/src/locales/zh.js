@@ -408,4 +408,8 @@ export default {
   numberBad: "请选择 1 到 99 之间的数字",
   busy_build: "正在建造城市…",
   busy_race: "正在准备比赛…",
+  editClock: "赛道制作中：{time}",
+  editTook: "赛道用时 {time} 完成",
+  roomMaking: "正在制作赛道",
+  roomWaiting: "等待中",
 };

@@ -20,10 +20,10 @@
 // Messages are JSON over PeerJS's reliable, ordered channel:
 //   guest → host  hello {name, color, pass, v, fast, rejoin, key, migrate}   car {s, t}   out   emoji {e}   ping {a}   back
 //                 bye {soon}
-//   host → guest  welcome {id, key, members, circuit, racing, race, phase, start, name, access, pass, v, fast}
-//                 members {list}  circuit {code}  room {name, access, pass}  start {seed, players}  lights
+//   host → guest  welcome {id, key, members, circuit, racing, race, phase, start, name, access, pass, v, fast, edit}
+//                 members {list}  circuit {code}  room {name, access, pass}  start {seed, players, edit}  lights
 //                 cars {list, ts, phase, sc, rt}  done  back  emoji {id, e}  full {why}  refused {why}  goto {pid, n}
-//                 pong {a, b}  resume {n, held}  yours {s, t, ls}  moved {pid, id}  take {members, …}  bye {soon}
+//                 pong {a, b}  resume {n, held}  yours {s, t, ls}  moved {pid, id}  take {members, …, edit}  bye {soon}
 //   a new host → the old one   hello {moved, from, key, n}
 //
 // Everyone in a room plays the same version of the game (v): a player with an older one is asked to update and
@@ -56,12 +56,12 @@
 // The broker is only the matchmaker: it is needed while someone joins, and a phone drops it whenever the
 // game is not in front (the host has gone to WhatsApp to send the invite). So losing it never ends a
 // room: the players already in stay connected to each other, and the host goes back to it by itself.
-import { cleanPlayerName, cleanTeamName, cleanNumber, cleanRoomName } from './names.js?v=fc4cdc3.12171840';
-import { iceServers } from './cloud.js?v=fc4cdc3.12171840';
-import { LobbyLink } from './lobby.js?v=fc4cdc3.12171840';
-import { encodeCircuit, decodeCircuit } from './circuit.js?v=fc4cdc3.12171840';
-import { COMPOUNDS } from './rules.js?v=fc4cdc3.12171840';
-import { ClockSync } from './netclock.js?v=fc4cdc3.12171840';
+import { cleanPlayerName, cleanTeamName, cleanNumber, cleanRoomName } from './names.js?v=699c2d9.12172035';
+import { iceServers } from './cloud.js?v=699c2d9.12172035';
+import { LobbyLink } from './lobby.js?v=699c2d9.12172035';
+import { encodeCircuit, decodeCircuit } from './circuit.js?v=699c2d9.12172035';
+import { COMPOUNDS } from './rules.js?v=699c2d9.12172035';
+import { ClockSync } from './netclock.js?v=699c2d9.12172035';
 
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
@@ -242,6 +242,13 @@ export function cleanMembers(list) {
 }
 // the names a host gave its computer drivers, cleaned
 export const cleanAiNames = (list) => (Array.isArray(list) ? list : []).slice(0, 12).map((n) => cleanPlayerName(n));
+// How long the room's circuit has been in the making, as a host says it: { ms, run } (run: it still is, and the
+// clock goes on from ms; else ms is how long it took – a race is on with it, or over). Only how long, never a time
+// of day: the screens' clocks do not agree. null: not said (a host whose game is from before the clock).
+export function cleanEdit(e) {
+  if (!e || typeof e !== 'object' || !Number.isFinite(e.ms)) return null;
+  return { ms: Math.min(864e5, Math.max(0, Math.round(e.ms))), run: e.run === true };
+}
 
 export class Room {
   constructor() {
@@ -267,6 +274,7 @@ export class Room {
     this.startMsg = null;            // … how it began (for a player back in it, and for a host who takes it on)
     this.phase = '';                 // host: where the race is
     this.circuitCode = '';
+    this.edit = null; this.editAt = 0;   // how long the circuit has been in the making (cleanEdit), and when that was so
     this.lost = false; this.carsAt = 0; this.heardAt = 0; this.rejoining = false; this.byeAt = 0; this.byeSoon = false;
     this.closed = false;
   }
@@ -276,6 +284,17 @@ export class Room {
   emit(k, ...a) { if (this.on[k]) this.on[k](...a); }
   get open() { return !!this.peer; }
   me_() { return this.members.find((x) => x.id === this.id); }
+
+  // The circuit in the making: the host's clock, which every screen in the room keeps a copy of (to carry on
+  // with, should it take the room on). It runs from when the room opens and from each return to the editor after
+  // a race, and stops when a race starts (a race again at once keeps the time the circuit took).
+  setEdit(e, now = Date.now()) { this.edit = cleanEdit(e); this.editAt = now; }
+  editMs(now = Date.now()) { const e = this.edit; return !e ? null : e.run ? e.ms + Math.max(0, now - this.editAt) : e.ms; }
+  editNow(now = Date.now()) { return this.edit ? { ms: this.editMs(now), run: this.edit.run } : null; }
+  editStart() { this.setEdit({ ms: 0, run: true }); }
+  editStop() { if (this.edit?.run) this.setEdit({ ms: this.editMs(), run: false }); }
+  // (from a page's saved place: its clock, and the time since it was saved if it ran)
+  editFromSaved(s) { const e = cleanEdit(s && s.edit); if (e && e.run) e.ms += Math.max(0, Date.now() - (Number(s.at) || Date.now())); this.setEdit(e); }
 
   // A new room (saved: one this screen hosted a moment ago – the page was reloaded –, opened again under its code
   // with everyone in it, for them to come back to).
@@ -305,6 +324,10 @@ export class Room {
     this.access = ACCESS.includes(o.access) && (o.access !== 'password' || this.pass) ? o.access : 'private';
     if (this.access !== 'password') this.pass = '';
     for (const m of was) if (m.id !== this.id) { m.host = false; this.members.push(m); this.adoptLink(m, 'live'); }
+    // (a room opened again – the page was reloaded – is in the editor: its clock goes on, or starts again if a
+    // race had stopped it)
+    if (saved && saved.edit) this.editFromSaved(saved);
+    if (!this.edit?.run) this.editStart();
     this.peer.on('connection', (conn) => this.accept(conn));
     this.keepOnBroker(this.peer);
     this.openLobby();
@@ -432,7 +455,7 @@ export class Room {
       link.fastWanted = m.fast === 1;
       link.fast = link.fastWanted && conn.open ? fastChannel(conn, (x) => { if (link.conn === conn) this.fromGuest(link, x, true); }) : null;
       const inRace = this.racing && this.startMsg && this.startMsg.players.some((p) => p.id === link.member.id);
-      conn.send({ k: 'welcome', id: link.member.id, key: link.key, members: this.members, circuit: this.circuitCode, racing: !!this.racing, race: this.raceId, phase: this.phase, name: this.name, access: this.access, pass: this.pass, v: PROTO, fast: link.fastWanted ? 1 : 0, ...(inRace ? { start: this.startMsg } : {}) });
+      conn.send({ k: 'welcome', id: link.member.id, key: link.key, members: this.members, circuit: this.circuitCode, racing: !!this.racing, race: this.raceId, phase: this.phase, name: this.name, access: this.access, pass: this.pass, v: PROTO, fast: link.fastWanted ? 1 : 0, edit: this.editNow(), ...(inRace ? { start: this.startMsg } : {}) });
     };
     // A player back over a new connection (theirs had died, or the page was reloaded, or the room has a new host
     // since): their place, their car, as they left them.
@@ -608,6 +631,7 @@ export class Room {
       this.name = cleanRoomName(take.name) || this.name;
       if (typeof take.circuit === 'string' && take.circuit) this.circuitCode = take.circuit;
       this.city = String(take.city || this.city || '');
+      this.setEdit(take.edit);
     }
     this.isHost = true; this.lost = false; this.byeAt = 0; this.attempt = null;
     this.rejoinGen = (this.rejoinGen || 0) + 1; this.rejoining = false;
@@ -688,7 +712,7 @@ export class Room {
     if (!this.isHost || this.racing || this.closed || this.links.get(link.member.id) !== link || !link.conn || !link.conn.open || !PID.test(link.conn.peer || '')) return;
     const pid = link.conn.peer, id = link.member.id;
     for (const m of this.members) m.host = m.id === id;
-    link.conn.send({ k: 'take', members: this.members, name: this.name, access: this.access, pass: this.pass, circuit: this.circuitCode, race: this.raceId, city: this.city });
+    link.conn.send({ k: 'take', members: this.members, name: this.name, access: this.access, pass: this.pass, circuit: this.circuitCode, race: this.raceId, city: this.city, edit: this.editNow() });
     this.yieldTo(pid, id, link);
   }
 
@@ -758,6 +782,7 @@ export class Room {
     this.members = cleanMembers(s.members); this.hostId = String(s.hostId || '');
     this.name = cleanRoomName(s.name) || `Room ${s.code}`; this.access = ACCESS.includes(s.access) ? s.access : 'private';
     this.circuitCode = String(s.circuit || '');
+    this.editFromSaved(s);
     await this.guestPeer();
     const front = PEER_PREFIX + s.code, tries = [];
     const fatal = (e) => ['update', 'hostOld', 'full', 'online', 'pass'].includes(e.type) || this.closed;
@@ -830,6 +855,7 @@ export class Room {
           if (typeof m.pass === 'string' && m.pass) this.pass = cleanPass(m.pass);
           if (this.access !== 'password') this.pass = '';
           if (typeof m.circuit === 'string') this.circuitCode = m.circuit;
+          this.setEdit(m.edit);
           this.heardAt = performance.now(); this.byeAt = 0;
           this.startPings();
           const racing = m.racing === true, raceId = Number(m.race) || 0;
@@ -890,11 +916,11 @@ export class Room {
     if (m.k === 'members') { const list = cleanMembers(m.list), before = new Set(this.members.map((x) => x.id)); this.members = list; const j = list.find((x) => !before.has(x.id)); this.emit('members', this.members, j ? { joined: j.name } : {}); }
     if (m.k === 'circuit' && typeof m.code === 'string') { this.circuitCode = m.code; const c = await decodeCircuit(m.code).catch(() => null); if (c) this.emit('circuit', c); }
     if (m.k === 'room' && ACCESS.includes(m.access)) { this.name = cleanRoomName(m.name) || this.name; this.access = m.access; this.pass = m.access === 'password' ? cleanPass(m.pass) : ''; this.emit('room'); }
-    if (m.k === 'start') { this.racing = true; this.raceId = Number(m.seed) || 0; this.startMsg = { seed: m.seed, players: Array.isArray(m.players) ? m.players : [], aiNames: m.aiNames }; this.lost = false; this.carsAt = 0; this.emit('start', m); }
+    if (m.k === 'start') { this.racing = true; this.raceId = Number(m.seed) || 0; this.startMsg = { seed: m.seed, players: Array.isArray(m.players) ? m.players : [], aiNames: m.aiNames }; this.setEdit(m.edit); this.lost = false; this.carsAt = 0; this.emit('start', m); }
     if (m.k === 'lights') this.emit('lights');
     if (m.k === 'done') { this.racing = false; this.emit('done'); }
     if (m.k === 'emoji' && ROOM_EMOJIS.includes(m.e)) this.emit('emoji', String(m.id), m.e);
-    if (m.k === 'back') { this.racing = false; this.lost = false; this.emit('back'); }
+    if (m.k === 'back') { this.racing = false; this.lost = false; this.setEdit(m.edit); this.emit('back'); }
     // The host is going: now (the next in line takes the room on), or maybe only for a moment (a reload: it is
     // waited for a few seconds first).
     if (m.k === 'bye') { this.byeAt = now; this.byeSoon = m.soon === true; this.hostGone(); return; }
@@ -1025,15 +1051,16 @@ export class Room {
   startRace(seed, players, aiNames = []) {
     this.racing = true; this.raceId = Number(seed) || 0; this.carsIn.clear(); this.phase = 'grid';
     this.startMsg = { seed, players, aiNames };
+    this.editStop();
     for (const l of this.links.values()) { l.out = false; l.state = 'live'; l.carAt = 0; }
-    this.broadcast({ k: 'start', seed, players, aiNames });
+    this.broadcast({ k: 'start', seed, players, aiNames, edit: this.editNow() });
     this.list();
   }
   // a guest, out of the race but still in the room (back in the editor): the host's computer drives their car on
   leaveRace() { if (!this.isHost && this.conn?.open) this.conn.send({ k: 'out' }); this.lost = false; }
   lights() { this.broadcast({ k: 'lights' }); }
   done() { this.racing = false; this.broadcast({ k: 'done' }); this.list(); this.giveBack(); }
-  backToLobby() { this.racing = false; this.broadcast({ k: 'back' }); this.list(); this.giveBack(); }
+  backToLobby() { this.racing = false; this.editStart(); this.broadcast({ k: 'back', edit: this.editNow() }); this.list(); this.giveBack(); }
   emoji(e) { if (!ROOM_EMOJIS.includes(e)) return; if (this.isHost) { this.broadcast({ k: 'emoji', id: this.id, e }); this.emit('emoji', this.id, e); } else if (this.conn?.open) this.conn.send({ k: 'emoji', e }); }
 
   // every frame of a race: send what this screen drives, take in the others
@@ -1079,7 +1106,7 @@ export class Room {
   // (left: the page is going – a reload –; a copy of the tab, made while this page was in the room, has no such mark)
   save(left = false) {
     if (this.closed || !this.code || !this.id || !this.key) return;
-    const s = { code: this.code, id: this.id, key: this.key, pass: this.pass, host: this.isHost, hostPid: this.hostPid, hostId: this.hostId, members: this.members, name: this.name, access: this.access, city: this.city, circuit: this.circuitCode, racing: !!this.racing, race: this.raceId, cid: this.cid, at: Date.now(), ...(left ? { left: true } : {}) };
+    const s = { code: this.code, id: this.id, key: this.key, pass: this.pass, host: this.isHost, hostPid: this.hostPid, hostId: this.hostId, members: this.members, name: this.name, access: this.access, city: this.city, circuit: this.circuitCode, racing: !!this.racing, race: this.raceId, cid: this.cid, edit: this.editNow(), at: Date.now(), ...(left ? { left: true } : {}) };
     try { sessionStorage.setItem(SESSION, JSON.stringify(s)); } catch { /* storage full or unavailable */ }
   }
   // (now, and every few seconds while in the room: a page reloaded later than a few minutes on starts afresh.

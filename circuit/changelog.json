@@ -1,7 +1,23 @@
 {
   "app": "Circuit Maker",
-  "upTo": "dce55297511cf2f20fac34476c846e026b29605b",
+  "upTo": "a1ad291ed728ab929885644e338dc040e2cdaf35",
   "entries": [
+    {
+      "date": "2026-12-17",
+      "at": "2026-12-17T20:35:36.301Z",
+      "commit": "a1ad291ed728ab929885644e338dc040e2cdaf35",
+      "features": [
+        "Rooms now show who is in them, including who is making the circuit, who is waiting and who is away.",
+        "A clock in rooms shows how long the circuit has been in the making."
+      ],
+      "changes": [
+        "The editor's room corner is now a small card with the room's code, the number of people, the clock and the list of who is in it."
+      ],
+      "improvements": [
+        "On phones, the room's code and time fit on one line, and the room's dialog shows the full list and the clock."
+      ],
+      "fixes": []
+    },
     {
       "date": "2026-12-17",
       "at": "2026-12-17T18:40:19.005Z",

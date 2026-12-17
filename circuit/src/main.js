@@ -1,27 +1,27 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=fc4cdc3.12171840';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=fc4cdc3.12171840';
-import { Globe } from './globe.js?v=fc4cdc3.12171840';
-import { World } from './world.js?v=fc4cdc3.12171840';
-import { Post } from './post.js?v=fc4cdc3.12171840';
-import { Editor } from './editor.js?v=fc4cdc3.12171840';
-import { Racer } from './racer.js?v=fc4cdc3.12171840';
-import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=fc4cdc3.12171840';
-import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=fc4cdc3.12171840';
-import { XR } from './xr.js?v=fc4cdc3.12171840';
-import { CITIES, CITY, flagOf } from './cities.js?v=fc4cdc3.12171840';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=fc4cdc3.12171840';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=fc4cdc3.12171840';
-import { PIECES, build } from './track.js?v=fc4cdc3.12171840';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=fc4cdc3.12171840';
+import { THREE, drawLogo } from './gfx.js?v=699c2d9.12172035';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=699c2d9.12172035';
+import { Globe } from './globe.js?v=699c2d9.12172035';
+import { World } from './world.js?v=699c2d9.12172035';
+import { Post } from './post.js?v=699c2d9.12172035';
+import { Editor } from './editor.js?v=699c2d9.12172035';
+import { Racer } from './racer.js?v=699c2d9.12172035';
+import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=699c2d9.12172035';
+import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=699c2d9.12172035';
+import { XR } from './xr.js?v=699c2d9.12172035';
+import { CITIES, CITY, flagOf } from './cities.js?v=699c2d9.12172035';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=699c2d9.12172035';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=699c2d9.12172035';
+import { PIECES, build } from './track.js?v=699c2d9.12172035';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=699c2d9.12172035';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=fc4cdc3.12171840';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=fc4cdc3.12171840';
-import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=fc4cdc3.12171840';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=fc4cdc3.12171840';
-import { initAppInfo } from './appinfo.js?v=fc4cdc3.12171840';
-import { LogoPad } from './logo.js?v=fc4cdc3.12171840';
+import { PROP_ICONS } from './props.js?v=699c2d9.12172035';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=699c2d9.12172035';
+import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=699c2d9.12172035';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=699c2d9.12172035';
+import { initAppInfo } from './appinfo.js?v=699c2d9.12172035';
+import { LogoPad } from './logo.js?v=699c2d9.12172035';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -947,7 +947,7 @@ function setupRoom(r) {
           const me = racer.me;
           me.local = false; me.remote = null; me.netErr = null; me.bot = true;
           r.found();
-        }
+        } else editToast();
       });
     };
     r.on.lights = () => { if (racer.race && racer.net) startLights(racer.race); };
@@ -1243,16 +1243,53 @@ function leaveRoom(soon = false) {
   updateRoomPill();
 }
 
+// The room, at the editor's corner: its code and how many are in it, how long the circuit has been in the making
+// (or took: a race is on with it), and who is in it – the host ✏️ making it, the others ⏳ waiting. (A small
+// screen shows the first two only: the whole list is in the room's dialog.)
+let roomClockT = 0, roomClockRun = null;
+const roomEditing = () => !!room?.edit?.run && !room.racing;
+function whoIcon(m) {
+  if (m.away) return ' 📡';
+  if (!roomEditing()) return '';
+  return m.host ? ` <span title="${esc(t('roomMaking'))}">✏️</span>` : ` <span title="${esc(t('roomWaiting'))}">⏳</span>`;
+}
+// how long, as a clock: 4:07, 1:02:09
+const fmtDur = (ms) => {
+  const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
+};
 function updateRoomPill() {
   const pill = $('#ed-room');
   pill.hidden = !room;
-  if (room) pill.textContent = `👫 ${room.code} · ${room.members.length}`;
+  clearInterval(roomClockT);
+  if (!room) return;
+  roomClockRun = roomEditing();
+  pill.innerHTML = `<div>👫 ${esc(room.code)} · ${room.members.length}<span class="rp-short" id="ed-room-short"></span></div><div class="rp-clock" id="ed-room-clock"></div>
+    <div class="rp-who">${room.members.map((m) => `<div><span class="dot" style="background:${m.color}"></span>${esc(m.name)}${whoIcon(m)}</div>`).join('')}</div>`;
+  roomClock();
+  roomClockT = setInterval(roomClock, 1000);
+}
+// (every second while in a room: the clock's text only – and everything again when it starts or stops)
+function roomClock() {
+  if (!room) return;
+  if (roomEditing() !== roomClockRun) { updateRoomPill(); if (!$('#modal').hidden && $('#lobby-members')) renderMembers(); return; }
+  const ms = room.editMs(), text = ms == null ? '' : '✏️ ' + t(roomClockRun ? 'editClock' : 'editTook', { time: fmtDur(ms) });
+  for (const el of [$('#ed-room-clock'), $('#lobby-clock')]) if (el && el.textContent !== text) el.textContent = text;
+  // (a small screen: the time alone, beside the code)
+  const short = $('#ed-room-short'), st = ms == null ? '' : ` · ✏️ ${fmtDur(ms)}`;
+  if (short && short.textContent !== st) { short.textContent = st; short.title = text; }
+}
+// at the start of a room's race: how long its circuit took to make
+function editToast() {
+  const ms = room?.editMs();
+  if (ms != null && ms >= 1000 && racer.race) racer.toast('✏️ ' + t('editTook', { time: fmtDur(ms) }), 2400);
 }
 
 function renderMembers() {
   const box = $('#lobby-members');
   if (!box || !room) return;
-  box.innerHTML = room.members.map((m) => `<div class="member"><span class="dot" style="background:${m.color}"></span>${esc(m.name)}${m.team ? ` <small class="team">${esc(m.team)}</small>` : ''}${m.number ? ` <small>#${m.number}</small>` : ''}${m.host ? ' 👑' : ''}${m.away ? ' 📡' : ''}${m.id === room.id ? ` (${t('you')})` : ''}</div>`).join('');
+  box.innerHTML = room.members.map((m) => `<div class="member"><span class="dot" style="background:${m.color}"></span>${esc(m.name)}${m.team ? ` <small class="team">${esc(m.team)}</small>` : ''}${m.number ? ` <small>#${m.number}</small>` : ''}${m.host ? ' 👑' : ''}${whoIcon(m)}${m.id === room.id ? ` (${t('you')})` : ''}</div>`).join('');
+  roomClock();
   const s = $('#lobby-start');
   if (s) s.disabled = false;
   lobbyNote();
@@ -1313,6 +1350,7 @@ function showLobby() {
       <button class="chip" id="lb-copy">🔗 <span data-t="copyLink"></span></button>
     </div>
     <h3 data-t="players"></h3>
+    <p class="note" id="lobby-clock"></p>
     <div class="members" id="lobby-members"></div>
     <div class="emoji-bar">${ROOM_EMOJIS.map((e) => `<button data-e="${e}">${e}</button>`).join('')}</div>
     <p id="lobby-note"></p>
@@ -1350,6 +1388,7 @@ function roomStart() {
     busy('busy_race', () => {
       show('race');
       racer.start(c, players.map((p) => ({ ...p, local: p.id === room.id })), { seed, host: true, localId: room.id, autoLights: false, aiNames });
+      editToast();
     });
     setTimeout(() => { if (racer.race) { startLights(racer.race); room.lights(); } }, 2500);
     racer.raceDoneSent = false;

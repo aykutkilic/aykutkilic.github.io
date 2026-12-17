@@ -408,4 +408,8 @@ export default {
   numberBad: "1 ile 99 arasında bir sayı seç",
   busy_build: "Şehir kuruluyor…",
   busy_race: "Yarış hazırlanıyor…",
+  editClock: "Pist yapılıyor: {time}",
+  editTook: "Pist {time} içinde yapıldı",
+  roomMaking: "Pisti yapıyor",
+  roomWaiting: "Bekliyor",
 };

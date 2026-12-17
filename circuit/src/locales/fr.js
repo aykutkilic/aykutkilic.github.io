@@ -408,4 +408,8 @@ export default {
   numberBad: "Choisis un nombre de 1 à 99",
   busy_build: "Construction de la ville…",
   busy_race: "Préparation de la course…",
+  editClock: "Circuit en construction : {time}",
+  editTook: "Circuit construit en {time}",
+  roomMaking: "Construit le circuit",
+  roomWaiting: "Attend",
 };
