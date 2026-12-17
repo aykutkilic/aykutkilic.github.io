@@ -1,7 +1,20 @@
 {
   "app": "How Was It Built?",
-  "upTo": "556670883de4f4e8c8c52bdc24bff52650313cfb",
+  "upTo": "065f40bbb53e0d37da58ac80a24328ed2992b45f",
   "entries": [
+    {
+      "date": "2026-12-17",
+      "at": "2026-12-17T19:22:03.193Z",
+      "commit": "065f40bbb53e0d37da58ac80a24328ed2992b45f",
+      "features": [],
+      "changes": [
+        "Pinching or double-tapping on touch screens no longer zooms the page."
+      ],
+      "improvements": [],
+      "fixes": [
+        "Fixed an issue on iOS Safari where using two fingers while playing could zoom the whole page."
+      ]
+    },
     {
       "date": "2026-12-11",
       "at": "2026-12-11T08:32:31.693Z",
