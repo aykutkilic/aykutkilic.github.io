@@ -1,7 +1,18 @@
 {
   "app": "Dreamer's Piano",
-  "upTo": "38a3e3401135b4b0e103661e23901ae18eaab557",
+  "upTo": "e1c7f2133618cb74f652ee3400127590b8a16256",
   "entries": [
+    {
+      "date": "2026-12-17",
+      "at": "2026-12-17T19:05:47.342Z",
+      "commit": "e1c7f2133618cb74f652ee3400127590b8a16256",
+      "features": [],
+      "changes": [],
+      "improvements": [],
+      "fixes": [
+        "On touch screens, pinching and double tapping no longer zoom the whole page by accident, and the app still responds to every finger."
+      ]
+    },
     {
       "date": "2026-12-11",
       "at": "2026-12-11T08:32:42.444Z",
