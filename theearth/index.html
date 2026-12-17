@@ -3,6 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- iPad / iPhone: two fingers belong to the app (chords, its own pinch zoom), never to the page's zoom. Safari ignores
+         user-scalable=no. touch-action pan-x pan-y takes pinch and double-tap zoom from the page (:where(): a touch-action
+         the app sets wins); the script stops the gesture events and multi-finger moves that would zoom it anyway. -->
+    <style>:where(html){touch-action:pan-x pan-y}</style>
+    <script>
+      for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+      document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+    </script>
     <title>How Old Is the Earth? — a deep-time adventure</title>
     <meta name="theme-color" content="#1a1020" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -16,7 +24,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Caveat:wght@500;700&family=Fredoka:wght@400;500;600;700&family=Mynerve&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet" />
     <link rel="icon" href="./icon-192.png" />
-    <script type="module" crossorigin src="./assets/index-CLFJSNak.js"></script>
+    <script type="module" crossorigin src="./assets/index-CPa05Vi-.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-DObxwmSZ.css">
   </head>
   <body>

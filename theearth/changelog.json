@@ -1,7 +1,20 @@
 {
   "app": "How Old Is the Earth?",
-  "upTo": "29e973b0bc0a168e83fc152db486ca41554c68a0",
+  "upTo": "bb50a72da4535045d18e7250edef42072c21cce2",
   "entries": [
+    {
+      "date": "2026-12-17",
+      "at": "2026-12-17T19:22:22.408Z",
+      "commit": "bb50a72da4535045d18e7250edef42072c21cce2",
+      "features": [],
+      "changes": [
+        "Pinching or double-tapping no longer zooms the page on touch screens."
+      ],
+      "improvements": [],
+      "fixes": [
+        "Fixed two-finger touches sometimes zooming the whole page on iPhone and iPad while playing or pinching within the app."
+      ]
+    },
     {
       "date": "2026-12-11",
       "at": "2026-12-11T08:32:34.536Z",
