@@ -1,7 +1,18 @@
 {
   "app": "How Do Machines Think?",
-  "upTo": "ed89212b3ee1370d567424758bdf0e7c1bc498ec",
+  "upTo": "306cafe0a9ea4abc94674d5df35f3d0ba0b8e2f1",
   "entries": [
+    {
+      "date": "2026-12-17",
+      "at": "2026-12-17T19:22:12.589Z",
+      "commit": "306cafe0a9ea4abc94674d5df35f3d0ba0b8e2f1",
+      "features": [],
+      "changes": [],
+      "improvements": [],
+      "fixes": [
+        "On touch screens, pinching or double-tapping no longer zooms the whole page by accident."
+      ]
+    },
     {
       "date": "2026-12-11",
       "at": "2026-12-11T08:32:31.740Z",
