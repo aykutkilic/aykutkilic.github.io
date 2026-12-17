@@ -3,6 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- iPad / iPhone: two fingers belong to the app (chords, its own pinch zoom), never to the page's zoom. Safari ignores
+         user-scalable=no. touch-action pan-x pan-y takes pinch and double-tap zoom from the page (:where(): a touch-action
+         the app sets wins); the script stops the gesture events and multi-finger moves that would zoom it anyway. -->
+    <style>:where(html){touch-action:pan-x pan-y}</style>
+    <script>
+      for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+      document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+    </script>
     <title>Kuru: spot it, spin it, press it, bag it</title>
     <meta name="description" content="A working dry cleaner's in 3D. Hunt for stains, shift them with the right bottle, run the machine, press the creases out and hand it back like new." />
     <meta name="theme-color" content="#141c29" />
