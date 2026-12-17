@@ -1,7 +1,18 @@
 {
   "app": "Felt Concert Hall",
-  "upTo": "0ed8e99677b536ac082d88dd6fb164900140fbaf",
+  "upTo": "0c6bc3bebc27216c62bcab313570421d5e4a686c",
   "entries": [
+    {
+      "date": "2026-12-17",
+      "at": "2026-12-17T19:23:19.118Z",
+      "commit": "0c6bc3bebc27216c62bcab313570421d5e4a686c",
+      "features": [],
+      "changes": [
+        "On touch screens, pinching and double tapping no longer zoom the page."
+      ],
+      "improvements": [],
+      "fixes": []
+    },
     {
       "date": "2026-12-11",
       "at": "2026-12-11T08:32:42.396Z",
