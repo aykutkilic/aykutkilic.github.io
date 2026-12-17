@@ -1,7 +1,18 @@
 {
   "app": "How Did It All Begin?",
-  "upTo": "03e9a0288022ae931bf035ba92a0ecb324df5a77",
+  "upTo": "4a4d4b7b9e96f5bb80e553ce47a5638770a4817d",
   "entries": [
+    {
+      "date": "2026-12-17",
+      "at": "2026-12-17T19:22:33.080Z",
+      "commit": "4a4d4b7b9e96f5bb80e553ce47a5638770a4817d",
+      "features": [],
+      "changes": [
+        "On touch screens, pinching or double tapping no longer zooms the whole page."
+      ],
+      "improvements": [],
+      "fixes": []
+    },
     {
       "date": "2026-12-11",
       "at": "2026-12-11T08:32:35.323Z",
