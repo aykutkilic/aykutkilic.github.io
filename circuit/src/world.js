@@ -3,18 +3,19 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=82a9994.12161149';
-import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=82a9994.12161149';
-import { airOf } from './weather.js?v=82a9994.12161149';
-import { makeSky, setSky } from './sky.js?v=82a9994.12161149';
-import { crowdSpots, crowdMeshes } from './crowd.js?v=82a9994.12161149';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=82a9994.12161149';
-import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=82a9994.12161149';
-import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=82a9994.12161149';
-import { decodeGround, GRID, GROUND, groundAt } from './circuit.js?v=82a9994.12161149';
-import { CITY, BIOMES } from './cities.js?v=82a9994.12161149';
-import { propModel } from './props.js?v=82a9994.12161149';
-import { zonesOf, barrierRuns, standsOf, STAND } from './sim.js?v=82a9994.12161149';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=fc4cdc3.12171840';
+import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=fc4cdc3.12171840';
+import { airOf } from './weather.js?v=fc4cdc3.12171840';
+import { makeSky, setSky } from './sky.js?v=fc4cdc3.12171840';
+import { crowdSpots, crowdMeshes } from './crowd.js?v=fc4cdc3.12171840';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=fc4cdc3.12171840';
+import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=fc4cdc3.12171840';
+import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=fc4cdc3.12171840';
+import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=fc4cdc3.12171840';
+import { CITY, BIOMES } from './cities.js?v=fc4cdc3.12171840';
+import { propModel } from './props.js?v=fc4cdc3.12171840';
+import { zonesOf, barrierRuns, standsOf, STAND } from './sim.js?v=fc4cdc3.12171840';
+import { racingLine, speedProfile } from './line.js?v=fc4cdc3.12171840';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
@@ -57,6 +58,24 @@ function staticSignMat(text, bg, fg) {
   let m = SIGN_MATS.get(key);
   if (!m) { const t = textTex(text, { bg, fg }); t.userData.shared = true; m = new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }); SIGN_MATS.set(key, m); }
   return m;
+}
+// the braking boards' faces: 150, 100 and 50 m to the corner, and their plain backs and posts
+let _brakeTex = null;
+function brakeTex() {
+  if (!_brakeTex) {
+    _brakeTex = canvasTex(512, 128, (c) => {
+      ['150', '100', '50'].forEach((t, k) => {
+        const x = k * 128;
+        c.fillStyle = '#1b1b2f'; c.fillRect(x, 0, 128, 128);
+        c.fillStyle = '#ffffff'; c.fillRect(x + 7, 7, 114, 114);
+        c.fillStyle = '#14161a'; c.font = '900 62px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText(t, x + 64, 68, 104);
+      });
+      c.fillStyle = '#5b6068'; c.fillRect(384, 0, 128, 128);
+    });
+    _brakeTex.userData.shared = true;
+  }
+  return _brakeTex;
 }
 function staticChevTex() {
   if (!_chevTex) {
@@ -221,6 +240,7 @@ export class World {
     if (this.roadMat) {
       this.roadMat.roughness = 1 - 0.62 * W.wet;
       this.roadMat.color.setScalar(1 - 0.36 * W.wet);
+      if (this.roadU) this.roadU.roadWet.value = W.wet;
     }
     // what falls: as many drops and flakes as it rains and snows (animated on the GPU)
     const dim = 1 - 0.4 * W.dark;
@@ -570,12 +590,44 @@ export class World {
     const ground = land.ground;
     const half = T.width / 2;
 
-    // the ribbon: asphalt with its grain, rubbered line and edge lines (reuse roadMat across rebuilds)
+    // the ribbon: asphalt with its grain and edge lines (reuse roadMat across rebuilds), and worn into it
+    // the rubber of the cars going round on the racing line (wearRoad)
     if (!this.roadMat) {
       const A = asphalt();
       this.roadMat = new THREE.MeshStandardMaterial({ map: A.map, normalMap: A.normalMap, roughnessMap: A.roughnessMap, roughness: 1, metalness: 0, normalScale: new THREE.Vector2(0.7, 0.7), side: THREE.DoubleSide });
+      this.roadU = { roadW: { value: 14 }, roadWet: { value: 0 } };
+      this.roadMat.onBeforeCompile = (sh) => {
+        Object.assign(sh.uniforms, this.roadU);
+        sh.vertexShader = 'attribute vec3 wear;\nvarying vec3 vWear;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWear = wear;');
+        sh.fragmentShader = 'uniform float roadW, roadWet;\nvarying vec3 vWear;\n' + sh.fragmentShader
+          .replace('#include <map_fragment>', `#include <map_fragment>
+            // vWear: where the line is across the road (0..1), how worn it is, how hard the cars brake there
+            float rl = (vMapUv.x - vWear.x) * roadW, along = vMapUv.y * roadW;
+            float fw = max(fwidth(rl), 0.01);
+            // (not every car on the very same line: the band wanders a little, wider where it is worn more)
+            float wob = (sin(along * 0.043) * 0.22 + sin(along * 0.117 + 1.3) * 0.1) * vWear.y;
+            float band = 1.0 - smoothstep(0.35, 1.75 + fw, abs(rl + wob));
+            float tk = abs(abs(rl + wob * 0.6) - 0.78);
+            float tracks = (1.0 - smoothstep(0.12, 0.34 + fw, tk)) * (0.6 + 0.4 * sin(along * 0.21 + vMapUv.x * 9.0));
+            // where they brake: black streaks of locked wheels along the two tracks, in patches
+            float sw = 0.07 + fw;
+            float skid = (1.0 - smoothstep(sw * 0.5, sw, abs(abs(rl + 0.3 * sin(along * 0.061)) - 0.8)))
+                       + (1.0 - smoothstep(sw * 0.5, sw, abs(abs(rl - 0.22 * sin(along * 0.083 + 2.0)) - 0.66))) * 0.7;
+            skid *= vWear.z * smoothstep(0.15, 0.55, sin(along * 0.029 + 0.9 * sin(along * 0.011))) * min(1.0, 0.12 / fw);
+            float rub = vWear.y * (0.62 * band + 0.38 * tracks * band);
+            diffuseColor.rgb *= max(0.2, 1.0 - 0.62 * clamp(rub, 0.0, 1.0) - 0.65 * clamp(skid, 0.0, 1.0));`)
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor *= 1.0 - 0.35 * roadWet * clamp(rub, 0.0, 1.0);');   // (in the rain the line is the slippery, shiny part)
+      };
     }
-    L.add(ribbon(T, -half, half, ROAD_Y, this.roadMat, 1 / T.width));
+    this.roadU.roadW.value = T.width;
+    {
+      const road = this.roadMesh = ribbon(T, -half, half, ROAD_Y, this.roadMat, 1 / T.width);
+      road.geometry.setAttribute('wear', new THREE.BufferAttribute(new Float32Array(road.geometry.attributes.position.count * 3), 3));
+      L.add(road);
+      // (the line takes a moment to work out: in the editor not on every rebuild of a drag, only once it stops)
+      clearTimeout(this.wearT);
+      if (T.line) this.wearRoad(); else this.wearT = setTimeout(() => this.wearRoad(), 700);
+    }
     this.buildSlopes(L, T);
     // (a bridge's deck: a span over a crossing, or road over water)
     const deck = deckOf(this.terrain, T);
@@ -776,7 +828,87 @@ export class World {
       sign.rotation.y = -Math.atan2(T.ty[s], T.tx[s]) + (side > 0 ? Math.PI : 0);
       L.add(sign);
     }
+    mergeStill(L, new Set((this.pitBays || []).map((b) => b.shutter)));
     this.markShadows('road');
+  }
+
+  // The rubber the cars leave on the road: a dark band along the racing line (line.js), darker where it bends
+  // and where they brake, and there the black streaks of locked wheels. Into the road's own vertices: no
+  // more to draw.
+  wearRoad() {
+    const T = this.T, road = this.roadMesh, a = road?.geometry.attributes.wear;
+    if (!T || !road.parent || !a || a.count !== (T.n + 1) * 2) return;
+    const L = racingLine(T), v = speedProfile(T).ideal, n = T.n, raw = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      raw[i * 2] = Math.min(1, Math.max(0, (v[i] - v[(i + 3) % n]) / 4));           // (slowing over the next 12 m)
+      raw[i * 2 + 1] = Math.min(1, Math.abs(L.k[i]) * v[i] * v[i] / 28);             // (pushed sideways)
+    }
+    for (let k = 0; k <= n; k++) {
+      const i = k % n;
+      let b = 0, c = 0;
+      for (let o = -3; o <= 3; o++) { const j = wrap(T, i + o); b += raw[j * 2]; c += raw[j * 2 + 1]; }
+      b /= 7; c /= 7;
+      const u = (L.lat[i] + T.width / 2) / T.width, w = 0.42 + 0.58 * Math.max(b, c);
+      a.setXYZ(k * 2, u, w, b); a.setXYZ(k * 2 + 1, u, w, b);
+    }
+    a.needsUpdate = true;
+    this.buildBrakeBoards(T, v);
+  }
+
+  // Before each corner the cars must brake hard for, boards on the outside 150, 100 and 50 m before it
+  // (where the braking ends, by the speed profile v), on the straight that leads to it: not on a bridge,
+  // in the water, by the pit lane, another piece of road, or something the child put there. One mesh.
+  buildBrakeBoards(T, v) {
+    if (this.brakeBoards) { this.brakeBoards.removeFromParent(); this.brakeBoards.geometry.dispose(); this.brakeBoards = null; }
+    const n = T.n, half = T.width / 2, lat = half + 5.5, ground = this.ground, props = this.circuit.props || [];
+    const pr = pitRange(T), inPit = new Uint8Array(n), endPit = wrap(T, pr.exit + 8);
+    for (let i = wrap(T, pr.entry - 8), k = 0; k < n; i = wrap(T, i + 1), k++) { inPit[i] = 1; if (i === endPit) break; }
+    const drs = this.circuit.rules?.overtake !== 'none' ? zonesOf(this.circuit, T) : [];
+    const at = (i) => v[wrap(T, i)];
+    const pos = [], uv = [], ind = [];
+    const quad = (P, r, w, y0, y1, cell) => {
+      const b = pos.length / 3, u0 = cell * 0.25, u1 = u0 + 0.25;
+      pos.push(P[0] - r[0] * w, y0, P[2] - r[2] * w, P[0] + r[0] * w, y0, P[2] + r[2] * w, P[0] + r[0] * w, y1, P[2] + r[2] * w, P[0] - r[0] * w, y1, P[2] - r[2] * w);
+      uv.push(u0, 0, u1, 0, u1, 1, u0, 1);
+      ind.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    };
+    for (let c = 0; c < n; c++) {
+      // a corner: the slowest point of a stretch of braking that takes off 12 m/s or more
+      if (!(at(c) < at(c - 1) && at(c) <= at(c + 1))) continue;
+      let top = c;
+      for (let k = 0; k < n && at(top - 1) > at(top); k++) top--;
+      if (at(top) - at(c) < 12) continue;
+      let t = c;
+      while (t > top && at(t - 1) < at(c) + 0.15 * (at(top) - at(c))) t--;       // (where the braking ends)
+      const ci = wrap(T, c), side = L_SIGN(T, ci);
+      [150, 100, 50].forEach((d, cell) => {
+        const j = t - Math.round(d / STEP), i = wrap(T, j);
+        // (on the straight before it: no other corner between the board and this one)
+        for (let k = j; k < top; k++) if (Math.abs(T.k[wrap(T, k)]) > 1 / 120) return;
+        if (Math.abs(T.k[i]) > 1 / 150 || T.h[i] > 0.4 || (inPit[i] && side === T.pit.side)) return;
+        if (drs.some((z) => Math.abs(wrap(T, z - i + n / 2) - n / 2) < 4)) return;
+        const x = T.x[i] + T.nx[i] * side * lat, z = T.y[i] + T.ny[i] * side * lat;
+        if (Math.abs(x) > HALF - 3 || Math.abs(z) > HALF - 3 || groundAt(ground, x, z) === GROUND.water) return;
+        if (nearest(T, x, z).d < lat - 1.5) return;
+        for (const p of props) { const r = footprint(p) + 2, px = p.t === 'wall' ? (p.x + (p.x2 ?? p.x)) / 2 : p.x, py = p.t === 'wall' ? (p.y + (p.y2 ?? p.y)) / 2 : p.y; if ((px - x) ** 2 + (py - z) ** 2 < r * r) return; }
+        // facing the cars that come: its number towards them, its back the other way, on one post
+        const y = this.heightAt(x, z), f = [T.tx[i], 0, T.ty[i]], r = [-T.ty[i], 0, T.tx[i]];
+        quad([x - f[0] * 0.04, 0, z - f[2] * 0.04], r, 0.8, y + 0.95, y + 2.55, cell);
+        quad([x + f[0] * 0.04, 0, z + f[2] * 0.04], [-r[0], 0, -r[2]], 0.8, y + 0.95, y + 2.55, 3);
+        quad([x, 0, z], r, 0.07, y, y + 0.97, 3); quad([x, 0, z], f, 0.07, y, y + 0.97, 3);
+      });
+    }
+    if (!ind.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(ind); g.computeVertexNormals();
+    const tex = brakeTex();
+    if (!this.brakeMat) this.brakeMat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', side: THREE.DoubleSide, roughness: 0.6 });
+    this.brakeMat.emissiveIntensity = 0.5 * (this.air ? this.air.lamps : 0);
+    const mesh = this.brakeBoards = new THREE.Mesh(g, this.brakeMat);
+    mesh.userData.own = true; mesh.castShadow = true; mesh.receiveShadow = true;
+    this.layers.road.add(mesh);
   }
 
   // Lightweight update for circuit name / sponsor changes without rebuilding road/terrain/barriers/pits
@@ -1294,6 +1426,7 @@ export class World {
     this.envLid = -1;
     this.applyLook(0);
     if (this.chevMat) this.chevMat.emissiveIntensity = 0.6 * A.lamps;
+    if (this.brakeMat) this.brakeMat.emissiveIntensity = 0.5 * A.lamps;
     if (A.lamps > 0) {
       // Floodlights instanced into 4 draw calls instead of 250–460 separate meshes
       const T = this.T;
@@ -1536,6 +1669,66 @@ function speedSign(n) {
     g.fillStyle = '#14161a'; g.font = '900 56px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), 64, 68);
   }));
   return speedSigns.get(n);
+}
+
+// The many small things by the road that never move (posts, boards, the marshals' huts, the gantries, the
+// pit building's walls and floors), each its own draw: one draw for each material instead, the whole
+// circuit's. Not what the race changes as it goes – the marshals' flags, the garages' shutters (keep) –
+// nor anything see-through. (What only changes its material – the start lights, a board's picture – can
+// be merged: the material is the same one.)
+function mergeStill(L, keep) {
+  L.updateMatrixWorld(true);
+  const groups = new Map();
+  L.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || !o.visible || o.children.length || keep.has(o) || o.userData.flag || o.userData.isOutline) return;
+    const m = o.material;
+    if (Array.isArray(m) || m.transparent || m.side === THREE.BackSide || m.alphaTest) return;
+    const k = m.uuid + (o.userData.flat ? ':flat' : '');
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(o);
+  });
+  const gone = new Set();
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const m = list[0].material, parts = [];
+    for (const o of list) {
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      g.applyMatrix4(o.matrixWorld);
+      if (!g.attributes.normal) g.computeVertexNormals();
+      parts.push(g);
+    }
+    const names = ['position', 'normal'];
+    if (m.map && parts.every((g) => g.attributes.uv)) names.push('uv');
+    if (m.vertexColors && parts.every((g) => g.attributes.color)) names.push('color');
+    let n = 0;
+    for (const g of parts) n += g.attributes.position.count;
+    const geo = new THREE.BufferGeometry();
+    for (const name of names) {
+      const size = parts[0].attributes[name].itemSize, arr = new Float32Array(n * size);
+      let o = 0;
+      for (const g of parts) { arr.set(g.attributes[name].array, o * size); o += g.attributes.position.count; }
+      geo.setAttribute(name, new THREE.BufferAttribute(arr, size));
+    }
+    for (const g of parts) g.dispose();
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, m);
+    mesh.userData.own = true;
+    mesh.userData.flat = !!list[0].userData.flat;
+    mesh.userData.ownMat = list.some((o) => o.userData.ownMat || m.userData?.ownMat);
+    L.add(mesh);
+    for (const o of list) { o.parent.remove(o); gone.add(o); }
+  }
+  // (the shapes only the merged ones used go: those still drawn keep theirs)
+  const used = new Set();
+  L.traverse((o) => { if (o.geometry) used.add(o.geometry); });
+  for (const o of gone) if (o.userData.own && !used.has(o.geometry)) { used.add(o.geometry); o.geometry.dispose(); }
+}
+
+// the outside of the corner at sample i: -1 or 1 across the road (the road bends the other way)
+function L_SIGN(T, i) {
+  let k = 0;
+  for (let o = -6; o <= 6; o++) k += T.k[wrap(T, i + o)];
+  return k > 0 ? -1 : 1;
 }
 
 function ribbon(T, a, b, y, material, vScale, only = null, wall = false) {

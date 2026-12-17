@@ -2,7 +2,7 @@
 // roughness), grass grain, water ripples, carbon fibre, barriers, the catch
 // fence, clouds and smoke. All drawn on canvases at start-up – nothing to
 // download. Each is made once and shared.
-import { THREE } from './gfx.js?v=82a9994.12161149';
+import { THREE } from './gfx.js?v=fc4cdc3.12171840';
 
 const cache = new Map();
 const once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); };
@@ -70,9 +70,9 @@ export function asphalt() {
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const i = y * N + x, u = x / N;
       const stone = rnd() < 0.06 ? (rnd() - 0.3) * 40 : 0;
-      const line = Math.abs(u - 0.5) < 0.16 ? 1 - Math.abs(u - 0.5) / 0.16 : 0;
-      let v = 62 + (grain[i] - 0.5) * 34 + (blot[i] - 0.5) * 18 + stone - line * 9;
-      let r = 0.86 + (grain[i] - 0.5) * 0.2 - line * 0.12;
+      // (the rubbered line is not in the picture: the road's material wears it in along the racing line)
+      let v = 62 + (grain[i] - 0.5) * 34 + (blot[i] - 0.5) * 18 + stone;
+      let r = 0.86 + (grain[i] - 0.5) * 0.2;
       const edge = (u > 0.022 && u < 0.046) || (u > 0.954 && u < 0.978);
       if (edge) { v = 222 + (grain[i] - 0.5) * 30; r = 0.55; }
       h[i] = grain[i] * 0.7 + (stone ? 0.3 : 0);
@@ -188,6 +188,31 @@ export function rim() {
     g.fillStyle = '#16181c'; g.beginPath(); g.arc(m, m, m * 0.3, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#c9ccd2'; g.beginPath(); g.arc(m, m, m * 0.12, 0, Math.PI * 2); g.fill();
     g.strokeStyle = '#3c4048'; g.lineWidth = 4; g.beginPath(); g.arc(m, m, m * 0.95, 0, Math.PI * 2); g.stroke();
+    // (a bright machined lip round the rim's edge, as the wheels have)
+    g.strokeStyle = '#9aa0aa'; g.lineWidth = 2; g.beginPath(); g.arc(m, m, m * 0.9, 0, Math.PI * 2); g.stroke();
+    return tex(c, { repeat: false });
+  });
+}
+// The same rim spinning too fast to see its spokes: each ring of it the average of all round it, as a
+// camera sees a wheel at speed (car.js blends it in as the wheel turns faster than a frame can show).
+export function rimBlur() {
+  return once('rimBlur', () => {
+    const src = rim().image, N = src.width, m = N / 2, d = src.getContext('2d').getImageData(0, 0, N, N).data;
+    const B = N, sum = new Float32Array(B * 4);
+    const ring = (x, y) => Math.min(B - 1, Math.floor(Math.hypot(x + 0.5 - m, y + 0.5 - m) * 2));
+    // (averaged as light, not as the screen's numbers: a blur of light and dark spokes is not too dark)
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const k = (y * N + x) * 4, r = ring(x, y) * 4;
+      for (let c = 0; c < 3; c++) sum[r + c] += (d[k + c] / 255) ** 2.2;
+      sum[r + 3]++;
+    }
+    const c = canvas(N), g = c.getContext('2d'), img = g.createImageData(N, N);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const k = (y * N + x) * 4, r = ring(x, y) * 4, n = Math.max(1, sum[r + 3]);
+      for (let ch = 0; ch < 3; ch++) img.data[k + ch] = Math.round(255 * (sum[r + ch] / n) ** (1 / 2.2));
+      img.data[k + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
     return tex(c, { repeat: false });
   });
 }

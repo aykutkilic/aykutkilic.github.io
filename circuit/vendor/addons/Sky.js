@@ -5,7 +5,7 @@ import {
 	ShaderMaterial,
 	UniformsUtils,
 	Vector3
-} from '../three.module.min.js?v=82a9994.12161149';
+} from '../three.module.min.js?v=fc4cdc3.12171840';
 
 /**
  * Based on "A Practical Analytic Model for Daylight"

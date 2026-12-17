@@ -11,10 +11,10 @@
 // A figure is jointed (hips, knees, shoulders, elbows; hands and feet are put where they belong and the
 // knees and elbows follow) and drawn as instances of five shapes, so all the crews are a handful of draw
 // calls. Only the crews at work are moved.
-import { THREE } from './gfx.js?v=82a9994.12161149';
-import { wheelParts } from './car.js?v=82a9994.12161149';
-import { pitBays, pointAt, PITS } from './track.js?v=82a9994.12161149';
-import { COMPOUNDS } from './rules.js?v=82a9994.12161149';
+import { THREE } from './gfx.js?v=fc4cdc3.12171840';
+import { wheelParts } from './car.js?v=fc4cdc3.12171840';
+import { pitBays, pointAt, PITS } from './track.js?v=fc4cdc3.12171840';
+import { COMPOUNDS } from './rules.js?v=fc4cdc3.12171840';
 
 const HIP = 0.92, SPINE = 0.52, SHO_Y = 0.44, SHO = 0.2, HIPW = 0.1, UA = 0.29, FA = 0.27, TH = 0.43, SH = 0.43, ANKLE = 0.08;
 const FIGS = 17, LINES = 22;            // figures at a box; pieces of hose there (four air lines of three, the fuel hose of ten)

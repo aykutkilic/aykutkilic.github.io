@@ -1,7 +1,28 @@
 {
   "app": "Circuit Maker",
-  "upTo": "f69a335af82f0440db4a02d76ec702095062600a",
+  "upTo": "dce55297511cf2f20fac34476c846e026b29605b",
   "entries": [
+    {
+      "date": "2026-12-17",
+      "at": "2026-12-17T18:40:19.005Z",
+      "commit": "dce55297511cf2f20fac34476c846e026b29605b",
+      "features": [
+        "Cars now sit on springs, so you can see them roll, dive and squat as you drive.",
+        "The track now shows a rubbered-in racing line.",
+        "Braking boards have been added to the circuits."
+      ],
+      "changes": [
+        "Cars have a new look, with reshaped sides, a visor, detailed wheel rims, carbon lower bodywork and four paint designs.",
+        "Pinching and double tapping on touch screens no longer zooms the page."
+      ],
+      "improvements": [
+        "Drawing the field of cars now takes much less work for your device."
+      ],
+      "fixes": [
+        "Using two fingers while playing on a touch screen, such as on an iPhone or iPad, no longer risks zooming the whole page.",
+        "Car bodies that were drawn inside out now face the right way."
+      ]
+    },
     {
       "date": "2026-12-16",
       "at": "2026-12-16T11:49:08.266Z",

@@ -3,8 +3,8 @@
 // a moon by night; clouds from a little noise, lit from the side the sun is on, thin rims glowing against it
 // and their bellies dark, drawn closer into a lid as the weather closes in; the sun's disc; lightning.
 // (After nanoprix's client/realism.js: its sky shader and its noise, with this game's sun and moon.)
-import { THREE } from './gfx.js?v=82a9994.12161149';
-import { MOON_DIR, flashed } from './atmosphere.js?v=82a9994.12161149';
+import { THREE } from './gfx.js?v=fc4cdc3.12171840';
+import { MOON_DIR, flashed } from './atmosphere.js?v=fc4cdc3.12171840';
 
 function rand(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 // tileable fractal value noise, size × size, 0..1
