@@ -1,7 +1,18 @@
 {
   "app": "What Makes It Go?",
-  "upTo": "35e49a9658e6bb03f9ede63fe0a842c11aa54fac",
+  "upTo": "3ed402b65594860bdd001ecb01bef9d69b5b3ee8",
   "entries": [
+    {
+      "date": "2026-12-17",
+      "at": "2026-12-17T19:20:53.096Z",
+      "commit": "3ed402b65594860bdd001ecb01bef9d69b5b3ee8",
+      "features": [],
+      "changes": [
+        "Pinching or double-tapping on a touch screen no longer zooms the whole page, while the game's own pinch controls still receive your fingers."
+      ],
+      "improvements": [],
+      "fixes": []
+    },
     {
       "date": "2026-12-11",
       "at": "2026-12-11T08:32:31.925Z",
