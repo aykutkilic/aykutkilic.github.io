@@ -3,10 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- iPad / iPhone: two fingers belong to the app (chords, its own pinch zoom), never to the page's zoom. Safari ignores
+     user-scalable=no. touch-action pan-x pan-y takes pinch and double-tap zoom from the page (:where(): a touch-action
+     the app sets wins); the script stops the gesture events and multi-finger moves that would zoom it anyway. -->
+<style>:where(html){touch-action:pan-x pan-y}</style>
+<script>
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+</script>
 <title>Dioramist · Boğaziçi</title>
 <meta name="description" content="The Bosphorus as a tabletop miniature – three.js WebGPU, octahedral impostors, VR.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 22 16 28 30 22 16 16z' fill='%23c4c3bf'/%3E%3Cpath d='M2 20 16 26 30 20 16 14z' fill='%232456a8'/%3E%3Ccircle cx='12' cy='17' r='3' fill='%235f7d34'/%3E%3Crect x='17' y='14' width='4' height='4' fill='%23f1e6cf'/%3E%3Cpath d='M16.5 14 19 12 21.5 14z' fill='%23b4583a'/%3E%3C/svg%3E">
-  <script type="module" crossorigin src="./assets/index-DwUpo41w.js"></script>
+  <script type="module" crossorigin src="./assets/index-BTPvCHM8.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-dC4Lemzw.css">
 </head>
 <body>

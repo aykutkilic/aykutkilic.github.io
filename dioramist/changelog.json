@@ -1,7 +1,18 @@
 {
   "app": "Dioramist",
-  "upTo": "f9172421648a2aea0161f468c133f33e01925bd8",
+  "upTo": "3e0b8069914484ea29f05e2a73f67e57b99ec6b1",
   "entries": [
+    {
+      "date": "2026-12-17",
+      "at": "2026-12-17T19:23:02.875Z",
+      "commit": "3e0b8069914484ea29f05e2a73f67e57b99ec6b1",
+      "features": [],
+      "changes": [
+        "On touch screens, pinching or double tapping no longer zooms the whole page, while the app's own touch gestures still work."
+      ],
+      "improvements": [],
+      "fixes": []
+    },
     {
       "date": "2026-12-11",
       "at": "2026-12-11T08:32:42.055Z",
