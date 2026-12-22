@@ -4,7 +4,7 @@
 // sunny afternoon are all points of it, and going from one to another is smooth. Pure: no three.js; colours
 // are linear [r, g, b]. (After nanoprix's client/atmosphere.js and client/view.js: one palette for the sky,
 // the haze and the key light, and k, the clock's continuous darkness.)
-import { airOf, PREVIEW } from './weather.js?v=826cd08.12221745';
+import { airOf, PREVIEW } from './weather.js?v=9542c19.12221759';
 
 export const TIMES = ['day', 'evening', 'night'];
 // how dark each is: 0 day … 1 night; the evening is the golden hour going into sunset

@@ -22,6 +22,7 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 [hidden] { display: none !important; }
 #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 #view.grabbing { cursor: grabbing; }
+body:has(#race:not([hidden])) #view { cursor: default; }
 button:disabled { cursor: default; }
 /* (for the keyboard: where one is) */
 :focus { outline: none; }

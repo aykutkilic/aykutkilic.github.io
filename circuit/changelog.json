@@ -1,7 +1,22 @@
 {
   "app": "Circuit Maker",
-  "upTo": "a5897e7e75a5a737414c916b7b7e44c3010b5017",
+  "upTo": "847252fa05b685d8f2cba7c439c6c329fce7f2b7",
   "entries": [
+    {
+      "date": "2026-12-22",
+      "at": "2026-12-22T17:59:35.820Z",
+      "commit": "847252fa05b685d8f2cba7c439c6c329fce7f2b7",
+      "features": [],
+      "changes": [
+        "The grabbing hand pointer no longer appears over the picture during a race."
+      ],
+      "improvements": [
+        "Building shadows now update once, a moment after you pause, instead of at every step of a drag."
+      ],
+      "fixes": [
+        "Pressing Enter to pick a word while typing Chinese no longer confirms a dialog or picks a city by mistake."
+      ]
+    },
     {
       "date": "2026-12-22",
       "at": "2026-12-22T17:45:45.985Z",

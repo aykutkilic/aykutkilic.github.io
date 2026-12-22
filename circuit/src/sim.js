@@ -12,14 +12,14 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=826cd08.12221745';
-import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=826cd08.12221745';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=826cd08.12221745';
-import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=826cd08.12221745';
-import { CITY } from './cities.js?v=826cd08.12221745';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=826cd08.12221745';
-import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=826cd08.12221745';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=826cd08.12221745';
+import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=9542c19.12221759';
+import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=9542c19.12221759';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=9542c19.12221759';
+import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=9542c19.12221759';
+import { CITY } from './cities.js?v=9542c19.12221759';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=9542c19.12221759';
+import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=9542c19.12221759';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=9542c19.12221759';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)

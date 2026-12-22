@@ -1,27 +1,27 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=826cd08.12221745';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=826cd08.12221745';
-import { Globe } from './globe.js?v=826cd08.12221745';
-import { World } from './world.js?v=826cd08.12221745';
-import { Post } from './post.js?v=826cd08.12221745';
-import { Editor } from './editor.js?v=826cd08.12221745';
-import { Racer } from './racer.js?v=826cd08.12221745';
-import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=826cd08.12221745';
-import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=826cd08.12221745';
-import { XR } from './xr.js?v=826cd08.12221745';
-import { CITIES, CITY, flagOf } from './cities.js?v=826cd08.12221745';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=826cd08.12221745';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=826cd08.12221745';
-import { PIECES, build } from './track.js?v=826cd08.12221745';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=826cd08.12221745';
+import { THREE, drawLogo } from './gfx.js?v=9542c19.12221759';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=9542c19.12221759';
+import { Globe } from './globe.js?v=9542c19.12221759';
+import { World } from './world.js?v=9542c19.12221759';
+import { Post } from './post.js?v=9542c19.12221759';
+import { Editor } from './editor.js?v=9542c19.12221759';
+import { Racer } from './racer.js?v=9542c19.12221759';
+import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=9542c19.12221759';
+import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=9542c19.12221759';
+import { XR } from './xr.js?v=9542c19.12221759';
+import { CITIES, CITY, flagOf } from './cities.js?v=9542c19.12221759';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=9542c19.12221759';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=9542c19.12221759';
+import { PIECES, build } from './track.js?v=9542c19.12221759';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=9542c19.12221759';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=826cd08.12221745';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=826cd08.12221745';
-import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=826cd08.12221745';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=826cd08.12221745';
-import { initAppInfo } from './appinfo.js?v=826cd08.12221745';
-import { LogoPad } from './logo.js?v=826cd08.12221745';
+import { PROP_ICONS } from './props.js?v=9542c19.12221759';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=9542c19.12221759';
+import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=9542c19.12221759';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=9542c19.12221759';
+import { initAppInfo } from './appinfo.js?v=9542c19.12221759';
+import { LogoPad } from './logo.js?v=9542c19.12221759';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -182,7 +182,8 @@ function modal(html, onOpen) {
     if (m.hidden) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); m.click(); return; }
     // (Enter in a dialog's name or number box: its main button)
-    if (e.key === 'Enter' && e.target.matches?.('input[data-enter]')) { e.preventDefault(); $('.actions .big.go', m)?.click(); }
+    // (not the Enter that only takes a word from the list a Chinese keyboard offers: isComposing, 229)
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && e.target.matches?.('input[data-enter]')) { e.preventDefault(); $('.actions .big.go', m)?.click(); }
   }, true);
   racer.blocked = () => !m.hidden;               // (nor do the game's own keys work under it)
 }
@@ -454,6 +455,7 @@ $('#city-search').addEventListener('input', (e) => {
 });
 // (the keyboard in the search: up and down through what was found, Enter takes it, Esc clears)
 $('#city-search').addEventListener('keydown', (e) => {
+  if (e.isComposing || e.keyCode === 229) return;
   const list = $$('#city-results button');
   if (e.key === 'Escape') { e.target.value = ''; $('#city-results').innerHTML = ''; e.target.blur(); return; }
   if (!list.length) return;

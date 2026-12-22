@@ -3,19 +3,19 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=826cd08.12221745';
-import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=826cd08.12221745';
-import { airOf } from './weather.js?v=826cd08.12221745';
-import { makeSky, setSky } from './sky.js?v=826cd08.12221745';
-import { crowdSpots, crowdMeshes } from './crowd.js?v=826cd08.12221745';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=826cd08.12221745';
-import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=826cd08.12221745';
-import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=826cd08.12221745';
-import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=826cd08.12221745';
-import { CITY, BIOMES } from './cities.js?v=826cd08.12221745';
-import { propModel } from './props.js?v=826cd08.12221745';
-import { zonesOf, barrierRuns, standsOf, STAND } from './sim.js?v=826cd08.12221745';
-import { racingLine, speedProfile } from './line.js?v=826cd08.12221745';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=9542c19.12221759';
+import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=9542c19.12221759';
+import { airOf } from './weather.js?v=9542c19.12221759';
+import { makeSky, setSky } from './sky.js?v=9542c19.12221759';
+import { crowdSpots, crowdMeshes } from './crowd.js?v=9542c19.12221759';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=9542c19.12221759';
+import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=9542c19.12221759';
+import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=9542c19.12221759';
+import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=9542c19.12221759';
+import { CITY, BIOMES } from './cities.js?v=9542c19.12221759';
+import { propModel } from './props.js?v=9542c19.12221759';
+import { zonesOf, barrierRuns, standsOf, STAND } from './sim.js?v=9542c19.12221759';
+import { racingLine, speedProfile } from './line.js?v=9542c19.12221759';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
@@ -609,7 +609,7 @@ export class World {
     const T = this.T = land.T;
     this.terrain = land.terrain;
     this.sig.track = trackSig(c);
-    this.shadeAgain();
+    this.shadeAgain(true);
     this.shapeGround();
     this.settleProps();
     if (!T) { this.runs = []; this.standSig = null; this.buildStands(); this.buildCrowd(); return; }   // (no road: no tribunes, nobody watching)
@@ -1396,7 +1396,7 @@ export class World {
     this.markShadows('props'); this.markShadows('live');
     // (a tribune gives way to what is put where it stood, and comes back when that is gone)
     if (this.buildStands()) this.buildCrowd();
-    this.shadeAgain();
+    this.shadeAgain(true);
   }
 
   // the ground under a prop (a wall: under its middle); nothing sinks into a lake
@@ -1546,7 +1546,13 @@ export class World {
     this.sun.position.copy(this.sunDir).multiplyScalar(SUN_BUILD);
     this.shadeAgain();
   }
-  shadeAgain() { if (this.look !== 'race') this.renderer.shadowMap.needsUpdate = true; }
+  // (soon: a moment after the last change, so that a drag, which builds many times a second, does not pay for them
+  // each time)
+  shadeAgain(soon = false) {
+    clearTimeout(this._shade);
+    if (soon) this._shade = setTimeout(() => this.shadeAgain(), 140);
+    else if (this.look !== 'race') this.renderer.shadowMap.needsUpdate = true;
+  }
   applyShadows() {
     const race = this.look === 'race', on = this.quality.shadows > 0 && !this.onTable;
     // (the whole plot in one picture needs a large one)
