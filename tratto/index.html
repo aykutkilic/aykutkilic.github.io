@@ -26,6 +26,9 @@
     --font-display: "Caveat Brush", "Marker Felt", "Comic Sans MS", cursive;
     --font-slate: "Courier Prime", "Courier New", ui-monospace, monospace;
     color-scheme: dark;
+    /* the update notice and About */
+    --appinfo-bg: var(--room-2); --appinfo-fg: var(--paper); --appinfo-muted: var(--dim); --appinfo-line: var(--line);
+    --appinfo-accent: var(--spill); --appinfo-accent-fg: #2a1a08; --appinfo-font: var(--font-slate);
   }
   html, body { height: 100%; }
   body { margin: 0; background: var(--room); color: var(--paper); font-family: var(--font-slate); -webkit-font-smoothing: antialiased; }
@@ -80,6 +83,7 @@
       <button id="b-music" type="button" aria-pressed="true">Music</button>
       <button id="b-film" type="button" aria-pressed="true">Film grain</button>
       <button id="b-restart" type="button">Restart scene</button>
+      <button id="b-about" type="button" hidden>About</button>
     </div>
   </header>
   <div class="gate">
@@ -351,6 +355,12 @@ const Voice = (() => {
     }
     return m;
   }
+  // vowel → [roundness, width]
+  const LIPS = { a: [.15, 1.05], e: [0, 1.3], i: [0, 1.45], o: [1, .75], u: [1, .5] };
+  function shape(t = Audio.now()) {
+    const s = sylls.find(q => t > q.t0 - .02 && t < q.t1 + .06), l = LIPS[s && s.v] || LIPS.a;
+    return { open: mouth(t), round: l[0], wide: l[1] };
+  }
   const speaking = (t = Audio.now()) => t < lastEnd;
 
   // a phrase is an array of {c, v, d, p} (consonant, vowel, duration, pitch)
@@ -384,7 +394,7 @@ const Voice = (() => {
     let tt = t;
     for (const s of ph) {
       const cd = s.c ? 0.035 : 0;
-      sylls.push({ t0: tt + cd, t1: tt + s.d, open: (VOW[s.v] || VOW.a)[3] * (mood === 'scream' || mood === 'yawn' ? 1.15 : 1) });
+      sylls.push({ t0: tt + cd, t1: tt + s.d, v: s.v, open: (VOW[s.v] || VOW.a)[3] * (mood === 'scream' || mood === 'yawn' ? 1.15 : 1) });
       tt += s.d + 0.012;
     }
     lastEnd = tt;
@@ -433,7 +443,7 @@ const Voice = (() => {
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f); f.connect(g); g.connect(Audio.voiceBus); s.start(t); s.stop(t + dur + 0.02);
   }
-  return { say, mouth, speaking, get busyUntil() { return lastEnd; } };
+  return { say, mouth, shape, speaking, get busyUntil() { return lastEnd; } };
 })();
 
 // ─── a small original walking-bass combo (I–VI–ii–V in F) ───────────────────
@@ -496,9 +506,10 @@ const Music = (() => {
 const INK = '#f6f1e4';             // chalky warm white of the line
 const LINE_W = 4.5;
 
-// Line batch: every white line in the frame is collected, then stroked twice
+// Line batch: every white line in the frame is collected, then stroked in order
 // (warm halation pass + crisp pass), with "boil" — the hand-redrawn shimmer
-// that changes on twos (12 fps).
+// that changes on twos (12 fps). Masks (paper colour) hide what lies behind a
+// shape, so he can stand in front of things and put a hand before his face.
 const Lines = {
   paths: [], boilFrame: 0, amp: 1.05, ph: [0, 0, 0, 0],
   begin(boilFrame) {
@@ -511,8 +522,14 @@ const Lines = {
   // pts in world space; (ox,oy) defines the local frame the boil noise lives in
   add(pts, { closed = false, ox = 0, oy = 0, amp = 1, width = 1, alpha = 1 } = {}) {
     if (!pts || pts.length < 2) return;
-    this.paths.push({ pts, closed, ox, oy, amp, width, alpha });
+    this.paths.push({ k: 'line', pts, closed, ox, oy, amp, width, alpha });
   },
+  // a shape filled with the line's colour (ink: true) or with the paper's
+  fill(pts, { ink = true, ox = 0, oy = 0, amp = 1 } = {}) {
+    if (!pts || pts.length < 3) return;
+    this.paths.push({ k: ink ? 'ink' : 'paper', pts, closed: true, ox, oy, amp, width: 1, alpha: 1 });
+  },
+  mask(pts, o = {}) { this.fill(pts, { ...o, ink: false }); },
   wob(lx, ly) {
     const p = this.ph, a = this.amp;
     return {
@@ -530,21 +547,25 @@ const Lines = {
     if (path.closed) P.closePath();
     return P;
   },
-  flush(ctx) {
-    const groups = new Map();
+  flush(ctx, paper = '#000') {
+    let groups = new Map();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const stroke = () => {
+      for (const g of groups.values()) {
+        ctx.globalAlpha = g.a;
+        ctx.strokeStyle = 'rgba(255,214,186,0.07)'; ctx.lineWidth = LINE_W * g.w * 2.8; ctx.stroke(g.P);   // halation
+        ctx.strokeStyle = 'rgba(255,248,236,0.13)'; ctx.lineWidth = LINE_W * g.w * 1.5; ctx.stroke(g.P);  // soft edge
+        ctx.strokeStyle = INK; ctx.lineWidth = LINE_W * g.w; ctx.stroke(g.P);
+      }
+      ctx.globalAlpha = 1; groups = new Map();
+    };
     for (const p of this.paths) {
+      if (p.k !== 'line') { stroke(); ctx.fillStyle = p.k === 'ink' ? INK : paper; ctx.fill(this.build(p)); continue; }
       const k = p.width + '|' + p.alpha;
       if (!groups.has(k)) groups.set(k, { w: p.width, a: p.alpha, P: new Path2D() });
       groups.get(k).P.addPath(this.build(p));
     }
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    for (const g of groups.values()) {
-      ctx.globalAlpha = g.a;
-      ctx.strokeStyle = 'rgba(255,214,186,0.07)'; ctx.lineWidth = LINE_W * g.w * 2.8; ctx.stroke(g.P);   // halation
-      ctx.strokeStyle = 'rgba(255,248,236,0.13)'; ctx.lineWidth = LINE_W * g.w * 1.5; ctx.stroke(g.P);  // soft edge
-      ctx.strokeStyle = INK; ctx.lineWidth = LINE_W * g.w; ctx.stroke(g.P);
-    }
-    ctx.globalAlpha = 1;
+    stroke();
   },
 };
 
@@ -681,6 +702,7 @@ const StrokeFont = (() => {
     '←': [760, [[[700, 300], [80, 300]], [[260, 440], [60, 300], [260, 160]]]],
     '↑': [520, [[[260, 0], [260, 600]], [[110, 440], [260, 640], [410, 440]]]],
     '♪': [520, [[[330, 120], [330, 640], [420, 560], [470, 470], [450, 380]], [[330, 120], [290, 60], [210, 40], [150, 80], [170, 150], [250, 170], [320, 140], [330, 120]]]],
+    '♥': [700, [[[350, 60], [150, 260], [90, 420], [140, 560], [250, 580], [350, 450], [450, 580], [560, 560], [610, 420], [550, 260], [350, 60]]]],
     '…': [700, [[[90, 30], [110, 50], [130, 30], [110, 10], [90, 30]], [[310, 30], [330, 50], [350, 30], [330, 10], [310, 30]], [[530, 30], [550, 50], [570, 30], [550, 10], [530, 30]]]],
   };
 
@@ -785,7 +807,7 @@ const LEVELS = [
 ];
 
 const World = {
-  chains: [], segs: [], drops: [], ripples: [], emitters: [], spikes: [], events: [], hints: [],
+  chains: [], segs: [], drops: [], ripples: [], twangs: [], emitters: [], spikes: [], events: [], hints: [],
   flower: null, ink: 0, inkMax: 0, level: null, idSeq: 1, t: 0,
 
   load(idx) {
@@ -793,7 +815,7 @@ const World = {
     this.chains = L.chains.map(pts => this.makeChain(pts.map(p => ({ ...p })), 'level'));
     this.spikes = (L.spikes || []).map(s => ({ ...s }));
     this.emitters = (L.ripples || []).map(r => ({ ...r }));
-    this.ripples = [];
+    this.ripples = []; this.twangs = [];
     this.drops = (L.drops || []).map(d => ({ x: d.x, y: d.y, taken: false, pop: 0, ph: rand(TAU), reveal: 1 }));
     this.events = (L.events || []).map(e => ({ ...e, fired: false }));
     this.hints = (L.hints || []).map(h => ({ ...h, shown: false }));
@@ -872,6 +894,8 @@ const World = {
       r.env = clamp(done / 60, 0, 1) * clamp((span - done) / 60, 0, 1);
     }
     this.ripples = this.ripples.filter(r => Math.abs(r.x - r.from) < Math.abs(r.to - r.from));
+    for (const w of this.twangs) w.t += dt;
+    this.twangs = this.twangs.filter(w => w.t < .7);
     for (const d of this.drops) if (d.taken) d.pop = Math.min(1, d.pop + dt * 3);
     if (this.flower && this.flower.grow < 1 && this.t > 0.5) this.flower.grow = Math.min(1, this.flower.grow + dt * 0.5);
   },
@@ -942,37 +966,40 @@ const World = {
     const pts = c.rpts;
     if (this.ripples.some(r => r.chain === c.id)) for (const p of pts) p.y = p.h ? p.by - this.rippleAt(c.id, p.x) : p.by;
     else for (const p of pts) p.y = p.by;
+    if (this.twangs.some(w => w.chain === c.id)) for (const p of pts) p.y += this.twangAt(c.id, p.x);
     return c.reveal < 1 ? partial(pts, c.reveal) : pts;
   },
 
-  // splice an open figure path (left foot → right foot, world coords) into a chain
-  splice(pts, fig, cx, fy, xL, xR) {
-    let k = -1, bd = 1e9;
-    for (let i = 0; i < pts.length; i++) { const d = Math.abs(pts[i].x - cx) + Math.abs(pts[i].y - fy) * 2; if (d < bd) { bd = d; k = i; } }
-    if (k < 0 || bd > 40) return null;
-    const near = p => Math.abs(p.y - fy) < 12;
-    const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)];
-    const dir = (b.x - a.x) >= 0 ? 1 : -1;
-    let i = k, j = k;
-    if (dir > 0) { while (i > 0 && pts[i].x > xL && near(pts[i - 1])) i--; while (j < pts.length - 1 && pts[j].x < xR && near(pts[j + 1])) j++; }
-    else { while (i > 0 && pts[i].x < xR && near(pts[i - 1])) i--; while (j < pts.length - 1 && pts[j].x > xL && near(pts[j + 1])) j++; }
-    const f = dir > 0 ? fig : fig.slice().reverse();
-    const left = pts.slice(0, i + 1), right = pts.slice(j);
-    // drop chain points that sit underneath the figure's foot span
-    const trimL = left.filter((p, n) => n < left.length - 1 || (dir > 0 ? p.x <= xL + 1 : p.x >= xR - 1));
-    const trimR = right.filter((p, n) => n > 0 || (dir > 0 ? p.x >= xR - 1 : p.x <= xL + 1));
-    return trimL.concat(f, trimR);
+  // a line is a string: it dips where he lands and rings for a moment (drawing only, he never slips)
+  twang(chain, x, a) { if (this.twangs.length > 12) this.twangs.shift(); this.twangs.push({ chain, x, a, t: 0 }); },
+  twangAt(chainId, x) {
+    let d = 0;
+    for (const w of this.twangs) if (w.chain === chainId) d += w.a * Math.exp(-Math.pow((x - w.x) / 85, 2) - w.t * 7) * Math.cos(w.t * 27);
+    return d;
+  },
+
+  // leave out the stretch of ground between his feet: there, the line is him
+  cut(pts, g) {
+    const out = [[]], last = () => out[out.length - 1];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[i + 1]; last().push(p); if (!q) break;
+      const stops = [g.x0, g.x1].map(x => (x - p.x) / ((q.x - p.x) || 1e-9)).filter(t => t > 0 && t < 1).sort((m, n) => m - n).map(t => ({ x: lerp(p.x, q.x, t), y: lerp(p.y, q.y, t) }));
+      const run = [p, ...stops, q];
+      for (let j = 0; j < run.length - 1; j++) {
+        const m = { x: (run[j].x + run[j + 1].x) / 2, y: (run[j].y + run[j + 1].y) / 2 };
+        if (m.x > g.x0 && m.x < g.x1 && Math.abs(m.y - g.y) < 18) out.push([]);
+        else { if (!last().length) last().push(run[j]); if (j < run.length - 2) last().push(run[j + 1]); }
+      }
+    }
+    return out.filter(l => l.length > 1);
   },
 
   draw(ctx, ch) {
     for (const c of this.chains) {
       let pts = this.renderPts(c);
       if (pts.length < 2) continue;
-      if (ch && ch.attach && ch.attach.chain === c.id && c.reveal >= 1) {
-        const s = this.splice(pts, ch.attach.fig, ch.attach.cx, ch.attach.fy, ch.attach.xL, ch.attach.xR);
-        if (s) { pts = s; ch.attach.used = true; }
-      }
-      Lines.add(pts, { width: c.kind === 'stroke' ? 0.92 : 1 });
+      const parts = ch && ch.gap && !ch.hidden && ch.gap.chain === c.id && c.reveal >= 1 ? this.cut(pts, ch.gap) : [pts];
+      for (const l of parts) Lines.add(l, { width: c.kind === 'stroke' ? 0.92 : 1 });
     }
     for (const d of this.drops) drawDrop(d, this.t);
     if (this.flower) drawFlower(this.flower, this.t);
@@ -1021,156 +1048,352 @@ function drawFlower(f, t) {
 
 </script>
 <script>
-// ─── Tratto · the figure: a skeleton turned into ONE continuous outline ─────
-// Local frame: origin on the ground between the feet, facing +x, y down.
+// ─── Tratto · what he feels, and how a line can show it ─────────────────────
+// Every feeling is one small recipe over the same few channels: how the body
+// bends and swells, how the lids cut the eyes, what the mouth line does, how
+// steady the line itself is, and what shape his sprout of hair curls into.
+// At rest almost nothing is drawn; marks appear only when he feels something.
 'use strict';
 
-const FIG = {
-  ankleH: 7, heel: 8, toe: 18, thigh: 23, shin: 22, wThigh: 8, wKnee: 6.6, wAnkle: 5.6,
-  torso: 36, headR: 24, upperArm: 20, foreArm: 18, wArm: 4.9,
+// channel: [at rest, speed of its spring (rad/s), damping, mirrored when he turns round]
+// Eyes are quickest, then brows and mouth, then the head; the body follows last.
+const CH = {
+  // body
+  hx: [0, 20, .8, 1], hy: [0, 24, .5], lean: [.02, 15, .62, 1], bend: [0, 14, .55, 1],
+  sq: [1, 25, .42], puff: [0, 14, .5], sag: [0, 9, .8], sh: [0, 16, .6],
+  // head: yaw k (0 = to us, 1 = the way he faces), pitch (+ down), roll
+  k: [.62, 19, .82, 1], pitch: [0, 17, .7], roll: [0, 14, .55, 1],
+  // eyes: openness, size, lid angle (+ cross, − sad), upper and lower lid, pupil, one-sidedness, own drift
+  eo: [1, 34, .7], es: [1, 28, .5], la: [0, 26, .8], lt: [0, 40, .9], lb: [0, 26, .8], pu: [0, 30, .8], sy: [0, 20, .7], gx: [0, 36, .9, 1], gy: [0, 36, .9],
+  // brows: presence, height, angle (+ cross, − sad)
+  br: [0, 24, .8], bh: [0, 22, .5], ba: [0, 24, .7],
+  // mouth: width, curve, open, one-sided, wavy, gritted, round
+  mw: [.8, 24, .6], mc: [.35, 22, .6], mo: [0, 42, .85], ms: [0, 20, .7], mz: [0, 20, .9], mg: [0, 26, .8], mr: [0, 26, .8],
+  // cheeks, nose, tremble of the line, weight of the line, length of the sprout
+  ck: [0, 12, .9], ns: [1, 22, .5], tr: [0, 18, .9], lw: [1, 12, .9], sl: [1, 18, .45],
+};
+const CHANNELS = Object.keys(CH);
+const restFace = () => { const o = {}; for (const c of CHANNELS) o[c] = CH[c][0]; return o; };
+
+// sprout: which glyph; eyes: a special drawing for the strongest feelings; gait: how he walks with it
+const FEEL = {
+  neutral:   { sprout: 'curl', gait: 'plain' },
+  content:   { mc: .7, mw: 1, lb: .12, ck: .25, sprout: 'curl', gait: 'plain' },
+  happy:     { mc: 1, mw: 1.25, lb: .42, br: .55, bh: .9, ck: .9, sq: 1.04, bend: -.07, pitch: -.06, sl: 1.12, sprout: 'curl', gait: 'bounce' },
+  joy:       { mc: 1, mw: 1.45, mo: .62, lb: .96, br: .7, bh: 1.5, ck: 1, sq: 1.07, bend: -.16, pitch: -.2, sl: 1.25, sprout: 'curl', gait: 'bounce' },
+  love:      { mc: 1, mw: 1.05, ck: 1.2, roll: .13, bend: -.06, sag: .1, sprout: 'heart', eyes: 'heart', gait: 'bounce' },
+  proud:     { mc: .75, mw: 1.1, ms: .35, lt: .4, lb: .12, br: .6, bh: .8, puff: 1, bend: -.2, pitch: -.32, sl: 1.3, sprout: 'quiff', gait: 'strut' },
+  smug:      { mc: .7, mw: 1, ms: 1, lt: .46, lb: .22, br: .8, bh: .3, sy: .8, pitch: -.1, k: .35, sprout: 'quiff', gait: 'strut' },
+  curious:   { es: 1.12, mc: .12, mw: .5, ms: .4, br: .85, bh: .7, sy: 1, roll: .15, lean: .1, sprout: 'ask', gait: 'plain' },
+  surprised: { es: 1.36, eo: 1.16, pu: .62, br: 1, bh: 1.5, mc: 0, mw: .62, mo: .5, mr: 1, sq: 1.15, bend: -.1, sh: .5, sprout: 'bang', gait: 'plain' },
+  worried:   { es: 1.06, la: -.32, br: .95, ba: -.8, bh: .7, mc: -.5, mw: .8, mz: .45, tr: .22, sq: .98, sprout: 'wiggle', gait: 'creep' },
+  scared:    { es: 1.3, eo: 1.1, pu: .5, br: 1, ba: -1, bh: 1.4, mc: -.15, mw: 1.15, mz: 1, sq: .93, sh: 1, lean: -.1, bend: .1, tr: 1, sprout: 'wiggle', gait: 'creep' },
+  angry:     { la: .92, lt: .1, br: 1, ba: 1, bh: -.5, mc: -.85, mw: .95, puff: .4, lean: .08, bend: .1, tr: .16, sprout: 'bolt', gait: 'stomp' },
+  furious:   { la: 1, lt: .16, lb: .16, br: 1, ba: 1.3, bh: -.6, mc: -.4, mw: 1.3, mg: 1, puff: 1.1, sq: .94, sh: .7, bend: .08, tr: .75, lw: 1.16, sl: 1.25, sprout: 'bolt', gait: 'stomp' },
+  sad:       { la: -.62, lt: .26, br: .85, ba: -1, bh: .5, mc: -1, mw: .8, sag: 1, bend: .24, pitch: .3, sq: .95, lw: .93, sprout: 'droop', gait: 'trudge' },
+  cry:       { lt: .98, br: 1, ba: -1.2, bh: .8, mc: -1, mw: 1.2, mo: .55, mz: .4, sag: .9, bend: .12, pitch: -.12, tr: .35, sprout: 'droop', gait: 'trudge' },
+  bored:     { lt: .5, br: .3, bh: -.3, mc: -.15, mw: .75, ms: -.5, sag: .7, bend: .14, sprout: 'droop', gait: 'trudge' },
+  sleepy:    { lt: .78, mc: .1, mw: .45, mo: .06, mr: 1, br: .5, bh: 1.2, sag: .7, bend: .2, pitch: .22, sprout: 'droop', gait: 'trudge' },
+  asleep:    { lt: 1, mc: .3, mw: .42, mo: .1, mr: 1, sag: .9, bend: .3, pitch: .34, roll: .1, sprout: 'droop', gait: 'trudge' },
+  effort:    { br: 1, ba: .9, bh: -.4, mc: -.2, mw: 1.1, mg: .9, ck: .7, tr: .5, puff: .3, sprout: 'bolt', eyes: 'squeeze', gait: 'stomp' },
+  pain:      { br: .9, ba: -.5, bh: .4, mc: -.7, mw: 1.15, mo: .62, ck: .3, tr: .5, sprout: 'bolt', eyes: 'squeeze', gait: 'plain' },
+  dizzy:     { br: .6, ba: -.6, bh: .8, mc: 0, mw: .95, mz: 1, sag: .3, tr: .15, sprout: 'whirl', eyes: 'whirl', gait: 'plain' },
+  shy:       { mc: .55, mw: .55, la: -.2, lt: .2, ck: 1.4, br: .6, ba: -.4, bh: .4, sag: .3, bend: .14, pitch: .2, roll: .1, k: .3, sprout: 'curl', gait: 'plain' },
+};
+// lays a feeling over a pose, `amt` of the way
+function feel(p, name, amt = 1) {
+  const f = FEEL[name] || FEEL.neutral;
+  for (const c in f) if (c in CH) p[c] = lerp(p[c], f[c], amt);
+  if (amt > .45) { p.sprout = f.sprout; p.eyes = f.eyes || 'oval'; p.feeling = name; }
+  return p;
+}
+
+// ── springs ─────────────────────────────────────────────────────────────────
+// one step of a damped spring; the overshoot is what makes a pose land and settle
+function springStep(x, v, target, w, z, dt) { v += (w * w * (target - x) - 2 * z * w * v) * dt; return [x + v * dt, v]; }
+
+// ── his sprout: a line of 30 points that can become any small sign ───────────
+const SPROUT_N = 30;
+function resample(pts, n) {
+  const total = polyLength(pts), out = []; let i = 1, acc = 0;
+  for (let k = 0; k < n; k++) {
+    const want = total * k / (n - 1);
+    while (i < pts.length - 1 && acc + dist(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y) < want) { acc += dist(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y); i++; }
+    const a = pts[i - 1], b = pts[i], l = dist(a.x, a.y, b.x, b.y) || 1, t = clamp((want - acc) / l, 0, 1);
+    out.push({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) });
+  }
+  return out;
+}
+const curvePts = (list, closed = false) => spline(list.map(([x, y, c]) => (c ? { x, y, c: true } : { x, y })), closed, 1);
+const glyph = (list, o = {}) => ({ pts: resample(curvePts(list), SPROUT_N), dot: 0, sway: 1, ...o });
+const whirlPts = [[0, 0], [0, -4], ...Array.from({ length: 26 }, (_, i) => { const u = i / 25, a = Math.PI / 2 + u * TAU * 1.6, r = lerp(13, 2.5, u); return [Math.cos(a) * r, -18 + Math.sin(a) * r]; })];
+// (up is −y, forward is +x; `dot`: the root he leaves behind, as the point of ! and ?; `sign`: reads left to right, never mirrored)
+const SPROUTS = {
+  curl:   glyph([[0, 0], [.5, -8], [3, -16], [9, -21], [15, -18], [15, -12], [10, -10.5], [8, -14]]),
+  quiff:  glyph([[0, 0], [-2, -9], [1, -19], [10, -24], [19, -20], [20, -12], [13, -9], [10, -14]]),
+  droop:  glyph([[0, 0], [0, -9], [-4, -17], [-12, -20], [-19, -15], [-20, -6]]),
+  bolt:   glyph([[0, 0, 1], [6, -10, 1], [-3, -13, 1], [6, -27, 1]], { sway: .5 }),
+  bang:   glyph([[0, -13], [0, -22], [0, -34]], { dot: 1, sway: .35, sign: true }),
+  ask:    glyph([[0, -13], [.5, -18], [6, -22], [8.5, -29], [3, -35], [-5, -33], [-8, -27]], { dot: 1, sway: .35, sign: true }),
+  heart:  glyph([[0, 0], [0, -8, 1], [-9, -17], [-11, -24], [-6, -28.5], [0, -23, 1], [6, -28.5], [11, -24], [9, -17], [0, -8, 1]], { sway: .5 }),
+  note:   glyph([[-1, -10], [-5, -7.5], [-8.5, -10], [-5.5, -13.5], [-1, -11, 1], [-1, -22], [-1, -33, 1], [4, -28], [8, -25], [8, -19]], { sway: .5, sign: true }),
+  whirl:  glyph(whirlPts, { sway: .5 }),
+  wiggle: glyph([[0, 0], [3.5, -5], [-3.5, -10.5], [3.5, -16], [-3, -21.5], [2, -27]], { sway: .7 }),
+  perk:   glyph([[0, 0], [0, -8], [1, -17], [4, -25], [8.5, -24.5], [7.5, -20.5]]),
+  string: glyph([[0, 0], [0, -10], [0, -20], [0, -31]], { sway: 0 }),
 };
 
-function basePose() {
-  return {
-    hipX: 0, hipY: -50, lean: 0.04, squash: 1,
-    legs: [{ fx: -12, fy: -FIG.ankleH, fa: 0 }, { fx: 12, fy: -FIG.ankleH, fa: 0 }],
-    arms: [{ a1: -0.45, a2: 0.25, shape: 'mitt' }, { a1: 0.55, a2: 0.45, shape: 'mitt' }],
-    hdx: 0, hdy: 0, tilt: 0,
-    open: 0, smile: 0.2, brow: 0, browUp: 0, eye: 1, wide: 0, squint: 0, lookX: 0.4, lookY: 0,
-    curlLen: 1, curlAng: 0.15,
-  };
-}
-const POSE_KEYS = ['hipX', 'hipY', 'lean', 'squash', 'hdx', 'hdy', 'tilt', 'open', 'smile', 'brow', 'browUp', 'eye', 'wide', 'squint', 'lookX', 'lookY', 'curlLen', 'curlAng'];
-function blendPose(a, b, t) {
-  const o = { legs: [], arms: [] };
-  for (const k of POSE_KEYS) o[k] = lerp(a[k], b[k], t);
-  for (let i = 0; i < 2; i++) {
-    o.legs[i] = { fx: lerp(a.legs[i].fx, b.legs[i].fx, t), fy: lerp(a.legs[i].fy, b.legs[i].fy, t), fa: lerp(a.legs[i].fa, b.legs[i].fa, t) };
-    o.arms[i] = { a1: angLerp(a.arms[i].a1, b.arms[i].a1, t), a2: lerp(a.arms[i].a2, b.arms[i].a2, t), shape: t < 0.5 ? a.arms[i].shape : b.arms[i].shape };
-  }
-  return o;
-}
-function clonePose(p) { return blendPose(p, p, 0); }
+// ── hands: one loop that opens, closes, points ───────────────────────────────
+// (+x along the forearm from the wrist, +y the thumb's side)
+const HAND_N = 34;
+const loop = list => resample(curvePts([...list, list[0]]), HAND_N);
+const HANDS = {
+  mitt:  loop([[0, -1, 1], [3, -5], [8, -5.5], [11.5, -1.5], [10.5, 3.5], [6, 5.5], [2, 4.5], [0, 1]]),
+  fist:  loop([[0, -1, 1], [2, -6], [8, -7], [12.5, -2.5], [12, 4], [7, 7], [2, 5.5], [0, 1]]),
+  open:  loop([[0, -1, 1], [3.5, -5], [10, -11.5], [12, -9.5], [8.5, -4], [17, -4], [17, -1], [9.5, 0], [15.5, 5], [13.5, 7.5], [7, 4], [5.5, 12], [2.5, 11.5], [2, 4], [0, 1]]),
+  point: loop([[0, -1, 1], [2, -5.5], [7, -6.5], [10, -3.5], [21, -2.6], [21.5, .8], [11, 1.2], [10.5, 5], [6, 6.5], [2, 5], [0, 1]]),
+  flat:  loop([[0, -1, 1], [1, -7], [3.5, -10.5], [6.5, -8], [7, 0], [6.5, 7.5], [3.5, 10], [1, 6], [0, 1]]),
+  thumb: loop([[0, -1, 1], [2, -6], [8, -6.5], [11.5, -2], [11, 3], [7.5, 5.5], [7.5, 13], [4, 13.5], [3, 5.5], [0, 1]]),
+};
 
-const nLeft = d => ({ x: d.y, y: -d.x });
+</script>
+<script>
+// ─── Tratto · the figure: a soft bean and four loose threads, all one line ──
+// The ground line runs up one leg, round him and down the other. Everything is
+// built from a few numbers (the channels in emotion.js plus where the hands and
+// feet are). Local frame: origin on the ground between the feet, facing +x, y down.
+'use strict';
+
+const FIG = { ankleH: 6, hip: 59, spine: 37, rb: 19, rt: 34, leg: 23, arm: 18.5, fore: 17, shoulder: .24 };
+
+const LEG = (fx, toe = 1, fa = 0, fy = -FIG.ankleH) => ({ fx, fy, fa, toe });
+const ARM = (a1, a2, shape = 'mitt', over = false) => ({ a1, a2, shape, over });
+// a pose: channels at rest, standing with his feet turned out. arms/legs: [back, front].
+// arm angles: a1 from hanging down (+ forward, π = straight up), a2 the elbow's bend on top of it
+function basePose() {
+  return { ...restFace(), legs: [LEG(-11.5, -.8), LEG(11.5, 1)], arms: [ARM(-.3, .3), ARM(.22, .4)], sprout: 'curl', eyes: 'oval', feeling: 'neutral' };
+}
+
 const norm = v => { const l = Math.hypot(v.x, v.y) || 1; return { x: v.x / l, y: v.y / l }; };
 const add = (a, b, s = 1) => ({ x: a.x + b.x * s, y: a.y + b.y * s });
 const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y });
+const wrapPi = a => ((a + Math.PI) % TAU + TAU) % TAU - Math.PI;
 
-function ik(root, target, L1, L2) {
-  let d = sub(target, root), D = Math.hypot(d.x, d.y);
-  D = clamp(D, Math.abs(L1 - L2) + 0.5, L1 + L2 - 0.3);
-  const dir = norm(d), a = Math.acos(clamp((L1 * L1 + D * D - L2 * L2) / (2 * L1 * D), -1, 1));
-  const kd = rot(dir.x, dir.y, -a);
-  const knee = add(root, kd, L1), end = add(root, dir, D);
-  return { knee, end };
+// ── the rig: springs between the pose he wants and the pose he has ──────────
+const Rig = {
+  make() {
+    const p = basePose(), r = { fx: 1, v: {}, eyes: 'oval', eyeK: 1, dot: 0, dotV: 0 };
+    for (const c of CHANNELS) { r[c] = p[c]; r.v[c] = 0; }
+    r.legs = p.legs; r.legK = 1;
+    r.arms = p.arms.map(a => ({ a1: a.a1, a2: a.a2, v1: 0, v2: 0, hand: HANDS[a.shape].map(q => ({ ...q })), over: a.over }));
+    r.spr = SPROUTS.curl.pts.map(q => ({ x: q.x, y: q.y, vx: 0, vy: 0 }));
+    return r;
+  },
+  // he turned round: the same drawing seen in the mirrored frame, so the turn itself is a move and not a jump
+  mirror(r) {
+    r.fx *= -1;
+    for (const c of CHANNELS) if (CH[c][3]) { r[c] = -r[c]; r.v[c] = -r.v[c]; }
+    r.legs = [r.legs[1], r.legs[0]].map(l => ({ ...l, fx: -l.fx, toe: -l.toe }));
+    r.arms = [r.arms[1], r.arms[0]].map(a => ({ ...a, a1: -a.a1, a2: -a.a2, v1: -a.v1, v2: -a.v2 }));
+    for (const q of r.spr) { q.x = -q.x; q.vx = -q.vx; }
+  },
+  kick(r, c, v) { r.v[c] += v; },
+  // t: the wanted pose; sway: how far the sprout is blown back; exactLegs: planted feet do not slide
+  step(r, t, dt, { sway = 0, exactLegs = false } = {}) {
+    const n = Math.max(1, Math.ceil(dt * 110)), h = dt / n;
+    const g = SPROUTS[t.sprout] || SPROUTS.curl, flip = g.sign && r.fx < 0 ? -1 : 1;
+    const want = g.pts.map((q, i) => { const u = i / (SPROUT_N - 1); return rot(q.x * flip * t.sl, q.y * t.sl, sway * g.sway * (.35 + .65 * u)); });
+    for (let k = 0; k < n; k++) {
+      for (const c of CHANNELS) [r[c], r.v[c]] = springStep(r[c], r.v[c], t[c], CH[c][1], CH[c][2], h);
+      r.arms.forEach((a, i) => {
+        const w = t.arms[i], fast = w.w || 21;
+        [a.a1, a.v1] = springStep(a.a1, a.v1, w.free ? w.a1 : a.a1 + wrapPi(w.a1 - a.a1), fast, .58, h);
+        [a.a2, a.v2] = springStep(a.a2, a.v2, w.a2, fast * .85, .5, h);
+      });
+      // the root of the sprout leads, the tip trails after it
+      r.spr.forEach((q, i) => { const w = lerp(36, 19, i / (SPROUT_N - 1)); [q.x, q.vx] = springStep(q.x, q.vx, want[i].x, w, .48, h); [q.y, q.vy] = springStep(q.y, q.vy, want[i].y, w, .52, h); });
+      [r.dot, r.dotV] = springStep(r.dot, r.dotV, g.dot, 28, .6, h);
+    }
+    // hands reshape in two or three film frames
+    r.arms.forEach((a, i) => { const s = HANDS[t.arms[i].shape] || HANDS.mitt, m = 1 - Math.exp(-26 * dt); a.over = !!t.arms[i].over; a.hand.forEach((q, j) => { q.x = lerp(q.x, s[j].x, m); q.y = lerp(q.y, s[j].y, m); }); });
+    // feet: eased between poses, exact once he is walking
+    r.legK = exactLegs ? Math.min(1, r.legK + dt * 9) : 0;
+    const m = exactLegs ? Math.max(.45, r.legK) : 1 - Math.exp(-19 * dt);
+    r.legs = r.legs.map((l, i) => { const w = t.legs[i]; return { fx: lerp(l.fx, w.fx, m), fy: lerp(l.fy, w.fy, m), fa: lerp(l.fa, w.fa, m), toe: lerp(l.toe, w.toe, Math.max(m, .55)) }; });
+    // special eyes: the old ones shrink away before the new ones grow
+    if (r.eyes !== t.eyes) { r.eyeK -= dt * 14; if (r.eyeK <= 0) { r.eyes = t.eyes; r.eyeK = .05; } } else r.eyeK = Math.min(1, r.eyeK + dt * 11);
+  },
+  settle(r, t, o) { for (let i = 0; i < 40; i++) this.step(r, t, 1 / 24, o); },
+};
+
+// ── limbs ───────────────────────────────────────────────────────────────────
+// a rubber hose: one smooth stroke from a to b that bows out through the joint
+function hose(a, j, b, soft = .8, n = 12) {
+  const c = { x: j.x + (j.x - (a.x + b.x) / 2) * soft, y: j.y + (j.y - (a.y + b.y) / 2) * soft }, out = [];
+  for (let i = 0; i <= n; i++) { const t = i / n, m = 1 - t; out.push({ x: m * m * a.x + 2 * m * t * c.x + t * t * b.x, y: m * m * a.y + 2 * m * t * c.y + t * t * b.y }); }
+  return out;
+}
+// the knee between hip and ankle; a leg that is too short stretches
+function knee(root, end, L) {
+  const d = sub(end, root), D = Math.max(4, Math.hypot(d.x, d.y)), l = Math.max(L, D / 2 + .01), dir = norm(d);
+  const k = rot(dir.x, dir.y, -Math.acos(clamp(D / (2 * l), -1, 1)));
+  return add(root, k, l);
+}
+const SHOE = resample(curvePts([[0, -.8], [4.5, .2], [9.5, .4], [12.6, 3.2], [11.6, 6, 1], [-5, 6, 1], [-6.6, 2.8], [-4.4, -.2], [0, -.8]]), 30);
+// planted at fx with the foot tipped by fa: the ankle rises so that toe or heel stays on the line
+const plant = (fx, fa = 0, toe = 1) => LEG(fx, toe, fa, -(FIG.ankleH * Math.cos(fa) + (fa > 0 ? 11.4 : 5) * Math.abs(Math.sin(fa))));
+
+function inside(poly, q) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a.y > q.y) !== (b.y > q.y) && q.x < (b.x - a.x) * (q.y - a.y) / (b.y - a.y) + a.x) c = !c; }
+  return c;
 }
 
-// build the outline + features for a pose (local coordinates)
-function buildFigure(p) {
-  const pts = [], mark = {};
-  const push = (q, c) => { pts.push(c ? { x: q.x, y: q.y, c: true } : { x: q.x, y: q.y }); return pts.length - 1; };
-  const sq = p.squash;
-  const hip = { x: p.hipX, y: p.hipY * sq };
-  const u = { x: Math.sin(p.lean), y: -Math.cos(p.lean) }, nF = { x: -u.y, y: u.x };
-  const T = FIG.torso * (0.85 + 0.15 * sq);
-  const C = add(hip, u, T);
-  const at = (base, a, b) => ({ x: base.x + u.x * a + nF.x * b, y: base.y + u.y * a + nF.y * b });
+// ── everything in local coordinates ─────────────────────────────────────────
+function buildFigure(s, t = 0) {
+  // the body: a round belly and a round head swept along a bending spine, keeping its volume
+  const wide = 1 / Math.sqrt(clamp(s.sq, .55, 1.7));
+  const rb = (FIG.rb + 5 * s.sag + 1.6 * s.puff) * wide, rt = (FIG.rt - 1.6 * s.sag + 3.2 * s.puff) * wide;
+  const H0 = { x: s.hx, y: -FIG.hip + s.hy }, N = 12, len = FIG.spine * clamp(s.sq, .55, 1.7), sp = [];
+  let q = { ...H0 };
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, th = s.lean + s.bend * 1.7 * u, r = lerp(rb, rt, smooth(u));
+    if (i) q = { x: q.x + Math.sin(th) * len / N, y: q.y - Math.cos(th) * len / N };
+    sp.push({ x: q.x, y: q.y, th, r });
+  }
+  const C = sp[N], side = (e, d) => ({ x: e.x + Math.cos(e.th) * e.r * d, y: e.y + Math.sin(e.th) * e.r * d });
+  let ring = [];
+  const cap = (e, a0, a1, n) => { for (let i = 0; i <= n; i++) { const a = lerp(a0, a1, i / n), v = rot(Math.cos(a) * e.r, Math.sin(a) * e.r, e.th); ring.push({ x: e.x + v.x, y: e.y + v.y }); } };
+  cap(sp[0], Math.PI / 2, Math.PI, 7);
+  for (let i = 1; i < N; i++) ring.push(side(sp[i], -1));
+  cap(C, Math.PI, TAU, 26);
+  for (let i = N - 1; i > 0; i--) ring.push(side(sp[i], 1));
+  cap(sp[0], 0, Math.PI / 2, 7);
 
-  // legs
-  const legs = p.legs.map((l, i) => {
-    const root = at(hip, 0, i ? 2 : -2);
-    const A0 = { x: l.fx, y: l.fy };
-    const { knee, end: A } = ik(root, A0, FIG.thigh, FIG.shin);
-    const d1 = norm(sub(knee, root)), d2 = norm(sub(A, knee));
-    const n1 = nLeft(d1), n2 = nLeft(d2), nk = norm(add(n1, n2));
-    const f = rot(1, 0, l.fa), g = rot(0, 1, l.fa);
-    const F = (a, b) => ({ x: A.x + f.x * a + g.x * b, y: A.y + f.y * a + g.y * b });
-    return {
-      root, knee, A,
-      rootF: add(root, n1, FIG.wThigh), kneeF: add(knee, nk, FIG.wKnee), ankF: add(A, n2, FIG.wAnkle),
-      rootR: add(root, n1, -FIG.wThigh), kneeR: add(knee, nk, -FIG.wKnee), ankR: add(A, n2, -FIG.wAnkle),
-      heelB: F(-FIG.heel, FIG.ankleH), heelBk: F(-FIG.heel - 2, FIG.ankleH * 0.2),
-      instep: F(7, -1.2), toeTop: F(FIG.toe - 4, FIG.ankleH * 0.15), toeTip: F(FIG.toe + 0.5, FIG.ankleH * 0.62), toeB: F(FIG.toe - 3, FIG.ankleH),
-    };
+  // the head's own frame, for the features
+  const R = C.r, phi = C.th * .8 + s.roll, k = clamp(s.k, -1.15, 1.15), ak = Math.abs(k);
+  const hp = (x, y) => { const v = rot(x, y, phi); return { x: C.x + v.x, y: C.y + v.y }; };
+
+  // the nose: inside the face when he looks at us, a bump of the outline when he turns
+  const rn = 5.6 * s.ns, nl = { x: R * 1.04 * k, y: R * (.13 + .4 * s.pitch) }, nose = hp(nl.x, nl.y), nd = sub(nose, C);
+  const fine = [];
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length], near = dist(a.x, a.y, nose.x, nose.y) < rn + 10, m = near ? Math.ceil(dist(a.x, a.y, b.x, b.y) / 1.1) : 1;
+    for (let j = 0; j < m; j++) fine.push({ x: lerp(a.x, b.x, j / m), y: lerp(a.y, b.y, j / m) });
   });
-  const [B, Fr] = legs;
+  ring = fine.map(p => {
+    const d = sub(p, C), rho = Math.hypot(d.x, d.y) || 1, ux = d.x / rho, uy = d.y / rho, b = nd.x * ux + nd.y * uy, disc = b * b - (nd.x * nd.x + nd.y * nd.y) + rn * rn;
+    const far = disc > 0 ? b + Math.sqrt(disc) : 0;
+    return far > rho ? { x: C.x + ux * far, y: C.y + uy * far } : p;
+  });
+  const curl = [], sg = k < 0 ? -1 : 1, n0 = (12 - 92 * ak) * Math.PI / 180, n1 = (168 - 58 * ak) * Math.PI / 180;
+  for (let i = 0; i <= 16; i++) { const a = lerp(n0, n1, i / 16), x = nl.x + Math.cos(a) * rn * sg, y = nl.y + Math.sin(a) * rn; if (Math.hypot(x, y) < R - .4) curl.push(hp(x, y)); }
 
-  // arms
-  const arm = (i) => {
-    const a = p.arms[i];
-    const S = at(C, -4, i ? 4 : -6);
-    const d1 = { x: Math.sin(a.a1), y: Math.cos(a.a1) };
-    const E = add(S, d1, FIG.upperArm);
-    const d2 = rot(d1.x, d1.y, -a.a2);
-    const Wr = add(E, d2, FIG.foreArm);
-    const n1 = nLeft(d1), n2 = nLeft(d2), ne = norm(add(n1, n2)), w = FIG.wArm;
-    const out = [add(S, n1, w), add(E, ne, w), add(Wr, n2, w)];
-    const back = [add(Wr, n2, -w), add(E, ne, -w), add(S, n1, -w)];
-    const H = (fx, lx) => ({ x: Wr.x + d2.x * fx + n2.x * lx, y: Wr.y + d2.y * fx + n2.y * lx });
-    const shapes = {
-      mitt: [[2, 7.6], [5, 10.4], [8, 8.2], [11.5, 6.2], [14.5, 1.2], [13, -4.6], [8.5, -7], [3, -6.6]],
-      fist: [[2, 6.8], [6, 8.6], [10.5, 7], [12.5, 1], [10.5, -5.4], [5.5, -7.2], [1.5, -6.2]],
-      open: [[2, 7], [4, 11], [7, 9.6], [8.5, 7.4], [16, 8.6], [11.5, 3.8], [18, 1.6], [12, -0.6], [16.5, -4.6], [9.5, -5.6], [4, -6.6]],
-      point: [[2, 6.8], [6, 8.6], [10.5, 7], [12, 4], [22, 3.6], [22.5, 0.2], [11.5, -0.6], [10.5, -5.4], [5.5, -7.2], [1.5, -6.2]],
-    };
-    const hand = (shapes[a.shape] || shapes.mitt).map(([fx, lx]) => H(fx, lx));
-    return { S, E, Wr, d2, list: out.concat(hand, back), tip: H(12, 0) };
-  };
-  const armB = arm(0), armF = arm(1);
+  // arms leave the outline at the shoulders
+  const shT = clamp(FIG.shoulder + .13 * s.sh, 0, 1) * N, shI = Math.floor(shT), e0 = sp[shI], e1 = sp[Math.min(N, shI + 1)], f = shT - shI;
+  const shE = { x: lerp(e0.x, e1.x, f), y: lerp(e0.y, e1.y, f), th: lerp(e0.th, e1.th, f), r: lerp(e0.r, e1.r, f) };
+  const arms = s.arms.map((a, i) => {
+    const S = side(shE, i ? .97 : -.97), up = a.a1 + s.lean * .5, d1 = { x: Math.sin(up), y: Math.cos(up) }, E = add(S, d1, FIG.arm);
+    const d2 = rot(d1.x, d1.y, -a.a2), W2 = add(E, d2, FIG.fore), line = hose(S, E, W2, .72), d = norm(add(d2, norm(sub(W2, line[line.length - 3])))), lat = { x: d.y, y: -d.x };
+    const hand = a.hand.map(h => ({ x: W2.x + d.x * h.x + lat.x * h.y, y: W2.y + d.y * h.x + lat.y * h.y }));
+    return { line, hand, over: a.over, tip: add(W2, d, 8) };
+  });
+  const legs = s.legs.map((l, i) => {
+    const v = rot((i ? 1 : -1) * 6.5 * wide * (1 - .25 * ak), rb * .5, s.lean * .5), root = { x: H0.x + v.x, y: H0.y + v.y }, A = { x: l.fx, y: l.fy };
+    const line = hose(root, knee(root, A, FIG.leg), A, .62), tx = (l.toe < 0 ? -1 : 1) * Math.max(.5, Math.min(1, Math.abs(l.toe)));
+    return { line, foot: SHOE.map(p => { const w = rot(p.x, p.y, l.fa); return { x: A.x + w.x * tx, y: A.y + w.y }; }) };
+  });
 
-  // head
-  const R = FIG.headR;
-  const Hc = add(at(C, R + 1, 4), { x: p.hdx, y: p.hdy });
-  const tilt = p.tilt;
-  const hp = (x, y) => { const r = rot(x, y, tilt); return { x: Hc.x + r.x, y: Hc.y + r.y }; };
-  const ha = deg => { const t = deg * Math.PI / 180; return hp(Math.cos(t) * R * (1 + 0.07 * Math.cos(t - Math.PI)), Math.sin(t) * R * 1.03); };
+  const root = hp(-1.5, -R + .5), sprout = s.spr.map(p => { const v = rot(p.x, p.y, phi * .7); return { x: root.x + v.x, y: root.y + v.y }; });
+  const face = buildFace(s, R, k, hp, t);
+  return { ring, curl, arms, legs, sprout, dot: s.dot > .08 ? { ...hp(-1.5, -R - 6.5), r: 3 * s.dot } : null, face, tip: sprout[SPROUT_N - 1], head: { x: C.x, y: C.y }, R, mouth: face.mouthAt, hands: arms.map(a => a.tip) };
+}
 
-  // ── trace ────────────────────────────────────────────────────────────────
-  mark.heel0 = push(B.heelB, true); push(B.heelBk);
-  push(B.ankR); push(B.kneeR); push(B.rootR);
-  push(at(hip, -3, -16.5)); push(at(hip, 12, -15)); push(at(hip, 26, -13.5));
-  armB.list.forEach(q => push(q));
-  push(at(C, 6, -10));
-  for (const d of [130, 155, 180, 205, 230, 250]) push(ha(d));
-  // the sprout: up, a curl, and back down the same path (reads as one strand)
-  const base = ha(262), up = rot(0, -1, tilt + p.curlAng), side = { x: -up.y, y: up.x };
-  const L = 15 * p.curlLen, bend = Math.sin(p.curlAng) * 3;
-  const mid = { x: base.x + up.x * L * 0.5 + side.x * bend, y: base.y + up.y * L * 0.5 + side.y * bend };
-  const tip = { x: base.x + up.x * L, y: base.y + up.y * L };
-  const cc = { x: tip.x + side.x * 5.2, y: tip.y + side.y * 5.2 };
-  const strand = [base, mid, tip];
-  strand.forEach(q => push(q));
-  const a0 = Math.atan2(tip.y - cc.y, tip.x - cc.x);
-  for (let k = 1; k < 9; k++) { const a = a0 - k / 8 * TAU * 0.92; push({ x: cc.x + Math.cos(a) * 5.2, y: cc.y + Math.sin(a) * 5.2 }); }
-  push(tip); push(mid); push(base);
-  for (const d of [280, 305, 330, 350]) push(ha(d));
-  // nose (a round button)
-  [[R + 0.5, -1], [R + 6, 0.2], [R + 9.6, 4.4], [R + 8.2, 9], [R + 3, 10.2]].forEach(([x, y]) => push(hp(x, y)));
-  // mouth
-  const op = p.open, sm = p.smile;
-  push(hp(R + 3, 13.5));
-  mark.mouth = push(hp(R - 5 - op * 5 - sm * 1.5, 16.5 - sm * 3.6 + op * 3), true);
-  push(hp(R + 2 - op * 1.5, 19.5 + op * 13 - sm * 0.5));
-  push(hp(R - 1, 26.5 + op * 12)); push(hp(R - 9, 31 + op * 8)); push(hp(R - 16, 31 + op * 3.5));
-  // chest, front arm, belly
-  push(at(C, 3, 10)); push(at(C, -4, 13));
-  armF.list.forEach(q => push(q));
-  push(at(hip, 21, 17)); push(at(hip, 10, 21)); push(at(hip, 0, 15));
-  // front leg, foot, back up the inside
-  push(Fr.rootF); push(Fr.kneeF); push(Fr.ankF);
-  push(Fr.instep); push(Fr.toeTop); push(Fr.toeTip); mark.toe1 = push(Fr.toeB, true);
-  mark.heel1 = push(Fr.heelB, true); push(Fr.heelBk);
-  push(Fr.ankR); push(Fr.kneeR);
-  push(at(hip, -10, 0));
-  push(B.kneeF); push(B.ankF);
-  push(B.instep); push(B.toeTop); push(B.toeTip); mark.toe0 = push(B.toeB, true);
+// ── the face: eyes cut by their lids, brows, one mouth line ─────────────────
+function buildFace(s, R, k, hp, t) {
+  const ak = Math.abs(k), out = { ink: [], paper: [], lines: [], eyesAt: [] };
+  const line = (pts, width, alpha = 1, closed = false) => out.lines.push({ pts, width, alpha, closed });
+  const ey = R * (-.24 + .33 * s.pitch) + s.gy * 2.4, H1 = 7.4 * s.es * s.eo;
+  for (let i = 0; i < 2; i++) {
+    const inn = i ? -1 : 1, turn = 1 - .2 * Math.max(0, (i ? 1 : -1) * k);            // the far eye is a little narrower
+    const room = Math.sqrt(Math.max(0, R * R - ey * ey)) - 4.3 * s.es * turn - 5, sz = s.eyeK;
+    const ex = clamp(R * (.38 * k + (i ? 1 : -1) * .285 * (1 - .12 * ak)) + s.gx * 2.2, -room, room);
+    const at = (x, y) => hp(ex + x, ey + y); out.eyesAt.push(at(0, 0));
+    if (s.eyes === 'squeeze') line([at(-5 * inn * sz, -5.4 * sz), at(4.6 * inn * sz, .2), at(-5 * inn * sz, 5.8 * sz)], .7);
+    else if (s.eyes === 'whirl') { const pts = []; for (let j = 0; j <= 30; j++) { const u = j / 30, a = u * TAU * 1.75 - t * 9 * inn, r = 8.4 * u * sz; pts.push(at(Math.cos(a) * r * turn, Math.sin(a) * r)); } line(pts, .46); }
+    else if (s.eyes === 'heart') { const pts = [], z = .43 * sz * (1 + .1 * Math.sin(t * 9)); for (let j = 0; j < 28; j++) { const a = j / 28 * TAU; pts.push(at(16 * Math.pow(Math.sin(a), 3) * z * turn, -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) * z)); } out.ink.push(pts); }
+    else {
+      const lt = clamp(Math.max(s.lt + (i ? 0 : .3 * s.sy), s.blink || 0), 0, 1), lb = clamp(s.lb, 0, 1), shut = Math.pow(Math.max(lt, lb), 2);
+      const w = 4.3 * s.es * turn * (1 + .28 * shut) * sz, h = H1 * (i ? 1 + .1 * s.sy : 1) * sz, thin = 2.6, top = [], bot = [];
+      for (let j = 0; j <= 12; j++) {
+        const u = -1 + j / 6, arc = Math.pow(Math.max(0, 1 - u * u), .46) * h;
+        let a = Math.max(-arc, -h + 2.05 * h * lt + h * (.56 * s.la * u * inn + .34 * s.la * s.la)), b = Math.min(arc, h - 2.05 * h * lb * (1 - .3 * u * u));
+        if (b - a < thin) { const m = (a + b) / 2; a = m - thin / 2; b = m + thin / 2; }
+        const lift = -.42 * h * lt * lt;                                              // a closed eye rests mid-way, not at the bottom
+        top.push(at(u * w, a + lift)); bot.push(at(u * w, b + lift));
+      }
+      out.ink.push(top.concat(bot.reverse()));
+      const pr = 2.1 * Math.sqrt(clamp(s.pu, 0, 1)) * s.es * sz;                      // wide eyes: a pinprick of a pupil
+      if (s.pu > .06 && lt < .4 && lb < .4) { const c = []; for (let j = 0; j < 12; j++) { const a = j / 12 * TAU; c.push(at(s.gx * w * .42 + Math.cos(a) * pr * .85, s.gy * h * .42 + Math.sin(a) * pr)); } out.paper.push(c); }
+    }
+    // brows come and go with the feeling
+    if (s.br > .1) {
+      const by = -7.4 * s.es * s.eo - 4.8 - 3 * (s.bh + (i ? 1.1 : -.35) * s.sy), bw = 6 * Math.min(1.1, s.br), tilt = 3.4 * s.ba * inn;
+      line(curvePts([[-bw, -tilt], [0, -1.5 * (1 - .5 * Math.min(1, Math.abs(s.ba)))], [bw, tilt]]).map(p => { const x = ex + p.x, y = ey + by + p.y, l = Math.hypot(x, y), q = l > R - 5.5 ? (R - 5.5) / l : 1; return hp(x * q, y * q); }), .62);
+    }
+  }
+  // the mouth: two lips that part, or lie together as one line
+  const mx = R * .45 * k, my = R * (.52 + .22 * s.pitch), mw = 8 * Math.max(.2, s.mw) * (1 - .2 * ak), cv = 5.6 * s.mc, fr = Math.floor(t * 12);
+  const mo = Math.max(0, s.mo), mg = clamp(s.mg, 0, 1.2) * (1 - Math.min(1, mo * 2)), up = [], lo = [];
+  for (let j = 0; j <= 16; j++) {
+    const u = -1 + j / 8, lens = Math.sqrt(Math.max(0, 1 - u * u)), saw = (Math.abs((j % 4) - 2) - 1) * 3.1 * mg;
+    const y0 = cv * (.62 - u * u) - 2.6 * s.ms * u * (k < 0 ? -1 : 1) + s.mz * 2.1 * Math.sin(u * 8 + fr * .9) + saw, x = u * mw;
+    up.push(hp(mx + x, my + y0 - mo * (s.mr * 6.5 * lens + (1 - s.mr) * cv * (.62 - u * u) * .7)));
+    lo.push(hp(mx + x, my + y0 + mo * 14.5 * Math.pow(lens, .8) * (1 - .35 * s.mr)));
+  }
+  if (mo * 13 > 1.6) {
+    line(up.concat(lo.slice().reverse()), .66, 1, true);
+  } else line(up, .72);
+  out.mouthAt = hp(mx, my + 3);
+  // a blush: two quick ticks on each cheek
+  if (s.ck > .15) for (const d of [-1, 1]) {
+    const cx = mx + d * (mw + 7) + 1, cy = my - 4.4;
+    if (Math.hypot(cx, cy) > R - 5) continue;
+    for (const o of [-1.7, 1.7]) line([hp(cx + o - 1, cy + 1.7), hp(cx + o + 1, cy - 1.7)], .36, Math.round(clamp(s.ck, 0, 1) * 5) / 6);
+  }
+  return out;
+}
 
-  // features
-  const eye = hp(R * 0.47 + p.lookX * 2.4, -R * 0.2 + p.lookY * 2.2);
-  const browY = -13 - p.browUp * 5 - p.wide * 2;
-  const brow = [hp(5.5, browY - p.brow * 2), hp(11.5, browY - 1.2 - p.brow * 0.5), hp(17, browY + p.brow * 4.5)];
-  return { pts, mark, eye, brow, tip: cc, head: Hc, mouth: pts[mark.mouth], hands: [armB.tip, armF.tip], hip };
+// the whole man as one stroke, in the order a pencil would go: up a leg, round him
+// (out along each arm and the sprout, and back), down the other leg
+function tracePath(fig) {
+  const ring = fig.ring, n = ring.length, idx = p => { let b = 0, bd = 1e9; ring.forEach((q, i) => { const d = dist(p.x, p.y, q.x, q.y); if (d < bd) { bd = d; b = i; } }); return b; };
+  const free = l => l.filter(p => !inside(ring, p)), out = [], there = (l, end = []) => [...l, ...end, ...l.slice().reverse()];
+  const legs = fig.legs.map(l => free(l.line)), i0 = idx(legs[0][0]), i1 = idx(legs[1][0]);
+  const stops = [[idx(fig.arms[0].line[0]), there(free(fig.arms[0].line), fig.arms[0].hand)], [idx(fig.sprout[0]), there(fig.sprout)], [idx(fig.arms[1].line[0]), there(free(fig.arms[1].line), fig.arms[1].hand)]];
+  out.push(...fig.legs[0].foot, ...legs[0].slice().reverse());
+  for (let j = 0; j <= n; j++) { const i = (i0 + j) % n; out.push(ring[i]); for (const s of stops) if (s[0] === i && j < n) out.push(...s[1]); }
+  for (let i = i0; i !== i1; i = (i - 1 + n) % n) out.push(ring[i]);
+  out.push(ring[i1], ...legs[1], ...fig.legs[1].foot);
+  return out;
+}
+
+// ── putting it on the film ──────────────────────────────────────────────────
+// T maps local → world; o: { width, face: how many features are drawn yet (0–3) }
+function drawFigure(fig, T, { width = 1, face = 3 } = {}) {
+  const m = l => l.map(T), thread = l => Lines.add(m(l), { width });
+  const loop = l => { const p = m(l); Lines.mask(p); Lines.add(p, { closed: true, width }); };
+  const arm = a => { thread(a.line); loop(a.hand); };
+  fig.arms.slice().reverse().filter(a => !a.over).forEach(arm);
+  for (const l of [fig.legs[1], fig.legs[0]]) { thread(l.line); loop(l.foot); }
+  loop(fig.ring);
+  thread(fig.sprout);
+  if (fig.dot) { const c = []; for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; c.push({ x: fig.dot.x + Math.cos(a) * fig.dot.r, y: fig.dot.y + Math.sin(a) * fig.dot.r }); } Lines.fill(m(c)); }
+  const F = fig.face;
+  if (face >= 3) { thread(fig.curl); for (const l of F.lines) Lines.add(m(l.pts), { width: l.width * width, alpha: l.alpha, closed: l.closed }); }
+  F.ink.slice(0, face).forEach(p => { const w = m(p); Lines.fill(w); Lines.add(w, { closed: true, width: .26 }); });
+  if (face >= 3) F.paper.forEach(p => Lines.mask(m(p)));
+  fig.arms.filter(a => a.over).forEach(arm);
 }
 
 </script>
@@ -1181,34 +1404,40 @@ function buildFigure(p) {
 const PHYS = { G: 2300, JUMP: 845, WALK: 178, ACC: 1700, AIR: 1150, DEC: 2300, STEP: 11, SNAP: 15, HW: 14, HT: 160 };
 const STRIDE = 75;                       // world px per full gait cycle (two steps)
 
-const FACES = {
-  neutral: { smile: .2, brow: 0, browUp: 0, wide: 0, squint: 0, eye: 1, open: 0 },
-  happy: { smile: 1, brow: -.1, browUp: .35, wide: 0, squint: .7, eye: 1, open: .1 },
-  angry: { smile: -.75, brow: 1, browUp: -.25, wide: 0, squint: .2, eye: 1, open: 0 },
-  sad: { smile: -.8, brow: -.9, browUp: .3, wide: 0, squint: 0, eye: .85, open: 0 },
-  surprised: { smile: 0, brow: -.2, browUp: 1, wide: 1, squint: 0, eye: 1, open: .45 },
-  worried: { smile: -.45, brow: -.7, browUp: .5, wide: .3, squint: 0, eye: 1, open: 0 },
-  bored: { smile: -.15, brow: .1, browUp: -.35, wide: 0, squint: 0, eye: .5, open: 0 },
-  effort: { smile: -.45, brow: .6, browUp: 0, wide: 0, squint: 1, eye: 1, open: 0 },
-  sleepy: { smile: 0, brow: 0, browUp: -.2, wide: 0, squint: 0, eye: .1, open: 0 },
+// how a feeling walks. lift: how high the feet go; bob: the hips' rise and fall; tip: on his toes
+const GAIT = {
+  plain:  { lift: 11, bob: 3, swing: .66, lean: .07, bend: .02, roll: .035, elbow: .95 },
+  bounce: { lift: 16, bob: 6, swing: 1, lean: .02, bend: -.05, roll: .09, elbow: 1.2 },
+  strut:  { lift: 13, bob: 3.5, swing: .8, lean: -.07, bend: -.06, roll: .05, elbow: 1.1 },
+  stomp:  { lift: 20, bob: 4, swing: .95, lean: .15, bend: .05, roll: .04, elbow: 1.15, hand: 'fist' },
+  trudge: { lift: 4.5, bob: 1.6, swing: .14, lean: .09, bend: .1, roll: .05, elbow: .12 },
+  creep:  { lift: 9, bob: 1.5, swing: .16, lean: .1, bend: .12, roll: .02, elbow: 1.6, tip: .55, reach: .55 },
 };
+const TAKES = new Set(['surprised', 'scared', 'furious', 'joy']);   // felt with a start: a squash first, then the stretch
+const SIGNS = { '?': 'ask', '!': 'bang', '♪': 'note', '♥': 'heart' };  // signs his sprout makes
 
 const FX = {
   list: [],
   puff(x, y, n = 5, s = 1) { for (let i = 0; i < n; i++) this.list.push({ k: 'puff', x: x + rand(-14, 14), y: y - rand(2, 8), vx: rand(-60, 60) * s, vy: rand(-40, -10), r: rand(3, 6) * s, t: 0, life: rand(.35, .6) }); },
   stars(x, y) { for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; this.list.push({ k: 'star', x, y, vx: Math.cos(a) * 140, vy: Math.sin(a) * 140 - 60, r: 5, t: 0, life: .5 }); } },
   sweat(x, y, dir) { this.list.push({ k: 'drop', x, y, vx: -dir * rand(40, 90), vy: -rand(60, 120), r: 4, t: 0, life: .7 }); },
+  tear(x, y, dir, floor) { this.list.push({ k: 'drop', x, y, vx: dir * rand(25, 60), vy: -rand(20, 60), r: 4, t: 0, life: 1.2, floor }); },
+  steam(x, y, dir) { for (let i = 0; i < 2; i++) this.list.push({ k: 'puff', x: x + dir * rand(0, 6), y: y - rand(0, 6), vx: dir * rand(90, 150), vy: rand(-50, -20), r: rand(3, 5), t: 0, life: rand(.3, .5) }); },
+  sign(s, x, y, dir = 1, size = 24) { this.list.push({ k: 'sign', s, x, y, vx: dir * rand(8, 18), vy: -rand(26, 38), r: size, t: 0, life: 1.5 }); },
+  rays(x, y, r0 = 46, n = 7) { this.list.push({ k: 'rays', x, y, vx: 0, vy: 0, r: r0, n, t: 0, life: .28 }); },
   lines(x, y) { for (let i = 0; i < 3; i++) this.list.push({ k: 'dash', x: x + rand(-6, 6), y: y - 20 - i * 18, vx: 0, vy: 0, r: 0, t: 0, life: .25, dir: rand() < .5 ? -1 : 1 }); },
   update(dt) {
-    for (const p of this.list) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.k !== 'puff') p.vy += 500 * dt; else { p.vx *= .92; p.vy *= .92; } }
-    this.list = this.list.filter(p => p.t < p.life);
+    for (const p of this.list) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.k === 'puff') { p.vx *= .92; p.vy *= .92; } else if (p.k !== 'sign' && p.k !== 'rays') p.vy += 500 * dt; }
+    this.list = this.list.filter(p => p.t < p.life && !(p.y > p.floor));
   },
   draw() {
     for (const p of this.list) {
-      const f = p.t / p.life, a = 1 - f;
+      const f = p.t / p.life, a = Math.ceil((1 - f) * 8) / 8;
       if (p.k === 'puff') { const r = p.r * (1 + f * 1.6), pts = []; for (let i = 0; i <= 10; i++) { const u = i / 10 * TAU; pts.push({ x: p.x + Math.cos(u) * r, y: p.y + Math.sin(u) * r * .8 }); } Lines.add(pts, { closed: true, width: .5, alpha: a }); }
       else if (p.k === 'star') { const r = 6; Lines.add([{ x: p.x - r, y: p.y }, { x: p.x + r, y: p.y }], { width: .5, alpha: a }); Lines.add([{ x: p.x, y: p.y - r }, { x: p.x, y: p.y + r }], { width: .5, alpha: a }); }
       else if (p.k === 'drop') { const pts = []; for (let i = 0; i <= 10; i++) { const u = i / 10 * TAU; pts.push({ x: p.x + Math.sin(u) * 3, y: p.y - Math.cos(u) * 4 - (Math.cos(u) > 0 ? Math.cos(u) * 3 : 0) }); } Lines.add(pts, { closed: true, width: .45, alpha: a }); }
+      else if (p.k === 'sign') StrokeFont.text(p.s, p.x + Math.sin(p.t * 5) * 4, p.y, p.r * (.7 + .5 * f), { alpha: a });
+      else if (p.k === 'rays') for (let i = 0; i < p.n; i++) { const u = lerp(-2.7, -.44, i / (p.n - 1)), r0 = p.r + easeOut(f) * 16, r1 = r0 + 11 * (1 - f) + 2, c = Math.cos(u), q = Math.sin(u); Lines.add([{ x: p.x + c * r0, y: p.y + q * r0 }, { x: p.x + c * r1, y: p.y + q * r1 }], { width: .55, alpha: a }); }
       else if (p.k === 'dash') Lines.add([{ x: p.x - 10 * p.dir, y: p.y }, { x: p.x + 8 * p.dir, y: p.y - 4 }], { width: .5, alpha: a });
     }
   },
@@ -1219,29 +1448,38 @@ const Char = {
     Object.assign(this, {
       x, y, vx: 0, vy: 0, facing: 1, grounded: true, ground: null, coyote: 0, jumpBuf: 0, jumpHeld: false,
       ctrl: 'player', auto: { dir: 0, jump: false }, phase: 0, airT: 0, peakY: y, landT: 0, hurtT: 0, pushT: 0,
-      idleT: 0, fidget: 0, blinkT: 2, blink: 1, curlA: .15, curlV: 0, prevVx: 0,
-      face: { ...FACES.neutral }, mood: 'neutral', moodT: 0, act: null, actT: 0, actDur: 0,
-      lookAt: null, symbol: null, reveal: 1, visible: true, attach: null, carry: null, teeter: false,
-      pose: basePose(), snap: null, animAcc: 0, scale: 1.14, edgeT: 0, screamed: false, walkSound: 0, stance: 0,
-      lastSafe: { x, y }, onFall: null, hidden: false, faceLock: false,
+      idleT: 0, fid: null, fidNext: 3.4, blinkT: 2, blinkA: 9, curlA: 0, curlV: 0, prevVx: 0,
+      mood: 'neutral', moodT: 0, moodAmt: 1, temper: 0, takeT: 0, act: null, actT: 0, actDur: 0,
+      lookAt: null, behindT: 0, sign: null, symbol: null, reveal: 1, faceOn: 3, visible: true, carry: null, teeter: false,
+      rig: Rig.make(), snap: null, scale: 1.14, edgeT: 0, screamed: false, wallOff: 0, gap: null, gapK: 0, emitT: 0,
+      lastSafe: { x, y }, onFall: null, hidden: false,
     });
+    this.rig.fx = 1;
   },
 
-  setMood(m, dur = 1.5) { this.mood = m; this.moodT = dur; },
+  setMood(m, dur = 1.5, amt = 1) {
+    if (m !== this.mood && TAKES.has(m) && amt > .7) { this.takeT = .09; if (m === 'surprised') FX.rays(this.head.x, this.head.y); }
+    this.mood = m; this.moodT = dur; this.moodAmt = amt;
+  },
+  // what happens to him adds up: good things make a spring in his step, pranks a grudge
+  feels(v) { this.temper = clamp(this.temper + v, -1, 1); },
+  squish(v = -5) { Rig.kick(this.rig, 'sq', v); },
   doAct(name, dur = 1.2) { this.act = name; this.actT = 0; this.actDur = dur; },
   say(m, opts) { const d = Voice.say(m, opts); return d; },
-  show(sym, dur = 1.2) { this.symbol = { s: sym, t: 0, dur }; },
+  show(sym, dur = 1.2) { if (SIGNS[sym]) this.sign = { g: SIGNS[sym], t: 0, dur }; else this.symbol = { s: sym, t: 0, dur }; },
 
-  get head() { return this.snap ? this.snap.headW : { x: this.x, y: this.y - 125 }; },
-  get box() { return { x0: this.x - 26, x1: this.x + 26, y0: this.y - 175, y1: this.y }; },
+  get head() { return this.snap ? this.snap.headW : { x: this.x, y: this.y - 107 }; },
+  get box() { return { x0: this.x - 38, x1: this.x + 38, y0: this.y - 178, y1: this.y }; },
+  get idle() { return this.grounded && Math.abs(this.vx) < 10 && this.ctrl !== 'carried'; },
 
   // ── physics ──────────────────────────────────────────────────────────────
   update(dt, keys) {
     if (this.moodT > 0 && (this.moodT -= dt) <= 0) this.mood = 'neutral';
     if (this.act) { this.actT += dt; if (this.actT >= this.actDur) this.act = null; }
     if (this.symbol && (this.symbol.t += dt) > this.symbol.dur) this.symbol = null;
-    this.blinkT -= dt; if (this.blinkT < 0) { this.blinkT = rand(1.8, 4.8); this.blink = 0; }
-    this.blink = Math.min(1, this.blink + dt * 9);
+    if (this.sign && (this.sign.t += dt) > this.sign.dur) this.sign = null;
+    this.blinkT -= dt; this.blinkA += dt; if (this.blinkT < 0) { this.blinkT = rand() < .2 ? .24 : rand(1.6, 4.6); this.blinkA = 0; }
+    this.temper *= Math.exp(-dt / 40);
 
     if (this.ctrl === 'carried') return this.updateCarried(dt);
     if (this.ctrl === 'none') return;
@@ -1262,7 +1500,7 @@ const Char = {
 
     if (this.jumpBuf > 0 && (this.grounded || this.coyote > 0) && !stunned) {
       this.vy = -PHYS.JUMP; this.grounded = false; this.coyote = 0; this.jumpBuf = 0; this.ground = null;
-      Audio.sfx.jump(); if (rand() < .45) this.say('hup'); FX.puff(this.x, this.y, 3, .6); this.peakY = this.y;
+      Audio.sfx.jump(); if (rand() < .45) this.say('hup'); FX.puff(this.x, this.y, 3, .6); this.peakY = this.y; Rig.kick(this.rig, 'sq', 4.5);
     }
     if (!this.grounded) {
       this.vy += PHYS.G * dt;
@@ -1303,7 +1541,7 @@ const Char = {
     if (this.grounded) {
       const before = Math.floor(this.phase * 2);
       this.phase = (this.phase + (dx * this.facing) / STRIDE + 10) % 1;
-      if (Math.floor(this.phase * 2) !== before && Math.abs(this.vx) > 40) Audio.sfx.step();
+      if (Math.floor(this.phase * 2) !== before && Math.abs(this.vx) > 40) { Audio.sfx.step(); if (this.ground) World.twang(this.ground.chain, this.x, this.mood === 'angry' || this.mood === 'furious' ? 3 : 1.1); }
     }
     this.landT = Math.max(0, this.landT - dt);
 
@@ -1315,7 +1553,7 @@ const Char = {
     }
     for (const d of World.drops) if (!d.taken && dist(this.x, this.y - 70, d.x, d.y) < 42) {
       d.taken = true; World.ink = World.ink + 150; World.inkMax = Math.max(World.inkMax, World.ink);
-      Audio.sfx.drop(); this.setMood('happy', 1); Game.flashInk();
+      Audio.sfx.drop(); this.setMood('joy', .9); this.feels(.3); FX.rays(d.x, d.y, 16, 7); Game.flashInk();
     }
 
     // edge awareness
@@ -1332,7 +1570,7 @@ const Char = {
 
     // sprout spring (secondary motion)
     const ax = (this.vx - this.prevVx) / Math.max(dt, 1e-3);
-    const tgt = 0.15 - this.vx * this.facing * 0.0012 + (this.grounded ? 0 : clamp(this.vy * 0.0006, -0.4, 0.4));
+    const tgt = -this.vx * this.facing * 0.0014 + (this.grounded ? 0 : clamp(this.vy * 0.0006, -0.4, 0.4));
     this.curlV += ((tgt - this.curlA) * 140 - this.curlV * 9 - ax * this.facing * 0.018) * dt;
     this.curlA = clamp(this.curlA + this.curlV * dt, -1.3, 1.3);
   },
@@ -1340,14 +1578,18 @@ const Char = {
   land(seg) {
     const h = this.y - this.peakY;
     this.grounded = true; this.ground = seg; this.vy = 0; this.screamed = false;
-    if (h > 40) { this.landT = clamp(h / 900, 0.1, 0.22); FX.puff(this.x, this.y, h > 200 ? 7 : 4, h > 200 ? 1.2 : .8); Audio.sfx.land(clamp(h / 250, .4, 1.2)); if (h > 260 && rand() < .6) this.say('uff'); }
+    if (h <= 40) return;
+    this.landT = clamp(h / 900, 0.1, 0.22); FX.puff(this.x, this.y, h > 200 ? 7 : 4, h > 200 ? 1.2 : .8); Audio.sfx.land(clamp(h / 250, .4, 1.2));
+    Rig.kick(this.rig, 'sq', -clamp(h / 20, 3, 10)); Rig.kick(this.rig, 'hy', clamp(h * 1.6, 90, 380));
+    if (seg) World.twang(seg.chain, this.x, clamp(h / 28, 2, 11));                       // the line gives under him
+    if (h > 330) { this.setMood('dizzy', 1.3); this.say('uff'); } else if (h > 260 && rand() < .6) this.say('uff');
   },
   hurt(dir) {
-    this.hurtT = 0.55; this.vy = -640; this.vx = dir * 250; this.grounded = false; this.ground = null; this.peakY = this.y;
-    this.setMood('angry', 1.6); this.say('hurt'); FX.stars(this.x, this.y - 10); Audio.sfx.boing(); this.doAct('hurt', 0.6);
+    this.hurtT = 0.55; this.vy = -640; this.vx = dir * 250; this.grounded = false; this.ground = null; this.peakY = this.y; this.feels(-.35);
+    this.setMood('angry', 2.2); this.say('hurt'); FX.stars(this.x, this.y - 10); Audio.sfx.boing(); this.doAct('hurt', 0.6); this.squish(-6);
   },
   knock(dir) {
-    this.hurtT = 0.45; this.vy = -720; this.vx = dir * 260; this.grounded = false; this.ground = null; this.peakY = this.y;
+    this.hurtT = 0.45; this.vy = -720; this.vx = dir * 260; this.grounded = false; this.ground = null; this.peakY = this.y; this.feels(-.15);
     this.setMood('surprised', 1); this.say('whoa'); this.doAct('flail', 0.7); this.show('!', .8);
   },
 
@@ -1360,196 +1602,237 @@ const Char = {
     c.ang = clamp(c.ang + c.av * dt, -1.1, 1.1);
   },
 
-  // ── pose (evaluated on film frames, 24 fps) ─────────────────────────────
+  // ── the pose he wants (asked on every film frame, 24 fps; the rig's springs get him there) ──
   computePose(t, dt) {
-    const p = basePose(), sp = Math.abs(this.vx) / PHYS.WALK, F = FIG.ankleH;
-    const air = !this.grounded && this.ctrl !== 'carried';
-    // locomotion
-    if (this.ctrl === 'carried') {
-      const k = Math.sin(t * 13), k2 = Math.sin(t * 13 + 2);
-      p.legs[0] = { fx: -6 + k * 7, fy: -4 + Math.max(0, k) * -12, fa: .5 };
-      p.legs[1] = { fx: 8 - k2 * 7, fy: -4 + Math.max(0, k2) * -12, fa: .5 };
-      p.hipY = -54; p.lean = -.05;
-      p.arms[1] = { a1: 2.5 + Math.sin(t * 21) * .35, a2: .5, shape: 'fist' };
-      p.arms[0] = { a1: -1.3 + Math.sin(t * 17) * .4, a2: .4, shape: 'mitt' };
-      p.curlLen = 1.5; p.curlAng = 0;
-    } else if (air) {
-      const up = this.vy < 0, fallLong = this.vy > 700;
-      if (up) {
-        p.legs[0] = { fx: -11, fy: -24, fa: .25 }; p.legs[1] = { fx: 13, fy: -31, fa: -.2 };
-        p.arms[1] = { a1: 2.3, a2: .35, shape: 'mitt' }; p.arms[0] = { a1: -2.5, a2: .3, shape: 'mitt' };
-        p.hipY = -52; p.lean = .1; p.open = .25;
-      } else {
-        const fl = fallLong ? Math.sin(t * 24) : 0;
-        p.legs[0] = { fx: -9, fy: -10 - fl * 6, fa: .2 }; p.legs[1] = { fx: 12, fy: -6 + fl * 6, fa: -.15 };
-        p.arms[1] = { a1: 1.6 + fl * .8, a2: .2, shape: fallLong ? 'open' : 'mitt' }; p.arms[0] = { a1: -1.6 - fl * .8, a2: .2, shape: fallLong ? 'open' : 'mitt' };
-        p.hipY = -51; p.lean = .02; p.curlLen = 1.25 + (fallLong ? .45 : 0);
-        if (fallLong) { p.open = .9; p.browUp = 1; p.wide = 1; }
-      }
-    } else if (sp > 0.06) {
-      const S = 18;
-      for (let i = 0; i < 2; i++) {
-        const ph = (this.phase + i * .5) % 1;
-        if (ph < .55) { const s = ph / .55; p.legs[i] = { fx: lerp(S, -S, s), fy: -F, fa: s < .15 ? -.2 * (1 - s / .15) : s > .8 ? .45 * (s - .8) / .2 : 0 }; }
-        else { const s = (ph - .55) / .45; p.legs[i] = { fx: lerp(-S, S, easeInOut(s)), fy: -F - Math.sin(s * Math.PI) * 13 * clamp(sp, .5, 1), fa: -.3 * Math.sin(s * Math.PI) }; }
-        p.legs[i].fx *= clamp(sp, .35, 1);
-      }
-      const sw = Math.sin(this.phase * TAU);
-      p.hipY = -49 - 3 * sp * Math.cos(4 * Math.PI * (this.phase - .275));
-      p.lean = .05 + .1 * sp;
-      p.arms[1] = { a1: .25 + .55 * sw * sp, a2: .55, shape: 'mitt' };
-      p.arms[0] = { a1: -.2 - .5 * sw * sp, a2: .45, shape: 'mitt' };
-      p.hdy = 1.2 * Math.cos(4 * Math.PI * (this.phase - .2));
-      p.smile = .35;
-    } else {
-      const br = Math.sin(t * 2.1);
-      p.hipY = -49.5 + br * .6; p.lean = .04 + br * .012; p.hdy = br * .5;
+    const p = basePose(), sp = Math.abs(this.vx) / PHYS.WALK, air = !this.grounded && this.ctrl !== 'carried', still = this.idle && sp < .06;
+    if (this.fid && this.fid.n === 'doze' && (this.lookAt || !still)) { this.fid = null; this.setMood('surprised', .7); this.say('surprised'); }   // woken with a start
+    // 1 · what he feels: the mood of the moment, over a temper that builds up slowly
+    const base = this.temper > .3 ? 'content' : this.temper < -.3 ? 'angry' : 'neutral';
+    feel(p, base, base === 'angry' ? .42 * Math.min(1, -this.temper * 1.3) : 1); p.sprout = 'curl';
+    if (this.mood !== 'neutral') feel(p, this.mood, this.moodAmt);
+    const near = this.mood === 'neutral' && !this.act && this.ctrl === 'player' ? this.notice() : null;
+    if (near) { feel(p, near.feeling, near.amt); if (near.sprout) p.sprout = near.sprout; }
+
+    // 2 · what his body is doing
+    if (this.ctrl === 'carried') this.dangle(p, t);
+    else if (air) this.fly(p, t);
+    else if (sp > .06) this.walk(p, t, sp);
+    else {
+      const br = Math.sin(t * 2.2);
+      p.sq += br * .012; p.sh += .06 * br; p.hx += Math.sin(t * .8) * 1.1; p.roll += Math.sin(t * .6) * .02; p.arms[0].a1 -= br * .04; p.arms[1].a1 += br * .04;
+      if (GAIT[(FEEL[p.feeling] || {}).gait]?.hand === 'fist') p.arms.forEach(a => { a.shape = 'fist'; });
+      if (this.landT > 0) { p.arms[1] = ARM(1.2, .3, 'open'); p.arms[0] = ARM(-1.2, -.3, 'open'); p.hy += 9 * this.landT / .22; }
     }
-    if (this.landT > 0 && this.grounded) { const k = this.landT / .22; p.hipY += 11 * k; p.legs[0].fx -= 4 * k; p.legs[1].fx += 4 * k; p.arms[1].a1 = .9; p.arms[0].a1 = -.8; p.squash = 1 - .1 * k; }
-    if (this.pushing) {
-      p.lean = .42; p.hipX = -3; p.legs[0] = { fx: -22 + Math.sin(t * 9) * 3, fy: -F, fa: .35 }; p.legs[1] = { fx: 6, fy: -F, fa: 0 };
-      p.arms[1] = { a1: 1.45, a2: .25, shape: 'mitt' }; p.arms[0] = { a1: 1.2, a2: .3, shape: 'mitt' };
-      Object.assign(p, FACES.effort);
-      if ((this.pushT += dt) > 2.2) { this.pushT = 0; this.say('grumble'); FX.sweat(this.head.x, this.head.y - 20, this.facing); }
-    } else this.pushT = 1.4;
-
-    // face
-    const face = FACES[this.mood] || FACES.neutral;
-    for (const k in face) this.face[k] = damp(this.face[k], face[k], 14, dt);
-    if (!this.pushing && !(air && this.vy > 700) && this.ctrl !== 'carried') Object.assign(p, this.face);
-    if (this.ctrl === 'carried') Object.assign(p, FACES.angry, { open: 0 });
-
-    // idle fidgets & edge worry
-    if (this.ctrl === 'player' && this.grounded && sp < .06 && !this.act) this.fidgets(p, t);
-    if (this.teeter && this.grounded) this.applyAct(p, 'teeter', t, this.edgeT);
-
-    // acts layer on top
+    if (this.pushing && this.grounded) this.shove(p, t, dt); else this.pushT = 1.4;
+    if (this.ctrl === 'player' && still && !this.act) this.fidgets(p, t, dt);
+    if (this.teeter && this.grounded && !this.act) this.applyAct(p, 'teeter', t, this.edgeT);
     if (this.act) this.applyAct(p, this.act, t, this.actT);
-    if (this.hurtT > 0 && !this.grounded && this.act === 'hurt') this.applyAct(p, 'hurt', t, 0);
 
-    // sprout & mouth
-    p.curlAng = this.curlA + (p.curlAng - .15);
-    p.curlLen *= 1 + this.face.wide * .5;
-    const vm = Voice.mouth();
-    p.open = Math.max(p.open, vm * (this.mood === 'angry' ? 1.05 : .85));
-    p.eye *= this.blink;
+    // 3 · where he looks: head first, eyes further, the body only if it goes on
+    const look = this.lookAt || (near && near.at) || null;
+    if (look && this.act !== 'sniff' && this.act !== 'bow') this.gaze(p, look, still, dt); else this.behindT = 0;
+    if (sp > .06 && this.grounded && !look) p.k = Math.max(p.k, .98);
 
-    // looking at things (usually the hand)
-    if (this.lookAt) {
-      const hx = this.x, hy = this.y - 125;
-      const dxl = (this.lookAt.x - hx) * this.facing, dyl = this.lookAt.y - hy;
-      p.lookX = clamp(dxl / 90, -1, 1); p.lookY = clamp(dyl / 90, -1, 1);
-      p.tilt += clamp(-dyl / 260, -.1, .38) * -1 * (dxl > -40 ? 1 : 0);
-      if (dxl < -60 && this.grounded && sp < .06 && this.ctrl === 'player' && !this.act) this.facing *= -1;
+    // 4 · his voice moves the mouth, and a little of the rest of him
+    const v = Voice.shape();
+    if (v.open > .03) {
+      p.mo = Math.max(p.mo * .5, v.open * .85); p.mr = lerp(p.mr, v.round, .8); p.mw = Math.max(.6, p.mw) * lerp(1, v.wide, .7); p.mg *= 1 - v.open; p.mz *= .4;
+      p.pitch -= .09 * v.open; p.sq += .035 * v.open; p.bh += .3 * v.open;
     }
+
+    // 5 · signs, blinks, and the start before a big feeling
+    if (this.sign) p.sprout = this.sign.g;
+    if (this.takeT > 0) { this.takeT -= dt; p.sq = .82; p.hy += 7; p.lt = 1; p.la = 0; p.pu = 0; p.sh = .8; p.mo = 0; p.mw = .5; if (this.takeT <= 0) Rig.kick(this.rig, 'sq', 5); }
+    this.emit(p, dt);
     return p;
   },
 
-  fidgets(p, t) {
-    const T = this.idleT;
-    if (T > 3.5 && T < 7) { p.lookX = Math.sin(T * 1.7) > 0 ? 1 : -.4; p.tilt = Math.sin(T * 1.7) * .08; }
-    if (T > 7 && T < 12) {
-      p.legs[1].fa = -Math.max(0, Math.sin(T * 14)) * .4; p.legs[1].fy = -FIG.ankleH;
-      p.arms[1] = { a1: .7, a2: -1.9, shape: 'fist' }; p.arms[0] = { a1: -.65, a2: 1.9, shape: 'fist' };
-      Object.assign(p, FACES.bored, { lookX: .3 });
-      if (this.fidget === 0) { this.fidget = 1; this.say('grumble'); }
+  // things he sees by himself: ink to want, teeth and ripples to fear
+  notice() {
+    const hy = this.y - 110, f = this.facing;
+    for (const s of World.spikes) { const d = ((f > 0 ? s.x0 : s.x1) - this.x) * f; if (d > -10 && d < 85 && Math.abs(s.y - this.y) < 60) return { feeling: 'worried', amt: .9, at: { x: (s.x0 + s.x1) / 2, y: s.y - 10 } }; }
+    for (const r of World.ripples) if (this.ground && r.chain === this.ground.chain && r.env > .4) { const d = (this.x - r.x) * r.dir; if (d > 0 && d < 190) return { feeling: d < 95 ? 'scared' : 'worried', amt: .85, at: { x: r.x, y: this.y - 20 } }; }
+    let best = null, bd = 185;
+    for (const d of World.drops) if (!d.taken && (d.reveal ?? 1) >= 1) { const l = dist(this.x, hy, d.x, d.y); if (l < bd) { bd = l; best = d; } }
+    return best ? { feeling: 'curious', amt: .4, sprout: 'perk', at: best } : null;
+  },
+
+  gaze(p, at, still, dt) {
+    const dx = (at.x - this.x) * this.facing, dy = at.y - (this.y - 107), amt = this.act === 'shrug' ? .25 : 1;
+    const k = lerp(.3, dx > 0 ? 1.02 : -.95, clamp(Math.abs(dx) / 150, 0, 1));
+    p.k = lerp(p.k, k, amt); p.pitch = lerp(p.pitch, clamp(dy / 130, -.95, .85), amt * .9);
+    p.gx = clamp(dx / 80, -1, 1); p.gy = clamp(dy / 80, -1, 1);
+    if (dy < 0) p.roll -= .16 * Math.sign(k) * clamp(-dy / 160, 0, 1);
+    if (dx < -45 && still && !this.act && this.ctrl === 'player') { if ((this.behindT += dt) > .32) { this.facing *= -1; this.behindT = 0; } } else this.behindT = 0;
+  },
+
+  walk(p, t, sp) {
+    const g = GAIT[(FEEL[p.feeling] || FEEL.neutral).gait] || GAIT.plain, S = 18, a = clamp(sp, .35, 1), ph0 = this.phase;
+    p.legs = [0, 1].map(i => {
+      const ph = (ph0 + i * .5) % 1, tip = g.tip || 0;
+      if (ph < .55) { const s = ph / .55; return plant(lerp(S, -S, s) * a, tip ? tip : s < .16 ? -.34 * (1 - s / .16) : s > .72 ? .62 * (s - .72) / .28 : 0); }
+      const s = (ph - .55) / .45, up = Math.sin(s * Math.PI);
+      return LEG(lerp(-S, S, easeInOut(s)) * a, 1, tip ? tip : lerp(.62, -.34, smooth(s)), -FIG.ankleH - 6 * (1 - s) - up * g.lift * clamp(sp, .5, 1));
+    });
+    const c = Math.cos((ph0 - .03) * TAU) * g.swing * a, up2 = Math.cos(4 * Math.PI * (ph0 - .275));
+    p.arms = [ARM(-.16 - .74 * c, g.elbow + .22 * c, g.hand || 'mitt'), ARM(.2 + .74 * c, g.elbow + .22 * c, g.hand || 'mitt')];
+    if (g.reach) p.arms = [ARM(.35 + .1 * c, g.elbow, 'open'), ARM(g.reach + .1 * c, g.elbow, 'open')];
+    p.hy = 3.2 - g.bob * up2 * a - (g.tip ? 5 : 0); p.sq += .035 * up2 * a * (g.bob / 4); p.lean = g.lean * a; p.bend += g.bend;
+    p.roll += g.roll * Math.sin(ph0 * TAU); p.k = 1;
+  },
+
+  fly(p, t) {
+    if (this.vy < 0) {                                                                   // up: one fist ahead of him, legs trailing, then tucked
+      const a = clamp(-this.vy / PHYS.JUMP, 0, 1);
+      p.legs = [LEG(lerp(-6, -13, a), 1, .5 + .3 * a, lerp(-23, -3, a)), LEG(lerp(13, 5, a), 1, .2 + .5 * a, lerp(-30, -9, a))];
+      p.arms = [ARM(lerp(-1.7, -.7, a), -.3), ARM(lerp(1.7, 1.95, a), .4, 'fist')]; p.sq += .1 * a; p.lean = .1; p.pitch -= .3 * a; p.k = .95;
+      if (this.mood === 'neutral') { p.mo = Math.max(p.mo, .25); p.mc = .8; p.br = .7; p.bh = 1; }
+    } else {
+      const f = clamp(this.vy / 900, 0, 1), long = this.vy > 960, fl = Math.sin(t * 24) * (long ? .55 : .12);
+      p.legs = [LEG(-9, 1, .1, -14 - fl * 9 + 6 * f), LEG(10, 1, -.05, -9 + fl * 9 + 5 * f)];
+      p.arms = [ARM(-1.7 - .5 * f - fl, -.2, 'open'), ARM(1.7 + .5 * f + fl, .2, 'open')]; p.sq += .11 * f; p.pitch += .5 * f; p.sl = 1 + .3 * f; p.k = .9;
+      if (long) { feel(p, 'scared', 1); p.mo = .8; p.mr = .7; p.pitch = .5; } else if (this.mood === 'neutral') { p.br = .8 * f; p.bh = 1; p.mw = .6; p.mr = 1; p.mo = .15 * f; }
     }
-    if (T > 12 && T < 14.5) { this.applyAct(p, 'yawn', t, T - 12); if (this.fidget === 1) { this.fidget = 2; this.say('yawn'); } }
-    if (T > 14.5 && T < 18) { p.tilt = .1; p.eye = .35; p.lookY = .6; }
-    if (T > 18) { this.idleT = 3.6; this.fidget = 0; }
+  },
+
+  // held up by his sprout: pedalling, one fist for the animator
+  dangle(p, t) {
+    const a = Math.sin(t * 13), b = Math.sin(t * 13 + 2);
+    feel(p, this.mood === 'neutral' ? 'angry' : this.mood, 1);
+    p.legs = [LEG(-8 + a * 9, 1, .5, -3 - Math.max(0, a) * 13), LEG(9 - b * 9, 1, .5, -3 - Math.max(0, b) * 13)];
+    p.arms = [ARM(-1.1 + Math.sin(t * 17) * .4, .4), ARM(1.65 + Math.sin(t * 21) * .25, .8, 'fist')];
+    p.sq = 1.07; p.lean = -.03; p.bend = 0; p.pitch = -.35; p.k = .7; p.sprout = 'string'; p.sl = 1; p.tr *= .5;
+  },
+
+  shove(p, t, dt) {
+    const w = Math.sin(t * 7);
+    feel(p, 'effort'); p.lean = .3; p.bend = .06; p.hx = -15; p.hy = 4 + w; p.k = .7; p.pitch = .1; p.sq = .97 + .02 * w;
+    p.legs = [plant(-36 + w * 2.5, .5), plant(-13 - w * 2.5, .12)];
+    p.arms = [ARM(.55, 1.2, 'fist'), ARM(.75 + .05 * w, 1.25, 'flat', true)];
+    if ((this.pushT += dt) > 2.2) { this.pushT = 0; this.say('grumble'); FX.sweat(this.head.x, this.head.y - 20, this.facing); }
+  },
+
+  // left alone, he finds something to do
+  fidgets(p, t, dt) {
+    const T = this.idleT; if (this.lookAt || this.teeter) { this.fid = null; this.fidNext = Math.max(this.fidNext, T + 1.2); return; }
+    if (T < .1) { this.fid = null; this.fidNext = 3.4; return; }
+    if (!this.fid && T > this.fidNext) {
+      const pool = T > 24 ? ['doze'] : T > 15 ? ['yawn'] : this.temper > .25 ? ['whistle', 'look', 'whistle'] : this.temper < -.25 ? ['tap', 'tap', 'look'] : ['look', 'tap', 'whistle', 'think'];
+      const n = pick(pool.filter(f => f !== this.lastFid || pool.length === 1)) || pool[0];
+      this.fid = { n, t: 0, dur: { look: 2.8, tap: 3.2, whistle: 3.6, think: 2.6, yawn: 2.4, doze: 1e9 }[n] }; this.lastFid = n;
+      if (n === 'yawn') this.say('yawn'); if (n === 'tap') this.say('grumble'); if (n === 'think') this.say('hmm');
+    }
+    const f = this.fid; if (!f) return;
+    f.t += dt;
+    if (f.t > f.dur) { this.fid = null; this.fidNext = T + rand(1.4, 3); return; }
+    this.applyAct(p, f.n, t, f.t);
   },
 
   applyAct(p, a, t, at) {
-    const set = (o) => Object.assign(p, o);
+    const arms = (b, f) => { if (b) p.arms[0] = b; if (f) p.arms[1] = f; }, aim = this.lookAt ? Math.atan2((this.lookAt.x - this.x) * this.facing, this.lookAt.y - (this.y - 80)) : null;
+    const AKIMBO = [ARM(-.95, 1.75, 'fist'), ARM(.95, -1.75, 'fist')];
     switch (a) {
-      case 'teeter': {
-        const w = t * 13;
-        p.arms[1] = { a1: w % TAU, a2: .3, shape: 'open' }; p.arms[0] = { a1: (w + Math.PI) % TAU, a2: .3, shape: 'open' };
-        p.lean = .18 * Math.sin(t * 7); p.legs[1].fa = -.25; set(FACES.worried); p.lookY = .9; p.lookX = .8;
-        if (at > 0.05 && at < 0.1 && rand() < .5) this.say('whoa');
+      case 'teeter': {                                                                    // over the edge: windmills, then a look down
+        const w = t * 13, calm = clamp((at - 1) / .5, 0, 1); feel(p, calm > .5 ? 'worried' : 'scared', 1);
+        if (calm < 1) { arms({ ...ARM(w + Math.PI, .3, 'open'), w: 34 }, { ...ARM(w, .3, 'open'), w: 34 }); p.lean = .2 * Math.sin(t * 7); p.bend = -.15 * Math.sin(t * 7); p.sh = 0; }
+        else { p.lean = .16; p.bend = .24; arms(ARM(-.9, -.2, 'open'), ARM(-.3, .5)); }
+        p.legs = [plant(-9), LEG(10, 1, .25 * Math.sin(t * 9), -FIG.ankleH)]; p.pitch = .75; p.k = .95; p.gy = 1; p.gx = .6;
+        if (at > .05 && at < .1 && rand() < .5) this.say('whoa');
         break;
       }
-      case 'fist': set(FACES.angry); p.arms[1] = { a1: 2.55 + Math.sin(t * 26) * .28, a2: .7, shape: 'fist' }; p.arms[0] = { a1: -.5, a2: 1.6, shape: 'fist' }; p.lean = -.06; p.tilt = -.22; p.lookY = -1; p.lookX = .7; break;
-      case 'stomp': { set(FACES.angry); const s = Math.max(0, Math.sin(at * 16)); p.legs[1] = { fx: 10, fy: -FIG.ankleH - s * 16, fa: -.2 }; p.arms[1] = { a1: .25, a2: .2, shape: 'fist' }; p.arms[0] = { a1: -.25, a2: .2, shape: 'fist' }; p.hipY += s * 2; if (s > .97) FX.puff(this.x + this.facing * 12, this.y, 1, .5); break; }
-      case 'shrug': set(FACES.worried); p.arms[1] = { a1: 1.05, a2: -1.5, shape: 'open' }; p.arms[0] = { a1: -1.05, a2: 1.5, shape: 'open' }; p.tilt = .14; p.lookX = 0; p.smile = -.3; break;
-      case 'point': p.arms[1] = { a1: .95, a2: 0, shape: 'point' }; p.tilt = -.25; p.lookY = -1; p.lookX = .2; set({ brow: .5, smile: -.4 }); break;
-      case 'lookUp': p.tilt = -.34; p.lookY = -1; p.lookX = .4; break;
-      case 'wave': set(FACES.happy); p.arms[1] = { a1: 2.75, a2: .3 + Math.sin(t * 13) * .55, shape: 'open' }; p.tilt = -.2; p.lookY = -.8; break;
-      case 'cheer': { set(FACES.happy); const j = Math.abs(Math.sin(at * 9)); p.arms[1] = { a1: 2.7 + Math.sin(t * 14) * .2, a2: .2, shape: 'open' }; p.arms[0] = { a1: -2.7 - Math.sin(t * 14) * .2, a2: .2, shape: 'open' }; p.hipY -= j * 6; p.legs[0].fy -= j * 6; p.legs[1].fy -= j * 6; p.tilt = -.15; break; }
-      case 'scared': set(FACES.surprised); p.lean = -.22; p.hipX = -4; p.arms[1] = { a1: 1.9, a2: 1.1, shape: 'open' }; p.arms[0] = { a1: 1.4, a2: 1.2, shape: 'open' }; break;
-      case 'flail': set(FACES.surprised); p.arms[1] = { a1: t * 16 % TAU, a2: .3, shape: 'open' }; p.arms[0] = { a1: (t * 16 + 2) % TAU, a2: .3, shape: 'open' }; break;
-      case 'hurt': set(FACES.angry); p.open = Math.max(p.open, .6); p.legs[1] = { fx: 13, fy: -30, fa: -.3 }; p.arms[1] = { a1: 2.4, a2: .5, shape: 'open' }; p.arms[0] = { a1: -2.4, a2: .5, shape: 'open' }; p.curlLen = 1.8; break;
-      case 'yawn': { const k = Math.sin(clamp(at / 2.4, 0, 1) * Math.PI); p.arms[1] = { a1: lerp(.2, 2.8, k), a2: .3, shape: 'fist' }; p.arms[0] = { a1: lerp(-.2, -2.8, k), a2: .3, shape: 'fist' }; p.open = Math.max(p.open, k * .9); p.eye = 1 - k; p.tilt = -.2 * k; p.lean = -.08 * k; break; }
-      case 'dust': p.arms[1] = { a1: .6 + Math.sin(t * 22) * .3, a2: 1.2, shape: 'mitt' }; p.arms[0] = { a1: .3, a2: 1.4, shape: 'mitt' }; p.lean = .25; p.tilt = .25; p.lookY = .8; set({ brow: .4, smile: -.3 }); break;
-      case 'sniff': set(FACES.happy); p.lean = .38; p.tilt = .3; p.eye = .1; p.squint = 0; p.arms[0] = { a1: -1.2, a2: .4, shape: 'open' }; p.arms[1] = { a1: .2, a2: .5, shape: 'mitt' }; break;
-      case 'hold': set(FACES.happy); p.arms[1] = { a1: 1.6, a2: 1.2, shape: 'fist' }; p.arms[0] = { a1: -.3, a2: .5, shape: 'mitt' }; break;
-      case 'sit': set(FACES.sleepy); p.hipY = -20; p.legs[0] = { fx: 14, fy: -FIG.ankleH, fa: 0 }; p.legs[1] = { fx: 24, fy: -FIG.ankleH, fa: 0 }; p.arms[1] = { a1: .5, a2: .6, shape: 'mitt' }; p.lean = -.05; break;
+      case 'fist': feel(p, 'furious'); arms(AKIMBO[0], { ...ARM(1.62 + Math.sin(t * 26) * .2, .85 + Math.sin(t * 26) * .3, 'fist'), w: 34 }); p.lean = .1; p.bend = -.06; p.hy -= Math.abs(Math.sin(t * 13)) * 2.5; p.pitch = -.4; p.k = .9; break;
+      case 'stomp': {
+        feel(p, 'furious'); const s = Math.max(0, Math.sin(at * 16)), up = s * 19; p.legs = [plant(-10), LEG(11, 1, -.25 * s, -FIG.ankleH - up)]; arms(ARM(-.5, -.5, 'fist'), ARM(.5, .5, 'fist'));
+        p.hy -= s * 5; p.lean = .1 - .1 * s; p.sh = .9;
+        if (this.stompUp && s < .1) { FX.puff(this.x + this.facing * 14, this.y, 3, .7); if (this.ground) World.twang(this.ground.chain, this.x, 7); this.squish(-2.5); Audio.sfx.land(.5); }
+        this.stompUp = s > .5 || (this.stompUp && s >= .1); break;
+      }
+      case 'shrug': { const u = easeOutBack(clamp(at / .22, 0, 1)); feel(p, 'curious', .8); p.sy = .3; p.bh = 1.4; arms(ARM(-.95 * u, -.95, 'open'), ARM(.95 * u, .95, 'open')); p.sh = 1.3 * u; p.roll = .17; p.k = .12; p.mc = -.75; p.mw = 1; p.ms = 0; p.sprout = 'ask'; break; }
+      case 'point': arms(AKIMBO[0], ARM(aim !== null ? clamp(aim, .7, 2.5) : 1.25, 0, 'point')); p.br = 1; p.ba = .5; p.mc = -.4; p.lean = .1; p.hx = 2 + Math.sin(t * 15) * 1.2; p.k = .8; break;
+      case 'lookUp': p.pitch = -.9; p.roll = -.16; p.bend = -.14; p.mw = .5; p.br = .7; p.bh = 1; arms(null, ARM(2.05, 1, 'flat')); break;
+      case 'wave': feel(p, 'happy'); arms(ARM(-.5, .2), { ...ARM(1.75, .55 + Math.sin(t * 13) * .6, 'open'), w: 30 }); p.k = .35; p.roll = Math.sin(t * 6.5) * .09; p.hy -= Math.abs(Math.sin(t * 6.5)) * 2; break;
+      case 'cheer': { feel(p, 'joy'); const j = Math.abs(Math.sin(at * 8)); arms(ARM(-2.35 - Math.sin(t * 14) * .2, -.1, 'open'), ARM(2.35 + Math.sin(t * 14) * .2, .1, 'open')); p.hy -= j * 17; p.legs = [LEG(-11 - 4 * j, -.8, .3 * j, -FIG.ankleH - j * 13), LEG(11 + 4 * j, 1, .3 * j, -FIG.ankleH - j * 13)]; p.sq += .1 * (j - .4); p.k = .2; break; }
+      case 'laugh': { feel(p, 'joy'); const j = Math.sin(at * 22); p.bend = .1 + .05 * j; p.hy += 2 + j * 1.8; p.mo = .75; p.lb = 1; arms(ARM(.1, 1.5, 'mitt', true), ARM(-.1, .9, 'mitt', true)); p.pitch = -.1 + .1 * Math.sin(at * 5); p.k = .5; break; }
+      case 'scared': feel(p, 'scared'); p.lean = -.2; p.hx = -5; arms(ARM(.75, .85, 'open', true), ARM(1.35, 1, 'open', true)); break;
+      case 'flail': feel(p, 'surprised'); arms({ ...ARM(t * 16 + 2, .3, 'open'), w: 36 }, { ...ARM(t * 16, .3, 'open'), w: 36 }); break;
+      case 'hurt': feel(p, 'pain'); p.legs = [LEG(-15, 1, .4, -16), LEG(17, 1, -.4, -26)]; arms(ARM(-2, -.4, 'open'), ARM(2.1, .4, 'open')); p.sl = 1.35; p.sq = 1.06; break;
+      case 'yawn': { const k = Math.sin(clamp(at / 2.4, 0, 1) * Math.PI); feel(p, 'sleepy'); p.mo = Math.max(.06, k * .95); p.mw = .5 + .4 * k; p.lt = .6 + .5 * k; p.bend = lerp(.16, -.22, k); p.pitch = lerp(.2, -.5, k); p.sq = 1 + .1 * k; arms(ARM(lerp(-.3, -2.3, k), -.4, 'fist'), ARM(lerp(.3, 2.3, k), .4, 'fist')); break; }
+      case 'look': { const s = at < 1 ? 1 : at < 2 ? -1 : 1; feel(p, 'curious', .45); p.sprout = 'curl'; p.k = s * .95; p.gx = s; p.pitch = -.12; p.lean = .05 * s; break; }
+      case 'tap': feel(p, 'bored'); arms(...AKIMBO); p.legs = [plant(-10, 0, -.7), LEG(11, 1, -.42 * Math.max(0, Math.sin(at * 14)), -FIG.ankleH)]; p.k = .3; p.gx = .8; p.sag = .3; p.bend = .02; break;
+      case 'whistle': feel(p, 'happy', .7); p.mw = .34; p.mc = 0; p.mr = 1; p.mo = .16 + .05 * Math.sin(at * 9); p.sprout = 'note'; p.roll = Math.sin(at * 4.4) * .11; p.hx = Math.sin(at * 4.4) * 4; p.k = .75; p.pitch = -.2; p.lb = .5; arms(ARM(-.75, 1.1), ARM(-.25, -.6)); p.legs[1] = LEG(11, 1, -.35 * Math.max(0, Math.sin(at * 8.8)), -FIG.ankleH); break;
+      case 'think': feel(p, 'curious', .9); arms(ARM(.35, 1.15, 'mitt', true), ARM(.05, 2.45, 'mitt', true)); p.pitch = -.25; p.gx = .9; p.gy = -.8; p.k = .55; p.sprout = at > .6 ? 'ask' : 'perk'; break;
+      case 'doze': { const s = Math.sin(at * 1.6); feel(p, 'asleep'); p.lean = .05 * Math.sin(at * .8); p.sq += .03 * s; p.mo = .1 + .07 * s; p.sag = .9 + .15 * s; arms(ARM(-.1, .1), ARM(.1, .1)); break; }
+      case 'dust': { const w = Math.sin(t * 22); feel(p, 'angry', .5); p.sprout = 'curl'; p.lean = .1; p.bend = .2; p.pitch = .6; arms(ARM(.25 + w * .25, 1, 'flat', true), ARM(-.2 - w * .25, .8, 'flat', true)); break; }
+      case 'sniff': { const s = Math.sin(at * 9); p.lean = .32; p.bend = .24; p.pitch = .22; p.lt = 1; p.mc = 1; p.mw = 1; p.ck = 1; p.br = .7; p.bh = 1.6; p.ns = 1.12 + .13 * s; p.k = 1; p.sq = 1 + .025 * s; p.sprout = 'perk'; arms(ARM(-1.2, -.3, 'open'), ARM(-.5, .1)); p.legs = [plant(-13, .5), plant(8)]; break; }
+      case 'love': feel(p, 'love'); arms(ARM(.5, 1.75, 'mitt', true), ARM(.0, 2, 'mitt', true)); p.k = .5; p.hx = Math.sin(at * 3) * 3; p.roll = .12 * Math.sin(at * 3); break;
+      case 'hold': feel(p, 'happy'); arms(null, ARM(1.5, 1, 'fist')); break;
+      case 'facepalm': feel(p, 'worried', .8); p.tr = 0; p.lt = 1; p.pitch = .35; p.bend = .16; p.k = .45; p.sprout = 'droop'; arms(null, ARM(.75, 2, 'flat', true)); p.roll = .06 * Math.sin(at * 7); break;
+      case 'nod': p.pitch = .35 * Math.max(0, Math.sin(at * 14)); break;
+      case 'dizzy': feel(p, 'dizzy'); p.lean = .1 * Math.sin(at * 5); p.hx = 5 * Math.cos(at * 5); p.roll = .16 * Math.sin(at * 5 + 1); arms(ARM(-.9, -.3, 'open'), ARM(.9, .3, 'open')); break;
+      case 'bow': { const k = Math.sin(clamp(at / 1.7, 0, 1) * Math.PI), b = Math.min(1, k * 1.5); feel(p, 'happy', .8); p.lb *= 1 - b; p.lt = b; p.lean = .3 * b; p.bend = .42 * b; p.pitch = .3 * b; p.k = .75; arms(ARM(-1.7 * b - .2, -.2, 'open'), ARM(-.2, 1.7, 'mitt', true)); p.legs = [plant(-13), plant(9)]; break; }
+      case 'sit': feel(p, this.mood === 'neutral' ? 'bored' : this.mood); p.hy = 31.5; p.hx = -10; p.sag = 0; p.legs = [LEG(20, 1, -.15), LEG(33, 1, -.15)]; arms(ARM(.2, 1.1, 'mitt', true), ARM(.6, .7)); p.lean = .06; p.k = .5; break;
     }
+  },
+
+  // the small things a feeling gives off
+  emit(p, dt) {
+    if ((this.emitT -= dt) > 0 || this.reveal < 1) return;
+    const h = this.head, f = this.facing, say = { asleep: () => { FX.sign('z', h.x + f * 20, h.y - 42, f, 26); return .8; }, furious: () => { FX.steam(h.x - f * 50, h.y - 14, -f); if (Math.abs(this.vx) < 10) FX.steam(h.x + f * 50, h.y - 14, f); return .3; },
+      cry: () => { if (this.snap) this.snap.fig.face.eyesAt.map(this.snap.T).sort((a, b) => a.x - b.x).forEach((e, i) => FX.tear(e.x, e.y + 8, i ? 1 : -1, this.y - 4)); return .26; }, scared: () => { FX.sweat(h.x - f * 24, h.y - 24, f); return .55; }, love: () => { FX.sign('♥', h.x + rand(-20, 20), h.y - 48, pick([-1, 1]), 22); return .55; } }[p.feeling];
+    if (p.sprout === 'note' && !this.sign) { FX.sign('♪', h.x + f * 30, h.y - 20, f, 26); this.emitT = .7; } else this.emitT = say && !(p.feeling === 'scared' && this.mood !== 'scared') ? say() : .2;
   },
 
   // ── drawing ─────────────────────────────────────────────────────────────
   filmTick(t, dt) {
     if (this.hidden) { this.snap = null; return; }
-    const target = this.computePose(t, dt);
-    this.pose = blendPose(this.pose, target, this.grounded && Math.abs(this.vx) > 10 ? .85 : .55);
-    if (Math.abs(this.vx) > 10 && this.grounded) this.pose.legs = target.legs; // keep planted feet exact
-    const fig = buildFigure(this.pose);
-    const fx = this.facing, sc = this.scale;
-    let ox = this.x, oy = this.y, ang = 0, piv = null;
+    const r = this.rig, draft = this.reveal < 1, B = this.blinkA;
+    const p = draft ? basePose() : this.computePose(t, dt);
+    if (this.facing !== r.fx) { Rig.mirror(r); Rig.kick(r, 'sq', -1.6); Rig.kick(r, 'hy', -40); }
+    const strolling = this.grounded && Math.abs(this.vx) > 10 && !this.act;
+    if (this.grounded && this.ctrl !== 'carried') this.footing(p);
+    if (draft) Rig.settle(r, p); else Rig.step(r, p, dt, { sway: this.ctrl === 'carried' ? 0 : this.curlA + (this.lookAt ? .16 * p.gx : 0), exactLegs: strolling });
+    r.blink = draft ? 0 : B < .045 ? .6 : B < .12 ? 1 : B < .16 ? .45 : 0;
+
+    // he keeps his belly out of walls
+    let off = 0;
+    if (this.ctrl !== 'carried') for (const hy of [this.y - 32, this.y - 80]) for (const xw of World.wallsAt(hy)) { const d = xw - this.x, need = 39 - Math.abs(d); if (need > 0) { const o = -Math.sign(d) * need; if (Math.abs(o) > Math.abs(off)) off = o; } }
+    this.wallOff = damp(this.wallOff, off, 38, dt);
+
+    const fig = buildFigure(r, t), fx = r.fx, sc = this.scale, f = Math.floor(t * 24), tr = draft ? 0 : 1.15 * r.tr, shake = (hash1(f * 1.7) - .5) * 2.4;
+    let ox = this.x + this.wallOff, oy = this.y + (this.ground ? World.twangAt(this.ground.chain, this.x) : 0), piv = null, ang = 0;
     if (this.ctrl === 'carried' && this.carry) { ang = this.carry.ang; piv = { x: this.carry.x, y: this.carry.y }; ox = piv.x - fig.tip.x * fx * sc; oy = piv.y - fig.tip.y * sc; }
     const T = q => {
-      let x = ox + q.x * fx * sc, y = oy + q.y * sc;
-      if (piv) { const r = rot(x - piv.x, y - piv.y, ang); x = piv.x + r.x; y = piv.y + r.y; }
+      const w = tr > .01 ? tr * clamp((-q.y - 5) / 26, 0, 1) : 0;                          // his fear is in the line, but his feet stay on it
+      let x = ox + (q.x + (w && w * (shake + .6 * Math.sin(q.y * .33 + f * 2.3)))) * fx * sc, y = oy + (q.y + (w && w * .5 * Math.sin(q.x * .3 + f * 1.9))) * sc;
+      if (piv) { const v = rot(x - piv.x, y - piv.y, ang); x = piv.x + v.x; y = piv.y + v.y; }
       return { x, y };
     };
-    const stance = this.pickStance();
-    const attach = this.grounded && this.ctrl !== 'carried' && this.reveal >= 1 && this.ground && this.pose.legs[stance].fy > -FIG.ankleH - 1.5;
-    let open = null, closed = null;
-    if (attach) {
-      const L = fig.pts, m = fig.mark;
-      const seq = stance === 0 ? L : L.slice(m.heel1).concat(L.slice(0, m.toe1 + 1));
-      open = spline(seq, false, 3).map(T);
-      if (fx < 0) open.reverse();
-    }
-    closed = spline(fig.pts, true, 3).map(T);
-    this.snap = {
-      open, closed, attach, ox, oy, fig, chain: this.ground ? this.ground.chain : null,
-      eye: T(fig.eye), brow: fig.brow.map(T), headW: T(fig.head), mouthW: T(fig.mouth), tipW: T(fig.tip), hands: fig.hands.map(T),
-      pose: this.pose, x: this.x, y: this.y,
-    };
-  },
-  pickStance() {
-    const l = this.pose.legs; return l[0].fy >= l[1].fy - 0.5 ? (Math.abs(this.vx) > 10 ? ((this.phase % 1) < .55 && ((this.phase + .5) % 1) >= .55 ? 0 : (((this.phase + .5) % 1) < .55 && (this.phase % 1) >= .55 ? 1 : (this.phase % 1) < ((this.phase + .5) % 1) ? 0 : 1)) : 0) : 1;
+    // standing still, the ground stops at one foot and goes on from the other: he is the line between them
+    const stand = this.idle && !draft && this.ground && r.hy < 12 && r.legs.every(l => Math.abs(l.fa) < .2);
+    this.gapK = clamp(this.gapK + (stand ? 7 : -14) * dt, 0, 1);
+    const xs = fig.legs.map(l => l.foot.map(q => T(q).x)), left = fx > 0 ? 0 : 1, x0 = Math.max(...xs[left]), x1 = Math.min(...xs[1 - left]);
+    this.gap = this.gapK > 0 && this.ground && x1 - x0 > 3 ? { chain: this.ground.chain, y: this.y, x0: lerp((x0 + x1) / 2, x0, this.gapK), x1: lerp((x0 + x1) / 2, x1, this.gapK) } : null;
+    this.snap = { fig, T, closed: draft ? tracePath(fig).map(T) : null, headW: T(fig.head), mouthW: T(fig.mouth), tipW: T(fig.tip), hands: fig.hands.map(T) };
   },
 
-  prepare() {
-    const s = this.snap; this.attach = null;
-    if (!s || !this.visible || this.hidden) return;
-    if (s.attach && s.open && s.open.length > 2) this.attach = { chain: s.chain, fig: s.open, cx: s.x, fy: s.y, xL: s.open[0].x, xR: s.open[s.open.length - 1].x, used: false };
+  // each foot finds the line under it, so he can stand on whatever was drawn for him
+  footing(p) {
+    const sc = this.scale;
+    for (const l of p.legs) {
+      const x = this.x + this.wallOff + l.fx * this.facing * sc, f = World.floorAt(x, this.y - 13, this.y + 15, 2); if (!f) continue;
+      const s = f.seg, a = Math.atan2(s.y2 - s.y1, s.x2 - s.x1) * this.facing, low = clamp(1 + (l.fy + FIG.ankleH) / 14, 0, 1);
+      l.fy += (f.y - this.y) / sc * lerp(.5, 1, low); l.fa += clamp(a, -.6, .6) * low * (l.toe < 0 ? -1 : 1);
+    }
   },
 
   draw() {
     const s = this.snap; if (!s || !this.visible || this.hidden) return;
-    if (!(this.attach && this.attach.used)) {
-      const pts = this.reveal < 1 ? partial(s.closed, this.reveal) : s.closed;
-      Lines.add(pts, { closed: this.reveal >= 1, ox: s.ox, oy: s.oy });
-    }
-    if (this.reveal < 0.92) return;
-    const p = s.pose, e = s.eye, fx = this.facing;
-    // eye
-    if (p.eye < 0.3) Lines.add([{ x: e.x - 3.5, y: e.y + .5 }, { x: e.x + 3.5, y: e.y + .5 }], { width: .55, ox: s.ox, oy: s.oy });
-    else if (p.squint > 0.55) Lines.add([{ x: e.x - 4, y: e.y + 2 }, { x: e.x, y: e.y - 2.4 }, { x: e.x + 4, y: e.y + 2 }], { width: .5, ox: s.ox, oy: s.oy });
-    else if (p.wide > 0.5) {
-      const ring = []; for (let i = 0; i <= 12; i++) { const u = i / 12 * TAU; ring.push({ x: e.x + Math.cos(u) * 5, y: e.y + Math.sin(u) * 5.6 }); }
-      Lines.add(ring, { closed: true, width: .4, ox: s.ox, oy: s.oy }); Dots.add(e.x + p.lookX * 1.4 * fx, e.y + p.lookY * 1.4, 1.9, s.ox, s.oy);
-    } else Dots.add(e.x, e.y, 2.9 * (0.7 + 0.3 * p.eye), s.ox, s.oy);
-    // brow
-    Lines.add(spline(s.brow, false, 2), { width: .5, ox: s.ox, oy: s.oy });
-    // symbol
+    if (this.reveal < 1) { Lines.add(partial(s.closed || [], this.reveal)); return; }
+    drawFigure(s.fig, s.T, { width: this.rig.lw, face: this.faceOn });
     if (this.symbol) {
       const k = this.symbol.t / this.symbol.dur, a = k < .15 ? k / .15 : k > .8 ? (1 - k) / .2 : 1;
-      const hx = s.headW.x + fx * 6, hy = s.headW.y - 58 - easeOut(Math.min(1, k * 4)) * 8;
-      if (this.symbol.s === 'scribble') drawScribble(hx, hy, Game.t, a);
+      const hx = s.headW.x + this.facing * 30, hy = s.headW.y - 62 - easeOut(Math.min(1, k * 4)) * 8;
+      if (this.symbol.s === 'scribble') drawScribble(hx, hy, Game.t, Math.ceil(a * 6) / 6);
       else StrokeFont.text(this.symbol.s, hx, hy, 52, { alpha: a });
     }
   },
@@ -1857,13 +2140,22 @@ function* drawLevelLines(speed = 1300) {
   }
 }
 function* drawCharacter(x, y, speed = 900) {
-  Object.assign(Char, { x, y, ctrl: 'none', hidden: false, reveal: 0, grounded: true });
+  Object.assign(Char, { x, y, ctrl: 'none', hidden: false, reveal: 0, faceOn: 0, grounded: true });
   Char.ground = World.floorAt(x, y - 5, y + 5)?.seg || null;
   Char.filmTick(Game.t, 1 / 24);
   const path = Char.snap.closed.slice();
   yield* Hand.moveTo(path[0].x, path[0].y, .35, 'draw');
   yield* Hand.trace(path, speed, f => { Char.reveal = f; });
-  Char.reveal = 1;
+  Char.reveal = 1; Char.filmTick(Game.t, 1 / 24);
+  // two dots and a stroke, and there is somebody there
+  const s = Char.snap;
+  for (let i = 0; i < 2; i++) {
+    const e = s.T(s.fig.face.eyesAt[i]);
+    yield* Hand.moveTo(e.x, e.y, .17, 'draw'); Hand.down = true; Audio.sfx.tap(); Char.faceOn = i + 1; yield* wait(.07); Hand.down = false;
+  }
+  yield* Hand.moveTo(s.mouthW.x - 6, s.mouthW.y, .14, 'draw');
+  yield* Hand.trace([{ x: s.mouthW.x - 6, y: s.mouthW.y }, { x: s.mouthW.x + 6, y: s.mouthW.y }], 120);
+  Char.faceOn = 3;
 }
 function* charWalkTo(x, speed = 1) {
   Char.ctrl = 'script';
@@ -1888,10 +2180,11 @@ function* titleScript() {
   Game.prompt = true;
 }
 function* comeAlive() {
-  Char.blink = 0; Char.curlV = 9; Char.lookAt = Hand.hot; Char.setMood('surprised', .8);
+  Char.blinkA = 0; Char.curlV = 9; yield* wait(.3);
+  Char.setMood('surprised', .8); Char.say('surprised');
   yield* Hand.moveTo(Char.x + 110, Char.y - 210, .4, 'open');
-  yield* wait(.2);
-  yield* sayAndWait('question');
+  yield* wait(.35);
+  Char.setMood('curious', 1); yield* sayAndWait('question', .3);
   Char.setMood('happy', 1.4); Char.doAct('wave', 1.2);
   yield* Hand.waveBye(.9);
   yield* Hand.exit(.6);
@@ -1903,7 +2196,7 @@ function* levelIntro(i) {
   World.load(i);
   World.chains.forEach(c => { c.reveal = 0; });
   World.drops.forEach(d => { d.reveal = 0; });
-  Char.reset(-40, GROUND); Char.hidden = true; Char.ctrl = 'none';
+  const temper = Char.temper || 0; Char.reset(-40, GROUND); Char.temper = clamp(temper * .5 + .15, -1, 1); Char.hidden = true; Char.ctrl = 'none';
   Game.hintQ = []; Game.hint = null;
   yield* writeCard(`${i + 1} · ${LEVELS[i].name}`, 80, 250);
   yield* wait(.5);
@@ -1930,6 +2223,7 @@ function finishIntro(i) {
 // the hand fishes him out of the void ------------------------------------------
 function* rescueScript() {
   const s = Char.lastSafe;
+  Char.feels(-.2);
   Char.hidden = true; Char.ctrl = 'none'; Char.vx = Char.vy = 0;
   yield* wait(.45);
   Hand.mode = 'script'; Hand.setPose('pinch', 0);
@@ -1950,7 +2244,8 @@ function* rescueScript() {
   yield* Hand.moveTo(Hand.x + 40, Hand.y - 70, .3, 'open');
   yield* until(() => Char.grounded, 1);
   Char.lookAt = Hand.hot;
-  Char.doAct('dust', .8); yield* wait(.8);
+  Char.setMood('dizzy', .8); Char.doAct('dizzy', .8); yield* wait(.8);
+  Char.doAct('dust', .8); Char.setMood('angry', 3); yield* wait(.8);
   Char.doAct('fist', 1.6); Char.say('angry'); Char.show('scribble', 1.4);
   yield* Hand.waveBye(.7);
   yield* wait(.4);
@@ -1985,8 +2280,9 @@ function* mischiefErase(x0, x1) {
   const pts = []; for (let x = x0; x <= x1; x += 14) pts.push({ x, y: GROUND + ((x / 14) % 2 ? -9 : 9) });
   yield* Hand.trace([{ x: x0, y: GROUND }, ...pts], 520, (f, q) => { if (World.eraseAt(q.x, q.y, 17, 'script')) Audio.sfx.erase(); }, true);
   yield* Hand.moveTo((x0 + x1) / 2, GROUND - 170, .4, 'point');
-  Char.setMood('angry', 3);
+  Char.setMood('sad', 1.1); Char.feels(-.4);
   yield* Hand.wag(1.1);
+  Char.setMood('furious', 2.6);
   Char.doAct('fist', 1.6); Char.say('rant'); Char.show('scribble', 1.6);
   yield* Hand.waveBye(.6);
   yield* Hand.exit(.6);
@@ -1998,16 +2294,17 @@ function* mischiefErase(x0, x1) {
 // mischief: a wall, just because ------------------------------------------------
 function* mischiefWall(x) {
   Char.ctrl = 'script'; Char.auto.dir = 0;
-  Char.lookAt = Hand.hot;
+  Char.lookAt = Hand.hot; Char.setMood('curious', 1.4);
   yield* Hand.moveTo(x, GROUND, .7, 'draw');
   const pts = [{ x, y: GROUND }, { x: x + 3, y: GROUND - 90 }, { x: x - 2, y: GROUND - 205 }];
   const c = World.addChain(pts, 'mischief'); c.reveal = 0; World.rebuild();
   yield* Hand.trace(pts, 700, f => { c.reveal = f; });
-  c.reveal = 1; World.rebuild();
+  c.reveal = 1; World.rebuild(); Char.setMood('surprised', .8); Char.show('!', .8);
   yield* Hand.moveTo(x + 40, GROUND - 250, .3, 'open');
   yield* Hand.waveBye(.7);
   yield* Hand.exit(.6);
-  Char.doAct('shrug', 1.2); Char.say('grumble'); Char.show('?', 1.2);
+  Char.doAct('facepalm', 1.1); Char.say('grumble'); yield* wait(1.1);
+  Char.doAct('shrug', 1.1); Char.show('?', 1.1);
   yield* wait(1);
   Char.ctrl = 'player'; Char.lookAt = null;
   Game.hintNow('that wall is only ink — right-drag, or hold E, to rub it out');
@@ -2020,13 +2317,13 @@ function* pokeScript() {
   Game.pokes++;
   const dir = -side;
   Char.vx = dir * 170; Char.vy = -330; Char.grounded = false; Char.ground = null; Char.peakY = Char.y;
-  Char.doAct('flail', .45); Char.setMood('surprised', .5); Char.say('surprised'); FX.stars(h.x, h.y);
+  Char.squish(-7); Char.feels(-.18); Char.doAct('flail', .45); Char.setMood('surprised', .5); Char.say('surprised'); FX.stars(h.x, h.y);
   yield* wait(.45);
   Hand.mode = 'player'; Hand.idle = 0;
   yield* until(() => Char.grounded, 1);
   Char.facing = Hand.x > Char.x ? 1 : -1;
-  if (Game.pokes % 3 === 0) { Char.doAct('sit', 2.4); Char.setMood('sad', 2.4); Char.say('grumble'); }
-  else { Char.doAct('fist', 1.3); Char.setMood('angry', 1.6); Char.say('angry'); Char.show('scribble', 1.2); }
+  if (Game.pokes % 3 === 0) { Char.doAct('sit', 2.6); Char.setMood('cry', 2.6); Char.say('grumble'); }
+  else { Char.doAct('fist', 1.3); Char.setMood('angry', 2); Char.say('angry'); Char.show('scribble', 1.2); }
 }
 
 // exit stage right → brush wipe to the next colour --------------------------------
@@ -2061,18 +2358,18 @@ function* finaleScript() {
   yield* charWalkTo(f.x - 38, .6);
   Char.facing = 1; Char.doAct('sniff', 1.6); yield* wait(.7);
   yield* tween(.8, k => { f.bloom = k; });
-  Char.show('♪', 1.5); Char.say('happy'); yield* wait(1);
+  Char.doAct('love', 2.4); Char.setMood('love', 2.4); Char.say('happy'); yield* wait(1.6);
   Char.lookAt = Hand.hot;
   yield* Hand.moveTo(Char.x + 6, Char.y - 210, .7, 'open');
   for (let i = 0; i < 2; i++) {
-    yield* Hand.moveTo(Char.x + 4, Char.y - 168, .14, 'open'); Audio.sfx.tap();
+    yield* Hand.moveTo(Char.x + 4, Char.y - 158, .14, 'open'); Audio.sfx.tap(); Char.squish(-4.5);
     yield* Hand.moveTo(Char.x + 6, Char.y - 200, .16, 'open');
   }
   Char.setMood('happy', 6); Char.say('thanks');
   yield* Hand.exit(.6);
   Char.doAct('cheer', 1.8); Char.say('happy'); yield* wait(1.8);
-  Char.doAct('wave', 4);
   yield* writeCard('fine', 150, 200);
+  Char.doAct('bow', 1.7); yield* wait(1.7); Char.setMood('proud', 1.6); yield* wait(.9); Char.doAct('wave', 4);
   yield* Hand.exit(.6);
   Game.state = 'end'; Game.hintNow('press R or tap to start again', 99);
 }
@@ -2097,14 +2394,15 @@ const Game = {
     World.load(0); World.chains = [World.makeChain([P(-40, GROUND), P(1000, GROUND)], 'level')]; World.rebuild();
     World.drops = []; World.hints = []; World.events = [];
     Char.reset(470, GROUND); Char.hidden = true; Char.ctrl = 'none';
-    if (q.has('gallery')) { this.gallery = true; } else if (q.has('hands')) { this.gallery = this.handsGallery = true; }
+    if (q.has('gallery')) { this.gallery = true; this.galleryKind = q.get('gallery'); } else if (q.has('hands')) { this.gallery = this.handsGallery = true; }
     else if (q.has('level')) { const i = clamp(+q.get('level') - 1, 0, LEVELS.length - 1); this.state = 'play'; this.bg = LEVELS[i].color; finishIntro(i)(); if (q.has('x')) { Char.x = +q.get('x'); Char.y = World.floorAt(Char.x, 0, H)?.y ?? GROUND; } }
-    else Director.run(titleScript(), () => { World.chains.forEach(c => c.reveal = 1); cardDone('Tratto', 150, 200); this.subtitle = { a: 1, cur: Infinity }; Object.assign(Char, { hidden: false, reveal: 1, ctrl: 'player' }); Char.ground = World.floorAt(470, GROUND - 4, GROUND + 4)?.seg; Hand.mode = 'away'; this.prompt = true; });
+    else if (this.resumeScene()) { /* back after an update */ }
+    else Director.run(titleScript(), () => { World.chains.forEach(c => c.reveal = 1); cardDone('Tratto', 150, 200); this.subtitle = { a: 1, cur: Infinity }; Object.assign(Char, { hidden: false, reveal: 1, faceOn: 3, ctrl: 'player' }); Char.ground = World.floorAt(470, GROUND - 4, GROUND + 4)?.seg; Hand.mode = 'away'; this.prompt = true; });
     Char.onFall = this.fell;
     if (q.has('hold')) this.keys[q.get('hold')] = true; // test hook: hold a key from load
     if (q.has('debug')) setInterval(() => console.log('DBG', JSON.stringify({ t: +this.t.toFixed(2), busy: Director.busy, side: Director.side.length, x: +Char.x.toFixed(1), y: +Char.y.toFixed(1), vx: +Char.vx.toFixed(1), g: Char.grounded, ctrl: Char.ctrl, hid: Char.hidden, rev: Char.reveal, hand: [Hand.mode, Math.round(Hand.x), Math.round(Hand.y)], card: this.card && this.card.reveal })), 500);
     let last = performance.now();
-    const step = now => { const dt = clamp((now - last) / 1000, 0, .05); last = now; this.update(dt); this.render(); };
+    const step = now => { if (this.paused) { last = now; return; } const dt = clamp((now - last) / 1000, 0, .05); last = now; this.update(dt); this.render(); };
     if (q.has('debug')) { // headless test runs: rAF is throttled there; ?stop=<s> freezes the frame for a capture
       const stopAt = +(q.get('stop') || 1e9);
       const id = setInterval(() => { step(performance.now()); if (this.t >= stopAt) { clearInterval(id); requestAnimationFrame(() => this.render()); } }, 16);
@@ -2128,6 +2426,13 @@ const Game = {
       yield* charWalkTo(W + 60);
       yield* levelEnd();
     })(), finishIntro(0));
+  },
+  // a page that reloaded for a new version goes on in the scene it was in (about.js leaves the number)
+  resumeScene() {
+    let i = null;
+    try { i = sessionStorage.getItem('tratto.scene'); sessionStorage.removeItem('tratto.scene'); } catch (_) { }
+    if (i === null || !LEVELS[+i]) return false;
+    this.jumpTo(+i); return true;
   },
   toTitle() { location.search = ''; location.reload(); },
   restartLevel() {
@@ -2200,7 +2505,10 @@ const Game = {
     if (pen && pen.chain) {
       const c = pen.chain;
       if (polyLength(c.pts) < 6) World.chains = World.chains.filter(x => x !== c);
-      else { c.pts = simplify(c.pts, 1.1); }
+      else {
+        c.pts = simplify(c.pts, 1.1);
+        if (polyLength(c.pts) > 60 && Char.idle && !Char.act) { Char.setMood('happy', .9); Char.doAct('nod', .45); Char.feels(.06); } // thank you, that will do
+      }
       World.rebuild();
     }
   },
@@ -2232,8 +2540,12 @@ const Game = {
     // who is he looking at?
     Char.lookAt = Hand.onScreen && Hand.mode !== 'away' ? { x: Hand.x, y: Hand.y } : null;
     if (Hand.mode === 'player' && Char.grounded && Char.ctrl === 'player' && !Char.act && Math.abs(Char.vx) < 5) {
-      const d = dist(Hand.x, Hand.y, Char.head.x, Char.head.y);
-      if (d < 70) Char.doAct('scared', .35); else if (d < 140) Char.setMood('worried', .3);
+      // the hand comes close: a rubber or a sudden move frightens him, a pencil at work interests him, a slow hand is a pat on the head
+      const d = dist(Hand.x, Hand.y, Char.head.x, Char.head.y), v = Math.hypot(Hand.vx, Hand.vy), rubber = Hand.poseName === 'erase';
+      if (d < 75 && (rubber || v > 900)) { Char.doAct('scared', .4); this.petT = 0; }
+      else if (d < 75) { this.petT = (this.petT || 0) + dt; Char.setMood(this.petT > 1.1 ? 'love' : 'shy', .35); if (this.petT > 1.1) Char.feels(dt * .15); }
+      else if (d < 150 && rubber) Char.setMood('worried', .3);
+      else { this.petT = 0; if (this.pen && d < 380) Char.setMood('curious', .25, .7); }
     }
 
     if (this.hint && (this.hint.t += dt) > this.hint.dur) this.hint = null;
@@ -2270,16 +2582,16 @@ const Game = {
   render() {
     const ctx = this.lineCtx, S = this.cv.width / W;
     const ff = Math.floor(this.t * 24);
-    if (ff !== this.filmFrame) { this.filmFrame = ff; if (!this.gallery) Char.filmTick(this.t, 1 / 24); Film.tick(ff); }
+    const tick = ff !== this.filmFrame;
+    if (tick) { this.filmFrame = ff; if (!this.gallery) Char.filmTick(this.t, 1 / 24); Film.tick(ff); }
     ctx.setTransform(S, 0, 0, S, 0, 0);
     ctx.save();
     const wv = Film.weave; ctx.translate(wv.x, wv.y);
     ctx.fillStyle = this.bg; ctx.fillRect(-30, -30, W + 60, H + 60);
     Lines.begin(Math.floor(this.t * 12)); Dots.begin();
-    if (this.handsGallery) { Lines.flush(ctx); Lines.begin(0); ['draw', 'erase', 'point', 'pinch', 'open'].forEach((n, i) => { Hand.cur = lerpHP(HPOSE[n], HPOSE[n], 0); Hand.x = 120 + i * 180; Hand.y = 330 + (i % 2) * 220; Hand.rot = .45; Hand.lift = i === 0 ? .1 : 1; Hand.draw(ctx); Dots.add(Hand.x, Hand.y, 4); }); }
-    else if (this.gallery) this.drawGallery(ctx);
+    if (this.handsGallery) { Lines.flush(ctx, this.bg); Lines.begin(0); ['draw', 'erase', 'point', 'pinch', 'open'].forEach((n, i) => { Hand.cur = lerpHP(HPOSE[n], HPOSE[n], 0); Hand.x = 120 + i * 180; Hand.y = 330 + (i % 2) * 220; Hand.rot = .45; Hand.lift = i === 0 ? .1 : 1; Hand.draw(ctx); Dots.add(Hand.x, Hand.y, 4); }); }
+    else if (this.gallery) this.drawGallery(tick);
     else {
-      Char.prepare();
       World.draw(ctx, Char);
       Char.draw(); FX.draw();
       if (this.state !== 'title' && World.level && !this.wipe) this.drawInk();
@@ -2288,7 +2600,7 @@ const Game = {
     if (this.subtitle) StrokeFont.draw(StrokeFont.layout(SUBTITLE, W / 2, 322, 40), { alpha: this.subtitle.a * .85, cur: this.subtitle.cur ?? Infinity, frac: this.subtitle.frac ?? 1 });
     if (this.prompt && this.state === 'title') { this.promptT = (this.promptT || 0) + 1 / 60; StrokeFont.selfWrite('click, tap or press any key', W / 2, 640, 36, this.promptT, 700, { alpha: .45 + .4 * Math.cos(Math.max(0, this.promptT - 2) * 3) }); }
     if (this.hint) { const h = this.hint, a = Math.min(1, h.t / .4, (h.dur - h.t) / .6); StrokeFont.selfWrite(h.text, W / 2, 666, 34, h.t, 900, { alpha: clamp((h.dur - h.t) / .6, 0, 1) * .9 }); }
-    Lines.flush(ctx); Dots.flush(ctx);
+    Lines.flush(ctx, this.bg); Dots.flush(ctx);
     if (this.wipe) this.drawWipe(ctx);
     Hand.draw(ctx);
     ctx.restore();
@@ -2311,25 +2623,32 @@ const Game = {
     ctx.fillStyle = this.wipe.to; ctx.fill();
   },
 
-  // debug: pose sheet (open with ?gallery)
-  drawGallery(ctx) {
-    const acts = [null, 'walk', 'jump', 'fall', 'fist', 'shrug', 'point', 'wave', 'cheer', 'scared', 'teeter', 'sit', 'yawn', 'sniff'];
-    const moods = ['neutral', 'happy', 'happy', 'surprised', 'angry', 'worried', 'angry', 'happy', 'happy', 'surprised', 'worried', 'sad', 'bored', 'happy'];
-    acts.forEach((a, i) => {
-      const gx = 70 + (i % 7) * 135, gy = 250 + Math.floor(i / 7) * 230;
-      Char.reset(gx, gy); Char.mood = moods[i]; Char.face = { ...FACES[moods[i]] }; Char.blink = 1;
-      if (a === 'walk') { Char.vx = PHYS.WALK; Char.phase = .2; }
-      else if (a === 'jump') { Char.grounded = false; Char.vy = -400; }
-      else if (a === 'fall') { Char.grounded = false; Char.vy = 900; }
-      else if (a) { Char.act = a; Char.actT = .5; Char.actDur = 9; }
-      Char.lookAt = null; Char.ground = null;
-      const p = Char.computePose(1.3, 1 / 24); Char.pose = p; Char.snap = null; Char.pose = p;
-      Char.filmTick = Char.filmTick; Char.ctrl = 'player'; Char.grounded = false;
-      const save = Char.computePose; Char.computePose = () => p; Char.filmTick(1.3, 1); Char.computePose = save;
-      Char.prepare(); Char.draw();
-      Lines.add([{ x: gx - 50, y: gy }, { x: gx + 50, y: gy }], { width: .4, alpha: .4 });
+  // character sheets: ?gallery (what he feels), ?gallery=acts (what he does), ?gallery=walks
+  buildSheet(kind) {
+    const make = (label, set) => ({ label, set }), scale = .84;
+    const list = kind === 'acts' ? ['fist', 'stomp', 'shrug', 'point', 'lookUp', 'wave', 'cheer', 'laugh', 'scared', 'flail', 'hurt', 'yawn', 'look', 'tap', 'whistle', 'think', 'doze', 'dust', 'sniff', 'love', 'facepalm', 'dizzy', 'bow', 'sit'].map(n => make(n, c => { if (!c.act) c.doAct(n, n === 'yawn' ? 2.4 : n === 'bow' ? 1.7 : 3); }))
+      : kind === 'walks' ? ['neutral', 'happy', 'proud', 'sad', 'angry', 'scared', 'bored', 'love', 'jump', 'fall', 'fall far', 'push', 'carried', 'teeter', 'turn', 'talk'].map(n => make(n, (c, t, dt) => {
+        if (n in FEEL) { if (n !== 'neutral') c.setMood(n, 9); c.vx = PHYS.WALK; c.phase = (c.phase + PHYS.WALK * dt / STRIDE) % 1; }
+        else if (n === 'jump') { c.grounded = false; c.vy = lerp(-845, 0, (t * 1.2) % 1); } else if (n === 'fall') { c.grounded = false; c.vy = 500; } else if (n === 'fall far') { c.grounded = false; c.vy = 1000; }
+        else if (n === 'push') c.pushing = true; else if (n === 'teeter') { c.teeter = true; c.edgeT = t % 3; } else if (n === 'turn') c.facing = t % 1.6 < .8 ? 1 : -1; else if (n === 'talk') { if (!Voice.speaking()) c.say('rant'); }
+        else if (n === 'carried') { c.ctrl = 'carried'; c.carry = { x: c.x, y: c.y - 156, ang: Math.sin(t * 3) * .3 }; }
+      }))
+      : Object.keys(FEEL).map(n => make(n, c => { if (n !== 'neutral') c.setMood(n, 9); }));
+    const cols = 8, rows = Math.ceil(list.length / cols);
+    this.sheet = list.map((o, i) => {
+      const c = Object.create(Char); c.reset(70 + (i % cols) * 117, (rows > 2 ? 205 : 300) + Math.floor(i / cols) * (rows > 2 ? 225 : 280)); c.scale = scale; c.home = { x: c.x, y: c.y };
+      Object.assign(c, { fidNext: 1e9, ctrl: 'script' }); return Object.assign(o, { c });
     });
-    Hand.mode = 'script';
+  },
+  drawGallery(tick) {
+    if (!this.sheet) this.buildSheet(this.galleryKind);
+    for (const { c, set, label } of this.sheet) {
+      if (tick) { const dt = 1 / 24; set(c, this.t, dt); if (c.act && (c.actT += dt) > c.actDur) c.act = null; c.blinkA += dt; if ((c.blinkT -= dt) < 0) { c.blinkT = rand(1.6, 4.6); c.blinkA = 0; } c.filmTick(this.t, dt); }
+      c.draw(); StrokeFont.text(label, c.home.x, c.home.y + 26, 22, { alpha: .7 });
+      Lines.add([{ x: c.home.x - 48, y: c.home.y }, { x: c.home.x + 48, y: c.home.y }], { width: .4, alpha: .4 });
+    }
+    if (tick) FX.update(1 / 24);
+    FX.draw();
   },
 };
 
@@ -2360,6 +2679,396 @@ addEventListener('DOMContentLoaded', () => {
   if (document.fonts && document.fonts.load) Promise.race([document.fonts.load(`64px "Caveat Brush"`), new Promise(r => setTimeout(r, 1500))]).then(go, go);
   else go();
 });
+
+</script>
+<script type="module">
+// appinfo.js: what every app shares about its own release: the "new version ready" notice, the build label, and the
+// About dialog with the change log. One file with no dependencies; it draws in a shadow root, so neither the app's
+// styles nor its input handlers meet it.
+//
+// The master copy is ~/git/appinfo/appinfo.js; apps hold identical copies (sync.mjs there). Do not edit a copy.
+//
+// The build stamps the three placeholders below (release.mjs: a text replace for sites of plain modules, a Vite
+// plugin for bundled ones). Left as they are, they mark a local development build, which checks for nothing.
+//
+//   import { initAppInfo } from './appinfo.js';
+//   const info = initAppInfo({ name: 'CAPUT', tag: 'br' });   // a small version tag in a corner opens About
+//   info.bind(element);                                        // or: any element of the app opens About
+//   info.openAbout();
+//
+// A new version is noticed by comparing the stamp with version.json next to the page (on start, when the page comes
+// back to the front, and every few minutes). The notice only offers; the page is reloaded when the person taps it.
+
+const STAMP = { version: '700a7c6.12221702', builtAt: '2026-12-22T17:02:33.109Z', dirty: '0' };
+
+const CHECK_EVERY = 5 * 60 * 1000;
+const GROUPS = ['features', 'changes', 'improvements', 'fixes'];
+// (not fetched again before a reload: big, and they rarely change)
+const HEAVY = /\.(mp3|ogg|m4a|wav|flac|mp4|webm|mov)$/i;
+
+const STRINGS = {
+  en: {
+    about: 'About', build: 'Build', dev: 'Local development build', uncommitted: 'with uncommitted changes',
+    notice: 'New version ready – tap to update', dismiss: 'Dismiss', updating: 'Updating…', close: 'Close',
+    changelog: 'Change log', loading: 'Loading…', none: 'No change log yet.', failed: 'The change log could not be loaded.',
+    check: 'Check for updates', checking: 'Checking…', latest: 'This is the latest version.', ready: 'A new version is ready.',
+    update: 'Update now', offline: 'Could not check. Is there a connection?', inUpdate: 'in the update',
+    features: 'New features', changes: 'Changes', improvements: 'Improvements', fixes: 'Bug fixes',
+  },
+  tr: {
+    about: 'Hakkında', build: 'Derleme', dev: 'Yerel geliştirme derlemesi', uncommitted: 'kaydedilmemiş değişikliklerle',
+    notice: 'Yeni sürüm hazır – güncellemek için dokun', dismiss: 'Kapat', updating: 'Güncelleniyor…', close: 'Kapat',
+    changelog: 'Değişiklikler', loading: 'Yükleniyor…', none: 'Henüz değişiklik kaydı yok.', failed: 'Değişiklik kaydı yüklenemedi.',
+    check: 'Güncellemeleri denetle', checking: 'Denetleniyor…', latest: 'Bu en son sürüm.', ready: 'Yeni bir sürüm hazır.',
+    update: 'Şimdi güncelle', offline: 'Denetlenemedi. Bağlantı var mı?', inUpdate: 'güncellemede',
+    features: 'Yeni özellikler', changes: 'Değişiklikler', improvements: 'İyileştirmeler', fixes: 'Hata düzeltmeleri',
+  },
+};
+
+const isDev = (v) => !v || v.startsWith('__') || v === 'dev';
+
+/** This build, for people: "Build 34e1d22 · 30 Oct, 10:44" (in their time), or that it is a local build. */
+function buildText(stamp = STAMP, L = STRINGS.en) {
+  if (isDev(stamp.version)) return L.dev;
+  const at = new Date(stamp.builtAt);
+  const when = Number.isNaN(at.getTime()) ? '' : ` · ${at.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+  return `${L.build} ${stamp.version.split(/[.-]/)[0]}${when}${stamp.dirty === '1' || stamp.dirty === true ? ` · ${L.uncommitted}` : ''}`;
+}
+
+const CSS = `
+:host { all: initial; position: fixed; inset: 0; z-index: 2147483000; pointer-events: none; display: block;
+  --bg: var(--appinfo-bg, #16181d); --fg: var(--appinfo-fg, #e9ebf1); --muted: var(--appinfo-muted, #9aa1ae);
+  --line: var(--appinfo-line, #ffffff1f); --accent: var(--appinfo-accent, #ffcf3f); --accent-fg: var(--appinfo-accent-fg, #1b1407);
+  font: 14px/1.45 var(--appinfo-font, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif); color: var(--fg); }
+:host(.light) { --bg: var(--appinfo-bg, #fbfbf9); --fg: var(--appinfo-fg, #1c1d21); --muted: var(--appinfo-muted, #646a76);
+  --line: var(--appinfo-line, #0000001f); --accent: var(--appinfo-accent, #1f5fd0); --accent-fg: var(--appinfo-accent-fg, #fff); }
+* { box-sizing: border-box; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; margin: 0; -webkit-tap-highlight-color: transparent; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.tag { position: absolute; pointer-events: auto; padding: 3px 7px; border-radius: 6px; font-size: 11px; line-height: 1.3; color: var(--fg);
+  background: color-mix(in srgb, var(--bg) 55%, transparent); opacity: .55; white-space: nowrap; }
+.tag:hover, .tag:focus-visible { opacity: 1; }
+.tag.bl { left: calc(6px + env(safe-area-inset-left, 0px)); bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }
+.tag.br { right: calc(6px + env(safe-area-inset-right, 0px)); bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }
+.tag.tl { left: calc(6px + env(safe-area-inset-left, 0px)); top: calc(6px + env(safe-area-inset-top, 0px)); }
+.tag.tr { right: calc(6px + env(safe-area-inset-right, 0px)); top: calc(6px + env(safe-area-inset-top, 0px)); }
+.notice { position: absolute; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); pointer-events: auto; display: flex; align-items: stretch;
+  background: var(--accent); color: var(--accent-fg); border-radius: 999px; box-shadow: 0 4px 18px #0006; font-weight: 600; overflow: hidden; }
+.notice.bottom { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+.notice.top { top: calc(14px + env(safe-area-inset-top, 0px)); }
+.notice .go { padding: 9px 6px 9px 16px; text-align: left; }
+.notice .x { padding: 0 14px 0 8px; font-size: 18px; line-height: 1; opacity: .7; }
+.notice .x:hover { opacity: 1; }
+.notice button:disabled { cursor: default; opacity: .7; }
+.back { position: absolute; inset: 0; pointer-events: auto; background: #0009; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.dialog { width: min(520px, 100%); max-height: min(640px, 100%); display: flex; flex-direction: column; background: var(--bg); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 18px 60px #000a; overflow: hidden; }
+.head { display: flex; align-items: center; gap: 12px; padding: 14px 16px 10px 18px; }
+.head h2 { flex: 1; margin: 0; font-size: 17px; font-weight: 650; }
+.head .x { width: 30px; height: 30px; border-radius: 8px; font-size: 20px; line-height: 1; color: var(--muted); }
+.head .x:hover { color: var(--fg); background: var(--line); }
+.body { overflow: auto; padding: 0 18px 18px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.build { margin: 0 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; user-select: text; -webkit-user-select: text; }
+.text { margin: 0 0 10px; white-space: pre-line; }
+.text a, .links a { color: var(--accent); }
+.links { margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.upd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 6px; min-height: 30px; }
+.upd span { color: var(--muted); }
+.btn { padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line); }
+.btn:hover { background: var(--line); }
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; font-weight: 600; }
+.btn:disabled { opacity: .6; cursor: default; }
+h3 { margin: 14px 0 2px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.entry h4 { margin: 14px 0 2px; font-size: 14px; font-weight: 650; }
+.entry h4 i { font-style: normal; font-weight: 600; font-size: 11px; margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: var(--accent-fg); vertical-align: 1px; }
+.entry h5 { margin: 8px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.entry ul { margin: 2px 0 0; padding-left: 18px; }
+.entry li { margin: 2px 0; }
+.note { color: var(--muted); margin: 10px 0 0; }
+`;
+
+const el = (tag, props, ...kids) => {
+  const e = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) { if (k === 'class') e.className = v; else if (k in e) e[k] = v; else e.setAttribute(k, v); }
+  e.append(...kids.filter((k) => k != null));
+  return e;
+};
+
+/**
+ * Sets up the update notice and the About dialog. Every option is optional:
+ *  name          the app's name, in the About title
+ *  about         a paragraph for About: text, or a DOM node
+ *  links         [{ label, href }] shown in About
+ *  tag           'bl' | 'br' | 'tl' | 'tr': a small version tag in that corner, which opens About
+ *  updates       false: the app has its own update notice; this file then only shows About
+ *  notice        'bottom' (default) | 'top': where the notice sits
+ *  busy          () => boolean: while true (a match is on, a recording runs) the notice waits
+ *  beforeReload  called when the person taps the update; return false (or a promise of it) to stay
+ *  onUpdate      called once with the new version when one is found
+ *  base          where version.json and changelog.json are (default: next to the page)
+ *  version, builtAt, dirty   for an app that stamps its own build: its values instead of this file's stamp
+ *  lang          'en' | 'tr' (default: the page's lang)
+ *  strings       replacements for the texts (see STRINGS)
+ *  theme         'dark' (default) | 'light' | 'auto' (as the page says: data-theme on <html>, else its color-scheme)
+ */
+function initAppInfo(opts = {}) {
+  const stamp = { version: opts.version ?? STAMP.version, builtAt: opts.builtAt ?? STAMP.builtAt, dirty: opts.dirty ?? STAMP.dirty };
+  const dev = isDev(stamp.version);
+  // No page (the app's code loaded by a test, or on a server): nothing to draw on and nothing to check. The same
+  // object, with nothing behind it, so the code that uses it needs no guard.
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return { version: stamp.version, dev, label: buildText(stamp), updateReady: false, openAbout() {}, closeAbout() {}, check: async () => false, apply: async () => {}, bind() {} };
+  }
+  const lang = opts.lang || ((document.documentElement.lang || '').toLowerCase().startsWith('tr') ? 'tr' : 'en');
+  const L = { ...STRINGS.en, ...(STRINGS[lang] || {}), ...(opts.strings || {}) };
+  const base = new URL(opts.base ?? '.', document.baseURI);
+  const updates = opts.updates !== false && !dev;
+  let latest = null; // version.json of the newer release, once seen
+  let dismissed = '';
+
+  const host = el('div', { 'data-appinfo': '' });
+  const applyTheme = () => {
+    let light = opts.theme === 'light';
+    if (opts.theme === 'auto') {
+      // what the page says of itself: a data-theme on <html>, else its color-scheme
+      const named = (document.documentElement.dataset.theme || '').toLowerCase();
+      if (named === 'light' || named === 'dark') light = named === 'light';
+      else { try { light = !/dark/.test(getComputedStyle(document.documentElement).colorScheme || ''); } catch { /* no styles */ } }
+    }
+    host.classList.toggle('light', light);
+  };
+  applyTheme();
+  const root = host.attachShadow({ mode: 'open' });
+  root.append(el('style', { textContent: CSS }));
+  // what happens in here is not the app's business: its global handlers (keys, drags, wheel) do not see it
+  for (const type of ['pointerdown', 'pointerup', 'pointermove', 'pointercancel', 'mousedown', 'mouseup', 'mousemove', 'click', 'dblclick', 'contextmenu',
+    'touchstart', 'touchmove', 'touchend', 'touchcancel', 'wheel', 'keydown', 'keyup', 'keypress']) {
+    host.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
+  }
+  // Where it can be seen and used: an app that puts one element full screen hides everything outside it, and a
+  // modal <dialog> makes everything outside it dead; so inside the open dialog, else the full-screen element, else the page.
+  const mount = () => {
+    let to = document.fullscreenElement || document.webkitFullscreenElement || document.body;
+    try { const open = [...document.querySelectorAll('dialog[open]:modal')]; if (open.length) to = open[open.length - 1]; } catch { /* no :modal here */ }
+    if (host.parentNode !== to) to.append(host);
+  };
+  mount();
+  for (const type of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(type, mount);
+  // (a dialog that closes takes what is in it along: back out. 'close' does not bubble, hence the capture)
+  document.addEventListener('close', () => setTimeout(mount, 0), true);
+
+  const api = {
+    version: stamp.version,
+    dev,
+    /** "Build 34e1d22 · 30 Oct, 10:44" */
+    label: buildText(stamp, L),
+    updateReady: false,
+    openAbout, closeAbout, check, apply,
+    /** makes an element of the app open About (and, with label, show the build in it) */
+    bind(element, { label = false } = {}) {
+      if (!element) return;
+      if (label) element.textContent = api.label;
+      element.style.cursor = 'pointer';
+      if (!element.matches('button, a, [role="button"]')) { element.setAttribute('role', 'button'); element.tabIndex = 0; element.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAbout(); } }); }
+      element.addEventListener('click', (e) => { e.preventDefault(); openAbout(); });
+    },
+  };
+
+  // ---------------------------------------------------------------- the corner tag
+  if (opts.tag) {
+    const pos = ['bl', 'br', 'tl', 'tr'].includes(opts.tag) ? opts.tag : 'br';
+    root.append(el('button', { class: `tag ${pos}`, type: 'button', title: `${L.about}${opts.name ? ` ${opts.name}` : ''}`, textContent: dev ? 'dev' : `v${stamp.version.split(/[.-]/)[0]}`, onclick: () => openAbout() }));
+  }
+
+  // ---------------------------------------------------------------- the notice
+  const go = el('button', { class: 'go', type: 'button', textContent: L.notice, onclick: () => apply() });
+  const notice = el('div', { class: `notice ${opts.notice === 'top' ? 'top' : 'bottom'}`, hidden: true, role: 'status' }, go,
+    el('button', { class: 'x', type: 'button', title: L.dismiss, 'aria-label': L.dismiss, textContent: '×', onclick: () => { dismissed = latest ? latest.version : ''; showNotice(); } }));
+  root.append(notice);
+  const busy = () => { try { return !!(opts.busy && opts.busy()); } catch { return false; } };
+  let waiting = 0;
+  function showNotice() {
+    const due = !!(updates && api.updateReady && latest && dismissed !== latest.version);
+    if (due) { applyTheme(); mount(); }
+    notice.hidden = !due || busy();
+    // (held back while the app is busy: looked at again until it is not)
+    if (due && opts.busy && !waiting) waiting = setInterval(showNotice, 3000);
+    if (!due && waiting) { clearInterval(waiting); waiting = 0; }
+  }
+
+  // ---------------------------------------------------------------- updates
+  async function check() {
+    if (!updates) return false;
+    try {
+      const res = await fetch(new URL(`version.json?t=${Date.now()}`, base), { cache: 'no-store' });
+      if (!res.ok) return api.updateReady;
+      const info = await res.json();
+      if (!info || typeof info.version !== 'string' || !info.version || info.version === stamp.version) return api.updateReady;
+      const first = !latest || latest.version !== info.version;
+      latest = info;
+      api.updateReady = true;
+      if (first) {
+        try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg) reg.update().catch(() => {}); } catch { /* no worker */ }
+        if (opts.onUpdate) try { opts.onUpdate(info.version); } catch { /* the app's own */ }
+      }
+      showNotice();
+      refreshAbout();
+      return true;
+    } catch { return api.updateReady; /* offline: again later */ }
+  }
+
+  // The reload has to land on the new release. The host keeps files for minutes, so every file of the release that
+  // has a fixed name is fetched again past the browser's cache first; a second try for the same version also puts
+  // the version in the address, which no cache has seen.
+  async function apply() {
+    if (!latest) { if (!(await check())) return; }
+    if (opts.beforeReload) { try { if ((await opts.beforeReload()) === false) return; } catch { /* the app's own */ } }
+    go.disabled = true; go.textContent = L.updating;
+    const page = new URL(location.href); page.hash = '';
+    const urls = new Set([base.href, new URL('index.html', base).href, page.href]);
+    for (const f of Array.isArray(latest.files) ? latest.files : []) if (typeof f === 'string' && !HEAVY.test(f)) urls.add(new URL(f, base).href);
+    const queue = [...urls];
+    const worker = async () => { for (let u = queue.pop(); u; u = queue.pop()) await fetch(u, { cache: 'reload' }).catch(() => {}); };
+    const fetched = Promise.all(Array.from({ length: 6 }, worker));
+    // A service worker: it is checked now, and one that would wait for every page to close (leaving this page on
+    // the old release after the reload) is asked to take over: such a worker listens for { type: 'SKIP_WAITING' }.
+    const swUpdated = (async () => {
+      try {
+        const sw = navigator.serviceWorker, reg = sw && await sw.getRegistration();
+        if (!reg) return;
+        await reg.update();
+        const next = reg.installing || reg.waiting;
+        if (!next) return;
+        if (next.state === 'installing') await new Promise((r) => next.addEventListener('statechange', () => { if (next.state !== 'installing') r(); }));
+        if (!reg.waiting) return;
+        const taken = new Promise((r) => { sw.addEventListener('controllerchange', r, { once: true }); setTimeout(r, 4000); });
+        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        await taken;
+      } catch { /* no worker */ }
+    })();
+    await Promise.race([Promise.all([fetched, swUpdated]), new Promise((r) => setTimeout(r, 20000))]);
+    const key = `appinfo.tried:${base.pathname}`;
+    let again = false;
+    try { again = sessionStorage.getItem(key) === latest.version; sessionStorage.setItem(key, latest.version); } catch { /* storage unavailable */ }
+    if (again) { const u = new URL(location.href); u.searchParams.set('appv', latest.version); location.replace(u.href); } else location.reload();
+  }
+  // (the address of a second try: tidy again)
+  try { const u = new URL(location.href); if (u.searchParams.has('appv')) { u.searchParams.delete('appv'); history.replaceState(history.state, '', u.href); } } catch { /* sandboxed */ }
+
+  if (updates) {
+    setTimeout(check, 1500);
+    setInterval(check, CHECK_EVERY);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    addEventListener('online', check);
+  }
+
+  // ---------------------------------------------------------------- About
+  let back = null, log = null, upd = null, focusBack = null, entries = null;
+
+  function refreshAbout() {
+    if (!upd) return;
+    upd.replaceChildren();
+    if (!updates) { upd.hidden = true; return; }
+    if (api.updateReady) upd.append(el('span', { textContent: L.ready }), el('button', { class: 'btn primary', type: 'button', textContent: L.update, onclick: () => { closeAbout(); apply(); } }));
+    else {
+      const say = el('span');
+      const btn = el('button', { class: 'btn', type: 'button', textContent: L.check, onclick: async () => {
+        btn.disabled = true; say.textContent = L.checking;
+        const before = Date.now();
+        let ok = true;
+        try { const res = await fetch(new URL(`version.json?t=${before}`, base), { cache: 'no-store' }); ok = res.ok; } catch { ok = false; }
+        if (await check()) return; // (it redrew this row)
+        btn.disabled = false; say.textContent = ok ? L.latest : L.offline;
+      } });
+      upd.append(btn, say);
+    }
+    if (entries) renderLog();
+  }
+
+  function renderLog() {
+    if (!log) return;
+    log.replaceChildren();
+    const builtAt = Date.parse(stamp.builtAt);
+    let shown = 0;
+    for (const entry of entries) {
+      if (!entry || !GROUPS.some((g) => Array.isArray(entry[g]) && entry[g].length)) continue;
+      const when = new Date(entry.date);
+      const title = Number.isNaN(when.getTime()) ? String(entry.date || '') : when.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+      const newer = !dev && Number.isFinite(builtAt) && Date.parse(entry.at || '') > builtAt;
+      const box = el('section', { class: 'entry' }, el('h4', null, title, newer ? el('i', { textContent: L.inUpdate }) : null));
+      for (const g of GROUPS) {
+        const items = Array.isArray(entry[g]) ? entry[g].filter((s) => typeof s === 'string' && s.trim()) : [];
+        if (items.length) box.append(el('h5', { textContent: L[g] }), el('ul', null, ...items.map((s) => el('li', { textContent: s }))));
+      }
+      log.append(box);
+      shown++;
+    }
+    if (!shown) log.append(el('p', { class: 'note', textContent: L.none }));
+  }
+
+  async function loadLog() {
+    try {
+      const res = await fetch(new URL(`changelog.json?t=${Date.now()}`, base), { cache: 'no-store' });
+      if (res.status === 404) { entries = []; renderLog(); return; }
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      entries = Array.isArray(data) ? data : Array.isArray(data.entries) ? data.entries : [];
+      renderLog();
+    } catch { if (log) log.replaceChildren(el('p', { class: 'note', textContent: L.failed })); }
+  }
+
+  function openAbout() {
+    if (back) return;
+    applyTheme();
+    focusBack = document.activeElement;
+    const close = el('button', { class: 'x', type: 'button', title: L.close, 'aria-label': L.close, textContent: '×', onclick: closeAbout });
+    upd = el('div', { class: 'upd' });
+    log = el('div', { class: 'log' }, el('p', { class: 'note', textContent: L.loading }));
+    const body = el('div', { class: 'body' }, el('p', { class: 'build', textContent: api.label }));
+    if (opts.about) body.append(typeof opts.about === 'string' ? el('p', { class: 'text', textContent: opts.about }) : opts.about);
+    if (Array.isArray(opts.links) && opts.links.length) body.append(el('p', { class: 'links' }, ...opts.links.map((l) => el('a', { href: l.href, target: '_blank', rel: 'noopener', textContent: l.label }))));
+    body.append(upd, el('h3', { textContent: L.changelog }), log);
+    const title = opts.name ? `${L.about === 'Hakkında' ? `${opts.name} ${L.about}` : `${L.about} ${opts.name}`}` : L.about;
+    const dialog = el('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, el('div', { class: 'head' }, el('h2', { textContent: title }), close), body);
+    back = el('div', { class: 'back' }, dialog);
+    back.addEventListener('click', (e) => { if (e.target === back) closeAbout(); });
+    back.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeAbout(); } });
+    root.append(back);
+    mount();
+    close.focus();
+    refreshAbout();
+    if (entries) renderLog();
+    loadLog();
+    check();
+  }
+
+  function closeAbout() {
+    if (!back) return;
+    back.remove();
+    back = log = upd = null;
+    if (focusBack && focusBack.focus) try { focusBack.focus(); } catch { /* gone */ }
+    focusBack = null;
+  }
+
+  // (for a look from the console, and for tests)
+  try { window.__appinfo = api; } catch { /* frozen window */ }
+  return api;
+}
+// ─── Tratto · the notice of a new version, and About with the change log ────
+// (appinfo.js is shared by all the apps; its master is ~/git/appinfo)
+
+const about = document.getElementById('b-about');
+const info = initAppInfo({
+  name: 'Tratto',
+  about: 'A one-line comedy you can play: a little man who is part of the line he walks on, and the animator’s hand that draws, rescues and pranks him.',
+  links: [{ label: 'More by Aykut Kilic', href: 'https://aykutkilic.github.io/' }],
+  notice: 'bottom',      // (the top holds the buttons)
+  busy: () => Game.state !== 'title' && (Director.busy || !!Game.pen),       // not in the middle of a scene or a pencil stroke
+  beforeReload() { try { if (Game.state === 'play') sessionStorage.setItem('tratto.scene', World.levelIdx); } catch { /* storage unavailable */ } }, // back to this scene afterwards
+});
+info.bind(about);
+about.hidden = false;
 
 </script>
 </body>

@@ -1,0 +1,37 @@
+{
+  "app": "Tratto",
+  "upTo": "05590ed3660cdf68a6be8b48221e605578ca9890",
+  "entries": [
+    {
+      "date": "2026-12-22",
+      "at": "2026-12-22T17:02:31.317Z",
+      "commit": "05590ed3660cdf68a6be8b48221e605578ca9890",
+      "features": [],
+      "changes": [
+        "The new version notice now sits at the bottom of the screen, clear of the buttons."
+      ],
+      "improvements": [],
+      "fixes": []
+    },
+    {
+      "date": "2026-12-22",
+      "at": "2026-12-22T17:00:25.000Z",
+      "commit": "3cfefb4d89f2a47cbf19c1728e67408e4c1249d2",
+      "features": [
+        "Tratto is out: a one-line comedy in six scenes to play in your browser.",
+        "Meet a new little man, drawn as one bean-shaped line with rubber limbs, who has 22 feelings you can read at a glance.",
+        "The curl on his head turns into signs such as a question mark, an exclamation mark, a bolt, a heart, a whirl or a note.",
+        "He has new gestures, including a facepalm, a bow, sitting and crying, cheering, dusting off, whistling and dozing.",
+        "He reacts to your hand: stroke him slowly and he falls in love, come at him fast or with the rubber and he is scared."
+      ],
+      "changes": [
+        "His face now shows only what he feels, with just eyes, brows and a single mouth line."
+      ],
+      "improvements": [
+        "He now acts with his whole body, squashing, stretching, anticipating and following through.",
+        "He walks differently in every mood and turns round instead of flipping."
+      ],
+      "fixes": []
+    }
+  ]
+}
