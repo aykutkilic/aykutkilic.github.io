@@ -1,7 +1,22 @@
 {
   "app": "How Far Is Home?",
-  "upTo": "1d15ca9a6dea3e80f379b12521653ceea862336e",
+  "upTo": "c2c0eb7c268f22dcb1e4c330c9612a8a3d936b48",
   "entries": [
+    {
+      "date": "2026-12-22",
+      "at": "2026-12-22T08:04:28.179Z",
+      "commit": "c2c0eb7c268f22dcb1e4c330c9612a8a3d936b48",
+      "features": [],
+      "changes": [
+        "Cheesy and overly local jokes have been rewritten."
+      ],
+      "improvements": [
+        "The Turkish translation has been thoroughly revised."
+      ],
+      "fixes": [
+        "Fixed language-related bugs in the Turkish version."
+      ]
+    },
     {
       "date": "2026-12-17",
       "at": "2026-12-17T19:21:03.965Z",
