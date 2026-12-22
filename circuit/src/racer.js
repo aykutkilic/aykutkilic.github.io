@@ -1,34 +1,35 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=699c2d9.12172035';
-import { boatsOffRoad } from './circuit.js?v=699c2d9.12172035';
-import { landOf } from './terrain.js?v=699c2d9.12172035';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=699c2d9.12172035';
-import { RaceStats } from './stats.js?v=699c2d9.12172035';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R, Fleet } from './car.js?v=699c2d9.12172035';
-import { PitCrew } from './pitcrew.js?v=699c2d9.12172035';
-import { Particles, SkidMarks } from './fx.js?v=699c2d9.12172035';
-import { Mirrors } from './mirror.js?v=699c2d9.12172035';
-import { PEAK_SLIP } from './vehicle.js?v=699c2d9.12172035';
+import { THREE } from './gfx.js?v=826cd08.12221745';
+import { boatsOffRoad } from './circuit.js?v=826cd08.12221745';
+import { landOf } from './terrain.js?v=826cd08.12221745';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=826cd08.12221745';
+import { RaceStats } from './stats.js?v=826cd08.12221745';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R, Fleet } from './car.js?v=826cd08.12221745';
+import { PitCrew } from './pitcrew.js?v=826cd08.12221745';
+import { Particles, SkidMarks } from './fx.js?v=826cd08.12221745';
+import { Mirrors } from './mirror.js?v=826cd08.12221745';
+import { PEAK_SLIP } from './vehicle.js?v=826cd08.12221745';
 const WX_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' };
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=699c2d9.12172035';
-import { racingLine, speedProfile } from './line.js?v=699c2d9.12172035';
-import { t, applyDom } from './i18n.js?v=699c2d9.12172035';
-import { unpackCar } from './net.js?v=699c2d9.12172035';
+import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=826cd08.12221745';
+import { racingLine, speedProfile } from './line.js?v=826cd08.12221745';
+import { t, applyDom } from './i18n.js?v=826cd08.12221745';
+import { unpackCar } from './net.js?v=826cd08.12221745';
 // what of a car keepTrack keeps
 const TRACKED = ['x', 'y', 'h', 'yaw', 'v', 'vl', 'yr', 'steer', 'prog', 'lap', 'i', 'lat', 'lapStart', 'best', 'spin', 'respawn', 'ghost'];
-import { CAR } from './vehicle.js?v=699c2d9.12172035';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock } from './audio.js?v=699c2d9.12172035';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=699c2d9.12172035';
-import { safetyCarModel } from './safetycar.js?v=699c2d9.12172035';
+import { CAR } from './vehicle.js?v=826cd08.12221745';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock, setMuted, isMuted } from './audio.js?v=826cd08.12221745';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=826cd08.12221745';
+import { safetyCarModel } from './safetycar.js?v=826cd08.12221745';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
 const code = (name) => (String(name || '').normalize('NFD').replace(/[^\p{L}]/gu, '').toUpperCase().slice(0, 3) || '???').replace(/[<>&]/g, '');
 const fmt = (s) => { if (!s && s !== 0) return '–'; const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r < 10 ? '0' : ''}${r.toFixed(2)}`; };
 const LINE_N = 70; // pieces of racing line shown ahead of the car (4 m each)
+const DRIVE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE', 'KeyQ']);
 const HELMETS = ['#ffd23b', '#ffffff', '#ff8a00', '#22c55e', '#2f7bff', '#ff5fb7'];
 const CAM_MODES = [[-7.2, 2.15, 9, 1.0], [-15, 5, 16, 1.2], [-0.32, 1.16, 30, 0.75]];
 
@@ -148,6 +149,8 @@ export class Racer {
     this.snapCamera();
     this.hud.querySelector('.lights').hidden = false;
     this.setLights(0);
+    // (which keys do what, on the grid, for whoever has a keyboard and no touch screen)
+    this.keysHelp.hidden = matchMedia('(any-pointer: coarse)').matches;
     // solo: the lights start by themselves; in a room the host says when
     if (opts.autoLights !== false) setTimeout(() => this.race && startLights(this.race), 1500);
     return true;
@@ -229,20 +232,20 @@ export class Racer {
     const r = this.root;
     r.innerHTML = `
       <div class="hud">
-        <div class="hud-tl"><div class="pos"><b class="pos-n"></b><small class="pos-tot"></small></div><div class="lapc"></div></div>
+        <div class="hud-tl plate"><div class="pos"><b class="pos-n"></b><small class="pos-tot"></small></div><div class="lapc"></div></div>
         <div class="tower"><div class="tw-head"><span class="tw-lap"></span><span class="tw-mode"></span></div><div class="tw-rows"></div></div>
         <div class="fl-banner" hidden></div>
         <div class="hud-tc"><div class="flag-banner" hidden></div><div class="toast" hidden></div><div class="netbar" hidden></div></div>
         <div class="hud-tr">
-          <div class="tr-info"><canvas class="minimap" width="170" height="170"></canvas><div class="times"><span class="time-cur"></span><br><small class="time-best"></small></div><div class="secs"></div></div>
+          <div class="tr-info plate"><canvas class="minimap" width="170" height="170"></canvas><div class="times"><span class="time-cur"></span><br><small class="time-best"></small></div><div class="secs"></div></div>
           <div class="hud-top-btns">
-            <button class="mini pitb" data-tt="pitBtn">🔧<span data-t="pitBtn"></span></button>
-            <button class="mini nextt" data-tt="nextTyres"><span class="tdot"></span></button>
-            <button class="mini resetb" data-tt="resetCar">↩️</button>
-            <button class="mini camb" data-tt="camera">🎥</button>
+            <button class="mini pitb" data-tt="pitBtn" data-key="P">🔧<span data-t="pitBtn"></span></button>
+            <button class="mini nextt" data-tt="nextTyres" data-key="T"><span class="tdot"></span></button>
+            <button class="mini resetb" data-tt="resetCar" data-key="R">↩️</button>
+            <button class="mini camb" data-tt="camera" data-key="C">🎥</button>
             <button class="mini tiltb" data-tt="tiltSteer">📱</button>
             <button class="mini fsb" data-tt="fullscreen">⛶</button>
-            <button class="mini pauseb" data-tt="pause">⏸</button>
+            <button class="mini pauseb" data-tt="pause" data-key="Esc">⏸</button>
           </div>
         </div>
         <div class="lights"><i></i><i></i><i></i><i></i><i></i></div>
@@ -257,6 +260,7 @@ export class Racer {
             <div class="boost-box"><button class="energy dash-boost" data-tt="boost"><i></i></button><small data-t="boost"></small></div>
           </div>
         </div>
+        <p class="keys-help" data-t="controlsHelp" hidden></p>
         <div class="ctrl ctrl-l">
           <button class="pad steer-l" aria-label="left">◀</button>
           <button class="pad steer-r" aria-label="right">▶</button>
@@ -271,10 +275,11 @@ export class Racer {
       </div>
       <div class="panel pause-menu" hidden>
         <h2 data-t="pause"></h2>
-        <button class="big resume" data-t="resume"></button>
-        <button class="big again" data-t="raceAgain"></button>
-        <button class="big edit" data-t="editCircuit"></button>
-        <button class="big quit" data-t="quitRace"></button>
+        <button class="big go resume">▶ <span data-t="resume"></span></button>
+        <button class="big again">🔁 <span data-t="raceAgain"></span></button>
+        <button class="big edit">🛠️ <span data-t="editCircuit"></span></button>
+        <button class="big quit">🏠 <span data-t="quitRace"></span></button>
+        <button class="big snd" aria-pressed="true"><i>🔊</i> <span data-t="sound"></span></button>
         <p class="help" data-t="controlsHelp"></p>
       </div>
       <div class="panel results" hidden>
@@ -282,7 +287,7 @@ export class Racer {
         <div class="podium"></div>
         <table class="standings"></table>
         <details class="timing"></details>
-        <div class="row"><button class="big again" data-t="raceAgain"></button><button class="big edit" data-t="editCircuit"></button><button class="big quit" data-t="quitRace"></button></div>
+        <div class="row actions"><button class="big go again">🔁 <span data-t="raceAgain"></span></button><button class="big edit">🛠️ <span data-t="editCircuit"></span></button><button class="big quit">🏠 <span data-t="quitRace"></span></button></div>
       </div>`;
     applyDom(r);
     this.hud = r.querySelector('.hud');
@@ -318,10 +323,24 @@ export class Racer {
     r.querySelector('.camb').addEventListener('click', () => { this.camMode = (this.camMode + 1) % 3; });
     r.querySelector('.tiltb').addEventListener('click', () => this.toggleTilt());
     r.querySelector('.pauseb').addEventListener('click', () => this.pause(true));
+    this.keysHelp = r.querySelector('.keys-help');
+    r.querySelector('.snd').addEventListener('click', () => { setMuted(!isMuted()); this.paintSound(); if (this.onSound) this.onSound(); });
     r.querySelectorAll('.resume').forEach((b) => b.addEventListener('click', () => this.pause(false)));
     r.querySelectorAll('.again').forEach((b) => b.addEventListener('click', () => this.onExit && this.onExit('again')));
     r.querySelectorAll('.edit').forEach((b) => b.addEventListener('click', () => this.onExit && this.onExit('edit')));
     r.querySelectorAll('.quit').forEach((b) => b.addEventListener('click', () => this.onExit && this.onExit('home')));
+  }
+
+  paintSound() {
+    const b = this.pauseEl.querySelector('.snd'), on = !isMuted();
+    b.querySelector('i').textContent = on ? '🔊' : '🔇';
+    b.setAttribute('aria-pressed', String(on)); b.classList.toggle('off', !on);
+  }
+  // Driving with keys: the thumb pads step aside, and come back at a touch.
+  usingKeys(on) {
+    if (this.onKeys === on) return;
+    this.onKeys = on;
+    this.hud.classList.toggle('keys', on);
   }
 
   layoutControls() {
@@ -457,8 +476,11 @@ export class Racer {
 
   bindKeys() {
     addEventListener('keydown', (e) => {
-      if (!this.race || e.target.tagName === 'INPUT') return;
+      if (!this.race || e.target.tagName === 'INPUT' || this.blocked?.()) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;     // (the browser's own shortcuts)
       this.keys.add(e.code);
+      if (DRIVE_KEYS.has(e.code)) this.usingKeys(true);
+      if (e.repeat && !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) return;
       if (e.code === 'KeyP') this.togglePit();
       if (e.code === 'KeyR') this.resetCar();
       if (e.code === 'KeyC') this.camMode = (this.camMode + 1) % 3;
@@ -469,6 +491,8 @@ export class Racer {
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
+    addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' || this.paused) this.usingKeys(false); });
+    addEventListener('pointermove', (e) => { if (this.onKeys && e.pointerType === 'mouse' && Math.hypot(e.movementX, e.movementY) > 6) this.usingKeys(false); });
     addEventListener('deviceorientation', (e) => {
       if (!this.useTilt) return;
       const landscape = (screen.orientation?.angle ?? window.orientation ?? 0) % 180 !== 0;
@@ -529,6 +553,7 @@ export class Racer {
     if (this.race.phase === 'done' && on) return;
     this.paused = on && !this.net;
     this.pauseEl.hidden = !on;
+    if (on) { this.paintSound(); this.keys.clear(); this.pauseEl.querySelector('.resume').focus({ preventScroll: true }); } else document.activeElement?.blur?.();
     this.pauseEl.querySelector('.again').hidden = !!this.net && !this.net.isHost;
   }
 
@@ -628,7 +653,7 @@ export class Racer {
     }
     // sound
     const me = this.me;
-    engineSound(me.rpm || 4500, me.thr || 0, race.phase !== 'done' || !me.finished, me.boosting);
+    engineSound(me.rpm || 4500, me.thr || 0, (race.phase !== 'done' || !me.finished) && !this.paused, me.boosting);
     let near2 = 999 * 999, other = null;
     for (let i = 0; i < race.cars.length; i++) {
       const c = race.cars[i];
@@ -642,7 +667,7 @@ export class Racer {
       const invN = near > 1e-4 ? 1 / near : 1;
       const ux = (other.x - me.x) * invN, uy = (other.y - me.y) * invN;
       const closing = (Math.cos(me.yaw) * me.v - Math.cos(other.yaw) * other.v) * ux + (Math.sin(me.yaw) * me.v - Math.sin(other.yaw) * other.v) * uy;
-      othersSound(near, other.rpm || 4500 + Math.abs(other.v) * 90, closing);
+      othersSound(this.paused ? 999 : near, other.rpm || 4500 + Math.abs(other.v) * 90, closing);
     } else othersSound(999, 4500);
     // tyres: sliding sideways, spinning under power, locked under the brakes
     const slide = me.air || me.pit.state || this.paused || Math.abs(me.v) + Math.abs(me.vl) < 6 ? 0 : Math.max((Math.abs(me.slipR) - 0.12) / 0.25, (Math.abs(me.slipF) - 0.16) / 0.3, me.wheelspin || 0, me.locked || 0);
@@ -699,7 +724,7 @@ export class Racer {
     const mine = e.car === this.me.id;
     switch (e.type) {
       case 'light': this.setLights(e.n); sfx.light(); break;
-      case 'go': this.setLights(0); sfx.go(); this.toast(t('go'), 900, 'go'); setTimeout(() => { this.hud.querySelector('.lights').hidden = true; }, 900); break;
+      case 'go': this.setLights(0); sfx.go(); this.toast(t('go'), 900, 'go'); setTimeout(() => { this.hud.querySelector('.lights').hidden = true; }, 900); setTimeout(() => { this.keysHelp.hidden = true; }, 3500); break;
       case 'splash': if (mine) { sfx.splash(); this.toast(t('splash') + ' 💦', 1200); } break;
       case 'bonk': case 'bump': {
         if (mine || e.other === this.me.id) sfx.bump(e.power);
@@ -921,7 +946,7 @@ export class Racer {
     const cur = race.raceT0 && race.phase === 'race' ? race.t - me.lapStart : 0;
     const curStr = fmt(cur);
     if (S.curStr !== curStr) { S.curStr = curStr; ui.timeCur.textContent = curStr; }
-    if (S.best !== me.best) { S.best = me.best; ui.timeBest.textContent = `⭐ ${fmt(me.best)}`; }
+    if (S.best !== me.best) { S.best = me.best; ui.timeBest.textContent = `⭐ ${fmt(me.best || null)}`; }
     // the three sectors of this lap (only recompute when checkpoints/events change!)
     const st = this.stats;
     if (st && race.raceT0) {
@@ -1110,11 +1135,13 @@ export class Racer {
     const leader = list[0];
     this.results.querySelector('.standings').innerHTML = `<tr><th>#</th><th></th><th data-t="time">${t('time')}</th><th>${t('best')}</th></tr>` + list.map((c) => {
       const gap = c.finished ? (c === leader ? fmt(c.finishT) : '+' + (c.finishT - leader.finishT).toFixed(2)) : (c.lap < leader.lap ? `+${leader.lap - c.lap} 🔁` : '…');
-      return `<tr class="${c === me ? 'me' : ''}"><td>${c.place}</td><td><span class="dot" style="background:${c.color}"></span>${esc(c.name)}${c.team ? ` <small class="team">${esc(c.team)}</small>` : ''}</td><td>${gap}</td><td>${fmt(c.best)}</td></tr>`;
+      return `<tr class="${c === me ? 'me' : ''}"><td>${c.place}</td><td><span class="dot" style="background:${c.color}"></span>${esc(c.name)}${c.team ? ` <small class="team">${esc(c.team)}</small>` : ''}</td><td>${gap}</td><td>${fmt(c.best || null)}</td></tr>`;
     }).join('');
     this.results.querySelector('.timing').innerHTML = this.timingHtml(list, me);
     this.results.querySelector('.again').hidden = !!this.net && !this.net.isHost;
     this.results.hidden = false;
+    this.results.scrollTop = 0;
+    { const b = [...this.results.querySelectorAll('.actions .big')].find((x) => !x.hidden); if (b) b.focus({ preventScroll: true }); }
     confetti(this.root);
   }
 }

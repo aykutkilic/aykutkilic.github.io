@@ -412,4 +412,8 @@ export default {
   editTook: "Circuit gemaakt in {time}",
   roomMaking: "Maakt het circuit",
   roomWaiting: "Wacht",
+  fitView: 'Hele circuit tonen',
+  duplicate: 'Nog een',
+  noCity: 'Geen stad gevonden',
+  sound: 'Geluid',
 };

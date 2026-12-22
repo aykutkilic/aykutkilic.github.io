@@ -1,10 +1,13 @@
 // The globe on the home screen: a cartoon Earth with a pin on every city.
 // Drag to spin it, pinch or scroll to zoom, tap a pin (or its label).
-import { THREE, mat } from './gfx.js?v=699c2d9.12172035';
-import { LAND } from './land.js?v=699c2d9.12172035';
-import { CITIES, flagOf } from './cities.js?v=699c2d9.12172035';
+import { THREE } from './gfx.js?v=826cd08.12221745';
+import { LAND } from './land.js?v=826cd08.12221745';
+import { CITIES, flagOf } from './cities.js?v=826cd08.12221745';
 
 const R = 100;
+const HEAD = 5.5;                   // how high a pin's head stands
+const DRAG = 3, SPIN_IN = 2.4;      // how soon a spin runs out (a second's share), and the first one's speed
+const PIN = { plain: new THREE.Color('#ff3b3b'), made: new THREE.Color('#22c55e'), sel: new THREE.Color('#ffd23b') };
 
 // the soft light round the pin of a city that has a circuit of one's own
 function glowTexture() {
@@ -54,6 +57,37 @@ function earthTexture() {
   return t;
 }
 
+// a few soft clouds, drawn once: puffs in drifting banks, fewer over the deserts' latitudes
+function cloudTexture() {
+  const W = 1024, H = 512, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  let seed = 11;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let k = 0; k < 46; k++) {
+    const x = rnd() * W, y = H * (0.14 + 0.72 * rnd()), n = 5 + Math.floor(rnd() * 7), big = 9 + rnd() * 15;
+    const squash = 1 / Math.max(0.35, Math.cos((0.5 - y / H) * Math.PI));   // (as wide on the ball near the poles as at its middle)
+    for (let i = 0; i < n; i++) {
+      const px = x + (i - n / 2) * big * 0.95 * squash, py = y + (rnd() - 0.5) * big * 0.9, r = big * (0.55 + rnd() * 0.6);
+      for (const ox of [-W, 0, W]) {
+        g.save(); g.translate(px + ox, py); g.scale(squash, 0.7);
+        const grd = g.createRadialGradient(0, 0, 0, 0, 0, r);
+        grd.addColorStop(0, 'rgba(255,255,255,0.75)'); grd.addColorStop(0.55, 'rgba(255,255,255,0.45)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = grd; g.fillRect(-r, -r, 2 * r, 2 * r);
+        g.restore();
+      }
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
+}
+
+// the air round the globe: a rim of light on the ball itself, and a glow outside it that fades into the dark
+const AIR_VS = 'varying vec3 vN, vP; void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vP = normalize(-p.xyz); gl_Position = projectionMatrix * p; }';
+const airMat = (side, fragment) => new THREE.ShaderMaterial({ vertexShader: AIR_VS, fragmentShader: `varying vec3 vN, vP; void main() { ${fragment} }`, side, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+
 const toVec = (lat, lon, r = R) => {
   const phi = (90 - lat) * Math.PI / 180, th = (lon + 180) * Math.PI / 180;
   return new THREE.Vector3(-r * Math.sin(phi) * Math.cos(th), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(th));
@@ -72,53 +106,66 @@ export class Globe {
     this.scene.add(sun);
     // a starry, deep-blue background
     this.scene.background = new THREE.Color('#14244d');
-    const sp = new Float32Array(1500 * 3);
-    for (let i = 0; i < 1500; i++) { const v = new THREE.Vector3().randomDirection().multiplyScalar(1200 + Math.random() * 400); sp.set([v.x, v.y, v.z], i * 3); }
-    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
-    this.scene.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false })));
+    // (many faint ones and a few bright; round, in a cold, a white and a warm light, and they turn very slowly)
+    this.stars = new THREE.Group();
+    this.scene.add(this.stars);
+    const dot = glowTexture(), tints = ['#cfe0ff', '#ffffff', '#ffeccc'].map((x) => new THREE.Color(x));
+    for (const [n, size, opacity] of [[1300, 2.4, 0.75], [240, 4.2, 0.9], [36, 8, 1]]) {
+      const sp = new Float32Array(n * 3), sc = new Float32Array(n * 3), v = new THREE.Vector3();
+      for (let i = 0; i < n; i++) { v.randomDirection().multiplyScalar(1200 + Math.random() * 400).toArray(sp, i * 3); tints[i % 3].toArray(sc, i * 3); }
+      const sg = new THREE.BufferGeometry();
+      sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setAttribute('color', new THREE.BufferAttribute(sc, 3));
+      this.stars.add(new THREE.Points(sg, new THREE.PointsMaterial({ map: dot, vertexColors: true, size: size * Math.min(2, devicePixelRatio || 1), sizeAttenuation: false, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending })));
+    }
     this.earth = new THREE.Group();
     this.scene.add(this.earth);
     const ball = new THREE.Mesh(new THREE.SphereGeometry(R, 64, 48), new THREE.MeshLambertMaterial({ map: earthTexture() }));
     this.earth.add(ball);
-    const halo = new THREE.Mesh(new THREE.SphereGeometry(R * 1.04, 48, 32), new THREE.MeshBasicMaterial({ color: '#8fd3ff', transparent: true, opacity: 0.18, side: THREE.BackSide }));
-    this.scene.add(halo);
-    // pins
+    this.clouds = new THREE.Mesh(new THREE.SphereGeometry(R * 1.012, 48, 32), new THREE.MeshLambertMaterial({ map: cloudTexture(), transparent: true, opacity: 0.8, depthWrite: false }));
+    this.earth.add(this.clouds);
+    this.scene.add(
+      new THREE.Mesh(new THREE.SphereGeometry(R * 1.014, 64, 48), airMat(THREE.FrontSide, 'float k = pow(1.0 - max(0.0, dot(vN, vP)), 3.0); gl_FragColor = vec4(vec3(0.45, 0.78, 1.0) * k * 0.75, 1.0);')),
+      new THREE.Mesh(new THREE.SphereGeometry(R * 1.17, 64, 48), airMat(THREE.BackSide, 'float k = pow(clamp(-dot(vN, vP) * 1.75, 0.0, 1.0), 2.6); gl_FragColor = vec4(vec3(0.28, 0.60, 1.0) * k * 0.85, 1.0);')),
+    );
+    // pins: all their sticks in one draw and all their heads in another
     this.pins = [];
     this.made = new Set();
     this.glowMat = new THREE.SpriteMaterial({ map: glowTexture(), color: '#b6ff8a', transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
     this.t = 0;
-    const head = new THREE.SphereGeometry(1.6, 12, 8), stick = new THREE.CylinderGeometry(0.25, 0.25, 5, 6).translate(0, 2.5, 0);
+    const N = CITIES.length;
+    this.sticks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.25, 5, 6).translate(0, 2.5, 0), new THREE.MeshLambertMaterial({ color: '#ffffff' }), N);
+    this.heads = new THREE.InstancedMesh(new THREE.SphereGeometry(1.6, 16, 12).translate(0, HEAD, 0), new THREE.MeshPhongMaterial({ color: '#ffffff', shininess: 60, specular: '#555555' }), N);
+    this.sticks.frustumCulled = this.heads.frustumCulled = false;
+    this.earth.add(this.sticks, this.heads);
     for (const c of CITIES) {
       const p = new THREE.Group();
       const pos = toVec(c.lat, c.lon);
       p.position.copy(pos);
       p.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pos.clone().normalize());
-      const s = new THREE.Mesh(stick, mat('#ffffff'));
-      const h = new THREE.Mesh(head, mat('#ff3b3b'));
-      h.position.y = 5.5;
       // (the light of a city with a circuit of one's own: there for every pin, shown for those: setMade)
       const glow = new THREE.Sprite(this.glowMat);
-      glow.position.y = 5.5; glow.scale.setScalar(11); glow.visible = false;
-      p.add(s, h, glow);
-      p.userData.city = c;
-      h.userData.city = c;
+      glow.position.y = HEAD; glow.scale.setScalar(11); glow.visible = false;
+      p.add(glow);
       this.earth.add(p);
       const el = document.createElement('button');
       el.className = 'pin-label';
       el.innerHTML = `<span class="flag">${flagOf(c.cc)}</span><span>${c.name}</span>`;
       el.addEventListener('click', (e) => { e.stopPropagation(); this.onPick && this.onPick(c); });
       this.labels.appendChild(el);
-      this.pins.push({ c, p, h, el, glow, shown: true, tx: -9999, ty: -9999, isSel: false });
+      this.pins.push({ c, p, el, glow, up: pos.clone().normalize(), shown: true, tx: -9999, ty: -9999, isSel: false });
     }
-    // turn so Europe faces us first
-    this.rot = { x: 0.5, y: -1.9 };
-    this.vel = { x: 0, y: 0.06 };
+    this.pinScale = 0;
+    // it comes to rest with Europe in front (half a turn's push, which runs out: update)
+    this.rot = { x: 0.6, y: -1.95 - SPIN_IN / DRAG };
+    this.vel = { x: 0, y: SPIN_IN };           // (radians a second)
     this.selected = null;
     this.target = null;
-    this.ray = new THREE.Raycaster();
     this.active = false;
     this._v = new THREE.Vector3();
     this._s = new THREE.Vector3();
+    this._m = new THREE.Matrix4();
+    this._at = { x: 0, y: 0, facing: 0 };
+    this.home = 330; this.zoomGoal = 0; this.held = false; this.touched = false;
     this._topInset = 80;
     this._shown = [];
     this._placed = [];
@@ -131,11 +178,13 @@ export class Globe {
     this.handlers = {
       pointerdown: (e) => {
         if (!this.active) return;
+        document.activeElement?.blur?.();        // (the phone's keyboard goes when the globe is touched)
+        el.classList.add('grabbing');
         pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: this.dist }; }
         drag = { x: e.clientX, y: e.clientY, t: performance.now() };
         moved = 0;
-        this.target = null;
+        this.target = null; this.zoomGoal = 0; this.held = true; this.vel = { x: 0, y: 0 };
         el.setPointerCapture(e.pointerId);
       },
       pointermove: (e) => {
@@ -143,7 +192,7 @@ export class Globe {
         pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (pinch && pts.size === 2) {
           const [a, b] = [...pts.values()];
-          this.dist = Math.min(600, Math.max(150, pinch.dist * pinch.d / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))));
+          this.zoomTo(pinch.dist * pinch.d / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)));
           return;
         }
         if (!drag) return;
@@ -151,18 +200,22 @@ export class Globe {
         moved += Math.abs(dx) + Math.abs(dy);
         const k = 0.005 * (this.dist / 330);
         this.rot.y += dx * k; this.rot.x = Math.max(-1.3, Math.min(1.3, this.rot.x + dy * k));
-        const dt = Math.max(1, performance.now() - drag.t);
-        this.vel = { x: (dy * k) / dt * 16, y: (dx * k) / dt * 16 };
+        const dt = Math.max(4, performance.now() - drag.t) / 1000;
+        // (what the finger lets go with: its speed over the last few moves, not of one jumpy one)
+        this.vel = { x: this.vel.x * 0.6 + (dy * k) / dt * 0.4, y: this.vel.y * 0.6 + (dx * k) / dt * 0.4 };
         drag = { x: e.clientX, y: e.clientY, t: performance.now() };
       },
       pointerup: (e) => {
         if (!this.active) return;
         pts.delete(e.pointerId);
+        if (!pts.size) { el.classList.remove('grabbing'); this.held = false; }
         if (pts.size < 2) pinch = null;
-        if (moved < 8 && drag) this.tap(e);
+        // (held still before it was let go: it stays where it is)
+        if (drag && performance.now() - drag.t > 90) this.vel = { x: 0, y: 0 };
+        if (moved < 8 && drag && e.type === 'pointerup') this.tap(e);
         drag = null;
       },
-      wheel: (e) => { if (!this.active) return; e.preventDefault(); this.dist = Math.min(600, Math.max(150, this.dist * (1 + e.deltaY * 0.001))); },
+      wheel: (e) => { if (!this.active) return; e.preventDefault(); this.zoomTo((this.zoomGoal || this.dist) * Math.exp(Math.max(-120, Math.min(120, e.deltaY)) * (e.ctrlKey ? 0.008 : 0.0016)), true); },
     };
     el.addEventListener('pointerdown', this.handlers.pointerdown);
     el.addEventListener('pointermove', this.handlers.pointermove);
@@ -173,11 +226,40 @@ export class Globe {
 
   tap(e) {
     const r = this.el.getBoundingClientRect();
-    const v = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-    this.ray.setFromCamera(v, this.camera);
-    this.ray.params.Points = { threshold: 0 };
-    const hits = this.ray.intersectObjects(this.pins.map((p) => p.h), false);
-    if (hits.length && this.onPick) this.onPick(hits[0].object.userData.city);
+    // (the pin nearest the finger, within a finger's width: the heads themselves are a few pixels on a phone)
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    let best = null, bd = e.pointerType === 'mouse' ? 18 : 30;
+    for (const p of this.pins) {
+      const at = this.headAt(p);
+      if (at.facing < 0.12) continue;
+      const d = Math.hypot(at.x - x, at.y - y);
+      if (d < bd) { bd = d; best = p; }
+    }
+    if (best && this.onPick) this.onPick(best.c);
+  }
+  // where a pin's head is on the screen, and how much it faces us (0 at the globe's edge, 1 in the middle)
+  headAt(p) {
+    const v = this._v.copy(p.up).multiplyScalar(R + HEAD * this.pinScale).applyMatrix4(this.earth.matrixWorld), o = this._at;
+    o.facing = v.z / (v.length() || 1);
+    v.project(this.camera);
+    o.x = (v.x * 0.5 + 0.5) * this.w; o.y = (-v.y * 0.5 + 0.5) * this.h;
+    return o;
+  }
+  zoomTo(d, soft = false) {
+    d = Math.max(150, Math.min(720, d));
+    if (soft) this.zoomGoal = d; else { this.zoomGoal = 0; this.dist = d; }
+    this.touched = true;
+  }
+  // the pins, at a size that suits how near the globe is (they do not swell as one zooms in), the chosen one larger
+  placePins() {
+    const m = this._m, one = this._s;
+    this.pins.forEach((p, i) => {
+      const s = this.pinScale * (p.c === this.selected ? 1.5 : 1);
+      m.compose(p.p.position, p.p.quaternion, one.set(s, s, s));
+      this.sticks.setMatrixAt(i, m); this.heads.setMatrixAt(i, m);
+      p.glow.position.y = HEAD * s;
+    });
+    this.sticks.instanceMatrix.needsUpdate = this.heads.instanceMatrix.needsUpdate = true;
   }
 
   // spin the globe to put a city in front
@@ -186,6 +268,7 @@ export class Globe {
     // rotation that brings (lat, lon) to face +z
     this.target = { x: c.lat * Math.PI / 180, y: -(c.lon + 90) * Math.PI / 180 };
     this.vel = { x: 0, y: 0 };
+    this.zoomGoal = 0;
     this.paint();
   }
 
@@ -196,21 +279,36 @@ export class Globe {
     this.paint();
   }
   paint() {
-    for (const p of this.pins) {
+    this.pins.forEach((p, i) => {
       const made = this.made.has(p.c.id);
-      p.h.material = mat(p.c === this.selected ? '#ffd23b' : made ? '#22c55e' : '#ff3b3b');
+      this.heads.setColorAt(i, p.c === this.selected ? PIN.sel : made ? PIN.made : PIN.plain);
       p.glow.visible = made;
       p.el.classList.toggle('made', made);
-    }
+    });
+    this.heads.instanceColor.needsUpdate = true;
+    this.pinScale = 0;                         // (placed again: the chosen one is larger)
   }
 
-  setTopInset(bottomPx) { this._topInset = bottomPx; }
+  setTopInset(bottomPx) { this._topInset = bottomPx; if (this.w) this.fit(); }
+  // The globe in the middle of the room the title leaves, and as large as that room (until one zooms by hand). On
+  // a screen held upright it may reach a little past the sides.
+  fit() {
+    const w = this.w, h = this.h, top = Math.min(this._topInset, h * 0.42), half = Math.tan((this.camera.fov * Math.PI) / 360);
+    const room = Math.min((h - top) / h, (w / h) * 1.12);
+    this.home = Math.max(300, Math.min(620, (R * 1.12) / Math.sin(Math.atan(half * room))));
+    if (!this.touched && !this.selected) this.dist = this.home;
+    this.camera.aspect = w / h;
+    this.camera.setViewOffset(w, h, 0, -top * 0.5, w, h);
+  }
   resize(w, h) {
     this.w = w; this.h = h;
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
     const head = document.querySelector('.home-top');
-    if (head && this.labels) this._topInset = head.getBoundingClientRect().bottom - this.labels.getBoundingClientRect().top;
+    if (head && this.labels) {
+      // (at the globe only: in the editor or a race the title is not laid out, and measures nothing)
+      const b = head.getBoundingClientRect();
+      if (b.height) this._topInset = b.bottom - this.labels.getBoundingClientRect().top;
+    }
+    this.fit();
   }
 
   update(dt) {
@@ -219,7 +317,7 @@ export class Globe {
     if (this.made.size) {
       const breath = 0.5 + 0.5 * Math.sin(this.t * 2.1);
       this.glowMat.opacity = 0.42 + 0.26 * breath;
-      const sc = 10 + 2.5 * breath;
+      const sc = (10 + 2.5 * breath) * (this.pinScale || 1);
       for (let i = 0; i < this.pins.length; i++) if (this.pins[i].glow.visible) this.pins[i].glow.scale.setScalar(sc);
     }
     if (this.target) {
@@ -228,28 +326,36 @@ export class Globe {
       while (dy < -Math.PI) dy += 2 * Math.PI;
       this.rot.y += dy * Math.min(1, dt * 4);
       this.rot.x += (this.target.x - this.rot.x) * Math.min(1, dt * 4);
-      this.dist += (230 - this.dist) * Math.min(1, dt * 2);
-    } else {
-      this.rot.y += this.vel.y; this.rot.x = Math.max(-1.3, Math.min(1.3, this.rot.x + this.vel.x));
-      this.vel.x *= 0.92; this.vel.y = this.vel.y * 0.95 + (this.selected ? 0 : 0.0006) * 0.05 * 60 * dt;
+      this.dist += (this.home * 0.7 - this.dist) * Math.min(1, dt * 2);
+    } else if (!this.held) {
+      // (by the clock and not by the frame: the same on a screen of any rate)
+      this.rot.y += this.vel.y * dt; this.rot.x = Math.max(-1.3, Math.min(1.3, this.rot.x + this.vel.x * dt));
+      const k = Math.exp(-DRAG * dt);
+      this.vel.x *= k; this.vel.y = this.vel.y * k + (this.selected || this.touched ? 0 : 0.03) * (1 - k);
     }
+    if (this.zoomGoal) {
+      this.dist += (this.zoomGoal - this.dist) * Math.min(1, dt * 12);
+      if (Math.abs(this.zoomGoal - this.dist) < 0.3) this.zoomGoal = 0;
+    }
+    this.clouds.rotation.y += dt * 0.006;
+    this.stars.rotation.y += dt * 0.002;
+    const ps = Math.max(0.5, Math.min(1.1, this.dist / 330));
+    if (Math.abs(ps - this.pinScale) > 0.01) { this.pinScale = ps; this.placePins(); }
     this.earth.rotation.set(this.rot.x, this.rot.y, 0, 'XYZ');
     this.camera.position.set(0, 0, this.dist);
     this.camera.lookAt(0, 0, 0);
     this.earth.updateMatrixWorld(true);
     // labels: only on the near side, zero per-frame Vector3 allocs & zero forced synchronous reflow!
-    const v = this._v, s = this._s, shown = this._shown, placed = this._placed;
+    this.camera.updateMatrixWorld();
+    const shown = this._shown, placed = this._placed;
     shown.length = 0; placed.length = 0;
     const w = this.w, h = this.h;
     for (let i = 0; i < this.pins.length; i++) {
-      const p = this.pins[i];
-      p.h.getWorldPosition(v);
-      // Camera is on +Z axis looking at origin -> camDir = (0, 0, 1), so facing = v.z / |v|
-      const invL = 1 / (Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) || 1);
-      const facing = v.z * invL;
-      if (facing > 0.35) {
-        s.copy(v).project(this.camera);
-        shown.push({ p, x: (s.x * 0.5 + 0.5) * w, y: (-s.y * 0.5 + 0.5) * h, facing });
+      const p = this.pins[i], at = this.headAt(p);
+      // (only those the screen has room for, the whole label)
+      if (at.facing > 0.35 && at.x > 40 && at.x < w - 40 && at.y > 0 && at.y < h - (this.selected ? 0 : 64)) {
+        p.x = at.x; p.y = at.y; p.facing = at.facing;
+        shown.push(p);
       } else if (p.shown) {
         p.shown = false;
         p.el.style.visibility = 'hidden';
@@ -259,14 +365,14 @@ export class Globe {
     // hide labels that would overlap a nearer one
     const sel = this.selected, made = this.made;
     shown.sort((a, b) => {
-      const ra = a.p.c === sel ? 2 : made.has(a.p.c.id) ? 1 : 0;
-      const rb = b.p.c === sel ? 2 : made.has(b.p.c.id) ? 1 : 0;
+      const ra = a.c === sel ? 2 : made.has(a.c.id) ? 1 : 0;
+      const rb = b.c === sel ? 2 : made.has(b.c.id) ? 1 : 0;
       return rb - ra || b.facing - a.facing;
     });
     const top = this._topInset;
     for (let i = 0; i < shown.length; i++) {
-      const it = shown[i], p = it.p;
-      let clash = it.y - 52 < top;
+      const it = shown[i], p = it;
+      let clash = it.y - 40 < top;
       if (!clash) {
         for (let j = 0; j < placed.length; j++) {
           const q = placed[j];
@@ -279,7 +385,7 @@ export class Globe {
       }
       placed.push(it);
       if (!p.shown) { p.shown = true; p.el.style.visibility = ''; p.el.style.pointerEvents = ''; }
-      const tx = it.x | 0, ty = (it.y | 0) - 26;
+      const tx = it.x | 0, ty = (it.y | 0) - 12;
       if (tx !== p.tx || ty !== p.ty) {
         p.tx = tx; p.ty = ty;
         p.el.style.transform = `translate3d(${tx}px, ${ty}px, 0) translate(-50%, -100%)`;

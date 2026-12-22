@@ -2,7 +2,7 @@
 // shapes, and can then pick any shape again to move it, stretch it by its
 // corner handles, recolour it, fill it or delete it. It edits sp.art (see
 // gfx.js drawArt), in units of the logo's radius.
-import { drawLogo, ART_WIDTHS } from './gfx.js?v=699c2d9.12172035';
+import { drawLogo, ART_WIDTHS } from './gfx.js?v=826cd08.12221745';
 
 const SIZE = 560, R = 200, C = SIZE / 2;       // the canvas, the logo's radius and centre on it
 const LIMIT = 1.3;                            // how far out a shape may go (units of the radius)

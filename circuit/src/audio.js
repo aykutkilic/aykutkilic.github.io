@@ -37,13 +37,18 @@ function makeEngine(vol) {
 
 // The engine's note is its real speed: a V6 fires three times a turn, so 12 000 rpm is 600 Hz. (Played
 // an octave down with the octave below that under it, which is kinder through a phone's speaker.)
+// (Each value glides to the next over a few hundredths of a second, so thirty a second are as smooth as one for
+// every frame, and far less work: each is a message to the sound's own thread.)
+const STEP_S = 1 / 32, last = { engine: -1, others: -1, tyres: -1 };
+const due = (k, t) => { if (t >= last[k] && t - last[k] < STEP_S) return false; last[k] = t; return true; };
 const note = (rpm) => Math.max(40, (rpm / 60) * 3 * 0.5);
 // rpm: engine speed, thr 0..1, on: making noise at all
 export function engineSound(rpm, thr, on, boost = false) {
   if (!ctx) return;
   if (!engine) { engine = makeEngine(0.16); others = makeEngine(0.05); }
-  const f = note(rpm) * (boost ? 1.03 : 1);
   const t = ctx.currentTime;
+  if (!due('engine', t)) return;
+  const f = note(rpm) * (boost ? 1.03 : 1);
   engine.o1.frequency.setTargetAtTime(f, t, 0.02);
   engine.o2.frequency.setTargetAtTime(f * 0.5, t, 0.02);
   // (off the throttle the engine is muffled; on it, it opens up, more so the faster it turns)
@@ -54,6 +59,7 @@ export function engineSound(rpm, thr, on, boost = false) {
 export function othersSound(near, rpm, closing = 0) {
   if (!ctx || !others) return;
   const t = ctx.currentTime;
+  if (!due('others', t)) return;
   const f = note(rpm) * (343 / (343 - Math.max(-120, Math.min(120, closing))));
   others.o1.frequency.setTargetAtTime(f, t, 0.06);
   others.o2.frequency.setTargetAtTime(f * 0.5, t, 0.06);
@@ -72,6 +78,7 @@ export function tyreSound(level, wet = false) {
     squeal = { f, g };
   }
   const t = ctx.currentTime, l = Math.max(0, Math.min(1, level));
+  if (!due('tyres', t)) return;
   squeal.f.frequency.setTargetAtTime(wet ? 2600 : 1250 + l * 500, t, 0.05);
   squeal.f.Q.setTargetAtTime(wet ? 0.7 : 9, t, 0.05);
   squeal.g.gain.setTargetAtTime(l * (wet ? 0.1 : 0.5), t, 0.06);

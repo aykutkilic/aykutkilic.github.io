@@ -412,4 +412,8 @@ export default {
   editTook: "Circuit construit en {time}",
   roomMaking: "Construit le circuit",
   roomWaiting: "Attend",
+  fitView: 'Voir tout le circuit',
+  duplicate: 'Encore un',
+  noCity: 'Aucune ville trouvée',
+  sound: 'Son',
 };

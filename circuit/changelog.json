@@ -1,7 +1,30 @@
 {
   "app": "Circuit Maker",
-  "upTo": "a1ad291ed728ab929885644e338dc040e2cdaf35",
+  "upTo": "a5897e7e75a5a737414c916b7b7e44c3010b5017",
   "entries": [
+    {
+      "date": "2026-12-22",
+      "at": "2026-12-22T17:45:45.985Z",
+      "commit": "a5897e7e75a5a737414c916b7b7e44c3010b5017",
+      "features": [
+        "Keyboard shortcuts in the editor cover undo and redo, turning, resizing, duplicating, deleting, zooming, changing the view, seeing the whole circuit, moving and leaving.",
+        "A new button duplicates the selected item, adding one more like it.",
+        "Shadows now appear while you are building.",
+        "The globe now has clouds and an atmosphere."
+      ],
+      "changes": [
+        "Undo, redo, speeds, the camera and a new whole-circuit button are always visible in the editor.",
+        "The mouse wheel now zooms toward the mouse pointer."
+      ],
+      "improvements": [
+        "The editor is clearer, and the tools scroll sideways and fade out where there are more.",
+        "Button labels now name their keyboard shortcuts."
+      ],
+      "fixes": [
+        "On upright phones, the race button is on the first row and the toolbars no longer cover each other.",
+        "Words in the side panels are no longer cut off."
+      ]
+    },
     {
       "date": "2026-12-17",
       "at": "2026-12-17T20:35:36.301Z",

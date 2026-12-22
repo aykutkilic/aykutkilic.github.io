@@ -412,4 +412,8 @@ export default {
   editTook: "Трасса построена за {time}",
   roomMaking: "Строит трассу",
   roomWaiting: "Ждёт",
+  fitView: 'Показать всю трассу',
+  duplicate: 'Ещё один',
+  noCity: 'Город не найден',
+  sound: 'Звук',
 };

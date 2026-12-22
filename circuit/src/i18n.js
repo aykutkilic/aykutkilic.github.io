@@ -1,6 +1,6 @@
 // Words on screen, in nine languages. English is built in; the others are
 // loaded when picked. t('key', { n: 1 }) fills {n}.
-import en from './locales/en.js?v=699c2d9.12172035';
+import en from './locales/en.js?v=826cd08.12221745';
 
 export const LANGS = [
   ['en', 'English', '🇬🇧'], ['tr', 'Türkçe', '🇹🇷'], ['fr', 'Français', '🇫🇷'], ['es', 'Español', '🇪🇸'],
@@ -20,7 +20,7 @@ export const onLang = (f) => listeners.add(f);
 
 export async function setLang(code) {
   if (!LANGS.some((l) => l[0] === code)) code = 'en';
-  try { table = code === 'en' ? en : (await import(`./locales/${code}.js?v=699c2d9.12172035`)).default; lang = code; }
+  try { table = code === 'en' ? en : (await import(`./locales/${code}.js?v=826cd08.12221745`)).default; lang = code; }
   catch { table = en; lang = 'en'; }
   try { localStorage.setItem(KEY, lang); } catch { /* storage unavailable */ }
   document.documentElement.lang = lang;
@@ -37,8 +37,11 @@ export function initialLang() {
 }
 
 // elements with data-t="key" get their text, data-tt="key" their title / aria-label, data-tp their placeholder
+// (data-key="Z": the key that does the same, shown in the title; mod+ is ⌘ on a Mac and Ctrl elsewhere)
+const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
+const keyName = (k) => k.replace('mod+', MAC ? '⌘' : 'Ctrl+').replace('shift+', MAC ? '⇧' : 'Shift+');
 export function applyDom(root = document) {
   root.querySelectorAll('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
-  root.querySelectorAll('[data-tt]').forEach((el) => { el.title = t(el.dataset.tt); el.setAttribute('aria-label', t(el.dataset.tt)); });
+  root.querySelectorAll('[data-tt]').forEach((el) => { el.title = t(el.dataset.tt) + (el.dataset.key ? ` (${keyName(el.dataset.key)})` : ''); el.setAttribute('aria-label', t(el.dataset.tt)); });
   root.querySelectorAll('[data-tp]').forEach((el) => { el.placeholder = t(el.dataset.tp); });
 }

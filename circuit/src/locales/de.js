@@ -412,4 +412,8 @@ export default {
   editTook: "Strecke gebaut in {time}",
   roomMaking: "Baut die Strecke",
   roomWaiting: "Wartet",
+  fitView: 'Ganze Strecke zeigen',
+  duplicate: 'Noch eins',
+  noCity: 'Keine Stadt gefunden',
+  sound: 'Ton',
 };

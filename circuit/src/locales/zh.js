@@ -412,4 +412,8 @@ export default {
   editTook: "赛道用时 {time} 完成",
   roomMaking: "正在制作赛道",
   roomWaiting: "等待中",
+  fitView: '显示整条赛道',
+  duplicate: '再来一个',
+  noCity: '没有找到城市',
+  sound: '声音',
 };

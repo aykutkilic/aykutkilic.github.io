@@ -8,8 +8,8 @@
 //    the right controller and pull the trigger to use the tool; the board on
 //    the left controller picks the tool. Left thumbstick turns and zooms the
 //    table. No smooth turning of you yourself – that makes people sick.
-import { THREE, canvasTex } from './gfx.js?v=699c2d9.12172035';
-import { t } from './i18n.js?v=699c2d9.12172035';
+import { THREE, canvasTex } from './gfx.js?v=826cd08.12221745';
+import { t } from './i18n.js?v=826cd08.12221745';
 
 const TABLE_SCALE = 1 / 450;   // 900 m plot → 2 m table
 const TOOLS = [
@@ -81,6 +81,9 @@ export class XR {
   toTable(on) {
     const L = this.world.layers;
     const keys = ['ground', 'road', 'props', 'live', 'editor', 'cars'];
+    // (the table is the plot made small: the sun's shadows, which are the plot's size, are not for it)
+    this.world.onTable = on;
+    this.world.applyShadows();
     if (on && !this.table.parent) {
       this.world.scene.add(this.table);
       for (const k of keys) this.table.add(L[k]);

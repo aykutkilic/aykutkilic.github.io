@@ -412,4 +412,8 @@ export default {
   editTook: "Pist {time} içinde yapıldı",
   roomMaking: "Pisti yapıyor",
   roomWaiting: "Bekliyor",
+  fitView: 'Pistin tamamını göster',
+  duplicate: 'Bir tane daha',
+  noCity: 'Şehir bulunamadı',
+  sound: 'Ses',
 };

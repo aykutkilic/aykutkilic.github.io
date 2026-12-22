@@ -4,13 +4,13 @@
 // The editor changes the circuit object and asks the world to rebuild only
 // what changed; every finished change goes on the undo list and is reported
 // through onChange (autosave, the room's guests).
-import { THREE, basic, mat } from './gfx.js?v=699c2d9.12172035';
-import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, PITS, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=699c2d9.12172035';
-import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=699c2d9.12172035';
-import { propModel } from './props.js?v=699c2d9.12172035';
-import { TEMPLATES } from './templates.js?v=699c2d9.12172035';
-import { CITY, BIOMES } from './cities.js?v=699c2d9.12172035';
-import { speedMarks, straightZones } from './line.js?v=699c2d9.12172035';
+import { THREE, basic, mat } from './gfx.js?v=826cd08.12221745';
+import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, PITS, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=826cd08.12221745';
+import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=826cd08.12221745';
+import { propModel } from './props.js?v=826cd08.12221745';
+import { TEMPLATES } from './templates.js?v=826cd08.12221745';
+import { CITY, BIOMES } from './cities.js?v=826cd08.12221745';
+import { speedMarks, straightZones } from './line.js?v=826cd08.12221745';
 
 const ROAD_TOOLS = new Set(['pitbox', 'kerb', 'bridge', 'start', 'hill', 'zone']);
 const FACE_ROAD = new Set(['grandstand', 'marshal', 'tyres', 'waterfront', 'hotel']);
@@ -22,8 +22,11 @@ const glowMat = (color, opacity) => new THREE.MeshBasicMaterial({
   color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
 });
-const GLOW = { hover: glowMat('#fff3b0', 0.28), sel: glowMat('#ffe066', 0.5), erase: glowMat('#ff5a5a', 0.45) };
+const GLOW = { hover: glowMat('#fff3b0', 0.28), sel: glowMat('#ffe066', 0.5), erase: glowMat('#ff5a5a', 0.45), aim: glowMat('#ffffff', 0.38) };
 const HOVER_TOOLS = new Set(['move', 'erase']);
+// what the pen draws with each tool: width in metres (0: the road's own), colour, edges
+const STROKE = { draw: [0, '#4a4e57', '#ffffff'], pitlane: [6, '#ff8a00', '#ffffff'], szone: [6, '#38bdf8', '#ffffff'] };
+const BRUSH = 16;    // m: the brush for the ground
 
 export class Editor {
   constructor(world, el) {
@@ -43,16 +46,35 @@ export class Editor {
     this.onHint = null;
     this.readOnly = false;
     this.overlay = world.layers.editor;
+    // what the pen draws: a band on the plot, as wide as the road it will be (thinner for a pit lane or a zone)
     this._strokeMax = 4096;
-    this._strokeBuf = new Float32Array(this._strokeMax * 3);
+    this._strokeBuf = new Float32Array(this._strokeMax * 6);
     const strokeGeo = new THREE.BufferGeometry();
     this._strokeAttr = new THREE.BufferAttribute(this._strokeBuf, 3).setUsage(THREE.DynamicDrawUsage);
     strokeGeo.setAttribute('position', this._strokeAttr);
+    {
+      const idx = new Uint16Array((this._strokeMax - 1) * 6), side = new Float32Array(this._strokeMax * 2);
+      for (let i = 0, k = 0; i < this._strokeMax - 1; i++) { const a = 2 * i; idx[k++] = a; idx[k++] = a + 1; idx[k++] = a + 2; idx[k++] = a + 1; idx[k++] = a + 3; idx[k++] = a + 2; }
+      for (let i = 0; i < this._strokeMax; i++) { side[2 * i] = -1; side[2 * i + 1] = 1; }
+      strokeGeo.setIndex(new THREE.BufferAttribute(idx, 1));
+      strokeGeo.setAttribute('side', new THREE.BufferAttribute(side, 1));
+    }
     strokeGeo.setDrawRange(0, 0);
-    this.strokeLine = new THREE.Line(strokeGeo, new THREE.LineBasicMaterial({ color: '#ff3b3b', linewidth: 3 }));
+    this.strokeLine = new THREE.Mesh(strokeGeo, new THREE.ShaderMaterial({
+      uniforms: { fill: { value: new THREE.Color() }, rim: { value: new THREE.Color() } }, side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false,
+      vertexShader: 'attribute float side; varying float vS; void main() { vS = side; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform vec3 fill, rim; varying float vS; void main() { float e = smoothstep(0.74, 0.80, abs(vS)); gl_FragColor = vec4(mix(fill, rim, e), 0.92);\n#include <colorspace_fragment>\n}',
+    }));
+    this.strokeLine.renderOrder = 8;
+    this.strokeLine.raycast = () => {};
     this.strokeLine.frustumCulled = false;
     this.strokeLine.visible = false;
     this.overlay.add(this.strokeLine);
+    // where the mouse would paint, plant or tap: a ring on the ground, and what would be placed, see-through
+    this.aim = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthTest: false, depthWrite: false, toneMapped: false }));
+    this.aim.renderOrder = 10; this.aim.visible = false; this.aim.raycast = () => {};
+    this.overlay.add(this.aim);
+    this.preview = null;
     this.handleGeo = new THREE.SphereGeometry(1, 14, 10);
     this.handles = new THREE.Group();
     this.overlay.add(this.handles);
@@ -121,13 +143,16 @@ export class Editor {
     if (this.onSelect) this.onSelect(null);
     if (this.onChange) this.onChange(this.circuit);
   }
-  undo() { if (!this.history.length) return; this.future.push(this.snapshot()); this.restore(this.history.pop()); }
-  redo() { if (!this.future.length) return; this.history.push(this.snapshot()); this.restore(this.future.pop()); }
+  get canUndo() { return !this.readOnly && this.history.length > 0; }
+  get canRedo() { return !this.readOnly && this.future.length > 0; }
+  // (not in the middle of a drag or a stroke: that ends first)
+  undo() { if (!this.canUndo || this.working) return; this.future.push(this.snapshot()); this.restore(this.history.pop()); }
+  redo() { if (!this.canRedo || this.working) return; this.history.push(this.snapshot()); this.restore(this.future.pop()); }
 
   touchActivity() { this._lastAct = performance.now(); }
-  resize() { this._rect = this.el ? this.el.getBoundingClientRect() : null; this.touchActivity(); }
+  resize() { this._rect = this.el ? this.el.getBoundingClientRect() : null; this._lastHandleS = -1; this.touchActivity(); }
   rect() { return this._rect || (this._rect = this.el.getBoundingClientRect()); }
-  isActive(now = performance.now()) { return !!(this.spin || this.camGoal || this.selected || now - this._lastAct < 600); }
+  isActive(now = performance.now()) { return !!(this.spin || this.camGoal || this.pitchGoal || this.selected || now - this._lastAct < 600); }
 
   // change something, rebuild what it touched, remember it for undo
   change(what, f) {
@@ -433,6 +458,8 @@ export class Editor {
     this.tool = t;
     this.selected = null; this.hovered = null;
     this.ring.visible = false;
+    this.aimAt(null); this.dropPreview();
+    this._lastCursor = null; this.el.style.cursor = '';
     this.refreshGlows && this.circuit && this.refreshGlows();
     if (this.onSelect) this.onSelect(null);
     this.refreshHandles(!!settled);
@@ -456,20 +483,58 @@ export class Editor {
   }
   rotateSelected(a = Math.PI / 8) { const p = this.selected; if (!p) return; this.change(['props'], () => { p.r = Math.round(((p.r || 0) + a) * 1000) / 1000; }); this.placeRing(); }
   scaleSelected(k) { const p = this.selected; if (!p) return; this.change(['props'], () => { p.s = clamp(Math.round((p.s || 1) * k * 100) / 100, 0.4, 3); }); this.placeRing(); }
+  // one more of the selected thing, beside it (a wall: alongside), and that one is selected
+  duplicateSelected() {
+    const p = this.selected;
+    if (!p || this.readOnly) return;
+    const c = this.cam, d = footprint(p) * 2 + 3, q = JSON.parse(JSON.stringify(p));
+    let dx = Math.cos(c.yaw) * d, dy = -Math.sin(c.yaw) * d;
+    const out = (x, y) => Math.abs(x) > HALF - 2 || Math.abs(y) > HALF - 2;
+    if (out(p.x + dx, p.y + dy) || (p.x2 !== undefined && out(p.x2 + dx, p.y2 + dy))) { dx = -dx; dy = -dy; }
+    const r1 = (v) => Math.round(v * 10) / 10;
+    q.x = clamp(r1(p.x + dx), -HALF + 2, HALF - 2); q.y = clamp(r1(p.y + dy), -HALF + 2, HALF - 2);
+    if (p.x2 !== undefined) { q.x2 = r1(p.x2 + dx); q.y2 = r1(p.y2 + dy); }
+    this.change(['props'], (cc) => { cc.props.push(q); });
+    this.select(q);
+  }
   deleteSelected() { const p = this.selected; if (!p) return; this.change(['props'], (c) => { c.props = c.props.filter((q) => q !== p); }); this.select(null); }
 
   // ---- camera ----------------------------------------------------------------------------
 
+  // The whole circuit (with none yet: the whole plot) in the part of the screen that the bars and panels leave free
+  // (this.insets: how many pixels they take at each side).
   frame() {
-    const pts = this.circuit?.track.pts;
-    if (pts && pts.length >= 3) {
-      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      for (const [x, y] of pts) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
-      const aspect = Math.max(0.3, this.world.camera.aspect || 1);
-      this.camGoal = { x: (minX + maxX) / 2, z: (minY + maxY) / 2 + 40, dist: Math.max(380, Math.max((maxX - minX) / Math.min(1.4, aspect), maxY - minY) * 1.3) };
-    } else this.camGoal = { x: 0, z: 40, dist: 950 / Math.min(1, Math.max(0.45, this.world.camera.aspect || 1)) };
+    const c = this.cam, pts = this.circuit?.track.pts, has = pts && pts.length >= 3, { width: W, height: H } = this.rect();
+    const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw), P = has ? pts : [[-HALF, -HALF], [HALF, -HALF], [HALF, HALF], [-HALF, HALF]];
+    // (across the screen and down it, whichever way the plot is turned)
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const [x, y] of P) { const u = x * cs - y * sn, v = x * sn + y * cs; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    const { l, r, t, b } = (this.insets && W ? this.insets() : null) || { l: 0, r: 0, t: 0, b: 0 };
+    const half = Math.tan((this.world.camera.fov * Math.PI) / 360) * 2, m = has ? 70 : 0;       // (a metre away: how much of the plot the screen's height holds)
+    const fw = Math.max(0.3, (W - l - r) / (W || 1)), fh = Math.max(0.3, (H - t - b) / (H || 1)), aspect = Math.max(0.3, W / (H || 1));
+    // (what lies nearer than the middle looks larger: a little more room for that)
+    const dist = clamp(Math.max((u1 - u0 + m) / (half * aspect * fw), ((v1 - v0 + m) * Math.sin(this.pitchGoal || c.pitch)) / (half * fh)) * 1.1, 380, 2200);
+    const tall = half * dist, u = (u0 + u1) / 2 - ((l - r) / 2 / (H || 1)) * tall, v = (v0 + v1) / 2 - ((t - b) / 2 / (H || 1)) * tall;
+    this.camGoal = { x: u * cs + v * sn, z: -u * sn + v * cs, dist };
+    this.touchActivity();
   }
-  setView(top) { this.cam.pitch = top ? 1.35 : 0.85; }
+  setView(top) { this.pitchGoal = top ? 1.35 : 0.85; this.touchActivity(); }
+  // nearer (k < 1) or further, keeping the plot point under a screen position where it is (none: the middle)
+  zoomBy(k, at = null) {
+    this.touchActivity();
+    this.camGoal = null;
+    const c = this.cam, was = at && this.plotUnder(at);
+    c.dist = clamp(c.dist * k, 60, 2200);
+    if (!was) return;
+    this.updateCamera(0);
+    this.world.camera.updateMatrixWorld();
+    const now = this.plotUnder(at);
+    if (!now) return;
+    c.x = clamp(c.x + was.x - now.x, -HALF, HALF); c.z = clamp(c.z + was.y - now.y, -HALF, HALF + 200);
+  }
+  plotUnder(e) { const [x, y] = this.ndc(e), p = this.world.pick(x, y, 0); return p && Math.hypot(p.x - this.cam.x, p.y - this.cam.z) < 4000 ? p : null; }
+  // (the arrow keys: so many of the screen's heights to the side and down)
+  nudge(sx, sy) { this.camGoal = null; this.touchActivity(); const h = this.rect().height; this.panBy({ ...this.cam }, -sx * h, -sy * h); }
 
   updateCamera(dt) {
     const c = this.cam;
@@ -477,6 +542,10 @@ export class Editor {
       const k = Math.min(1, dt * 4);
       c.x += (this.camGoal.x - c.x) * k; c.z += (this.camGoal.z - c.z) * k; c.dist += (this.camGoal.dist - c.dist) * k;
       if (Math.abs(this.camGoal.dist - c.dist) < 1) this.camGoal = null;
+    }
+    if (this.pitchGoal) {
+      c.pitch += (this.pitchGoal - c.pitch) * Math.min(1, dt * 6);
+      if (Math.abs(this.pitchGoal - c.pitch) < 0.004) { c.pitch = this.pitchGoal; this.pitchGoal = 0; }
     }
     const cam = this.world.camera;
     const h = Math.sin(c.pitch) * c.dist, back = Math.cos(c.pitch) * c.dist;
@@ -493,9 +562,10 @@ export class Editor {
     const s = c.dist / 90;
     if (Math.abs(s - this._lastHandleS) > 1e-4) {
       this._lastHandleS = s;
+      const ls = s * clamp((cam.aspect || 1) * 1.15, 0.5, 1);
       for (let i = 0; i < this.handles.children.length; i++) this.handles.children[i].scale.setScalar(s);
       for (let i = 0; i < this.endMarks.children.length; i++) this.endMarks.children[i].scale.setScalar(s * 5.5);
-      for (let i = 0; i < this.speeds.children.length; i++) { const m = this.speeds.children[i]; if (m.isSprite) m.scale.set(s * 10.5, s * 4.2, 1); }
+      for (let i = 0; i < this.speeds.children.length; i++) { const m = this.speeds.children[i]; if (m.isSprite) m.scale.set(ls * 9.4, ls * 3.76, 1); }
     }
     if (this.selected) GLOW.sel.opacity = 0.42 + 0.14 * Math.sin(performance.now() / 260);
   }
@@ -524,15 +594,19 @@ export class Editor {
 
   showStroke(pts) {
     const n = Math.min(pts.length, this._strokeMax);
-    const buf = this._strokeBuf;
-    for (let i = 0; i < n; i++) {
-      const p = pts[i], k = i * 3;
-      buf[k] = p[0]; buf[k + 1] = 1.5; buf[k + 2] = p[1];
+    const buf = this._strokeBuf, [w, fill, rim] = STROKE[this.tool] || STROKE.draw, half = (w || this.circuit?.track.width || DEFAULT_WIDTH) / 2;
+    if (n === 1) { this.strokeLine.material.uniforms.fill.value.set(fill); this.strokeLine.material.uniforms.rim.value.set(rim); }
+    // (only the last few points are new or turn with the new ones)
+    for (let i = n <= 3 ? 0 : n - 3; i < n; i++) {
+      const p = pts[i], a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], k = i * 6;
+      const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = (-dy / l) * half, ny = (dx / l) * half;
+      buf[k] = p[0] - nx; buf[k + 1] = 1.5; buf[k + 2] = p[1] - ny;
+      buf[k + 3] = p[0] + nx; buf[k + 4] = 1.5; buf[k + 5] = p[1] + ny;
     }
-    this.strokeLine.geometry.setDrawRange(0, n);
+    this.strokeLine.geometry.setDrawRange(0, Math.max(0, n - 1) * 6);
     if (n > 0) {
-      this._strokeAttr.clearUpdateRanges();
-      this._strokeAttr.addUpdateRange(0, n * 3);
+      const from = Math.max(0, n - 3) * 6;
+      this._strokeAttr.addUpdateRange(from, n * 6 - from);
       this._strokeAttr.needsUpdate = true;
     }
     this.strokeLine.visible = n > 1;
@@ -569,18 +643,25 @@ export class Editor {
     el.addEventListener('pointerdown', (e) => {
       if (!this.active) return;
       this.touchActivity();
+      document.activeElement?.blur?.();         // (a name being typed is done; the phone's keyboard goes)
+      this.aimAt(null);
+      if (this.onTouch) this.onTouch();
       el.setPointerCapture(e.pointerId);
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 2) {
         // a second finger: cancel what the first started, move the camera
         if (op && op.cancel) op.cancel();
-        op = null;
+        op = null; this.working = false;
+        this.pitchGoal = 0;
         gesture = { ...two(), cam: { ...this.cam } };
         return;
       }
-      if (e.button === 2 || e.button === 1) { gesture = { mouse: true, x: e.clientX, y: e.clientY, cam: { ...this.cam }, rotate: e.button === 2 && e.shiftKey }; return; }
+      if (e.button === 2 || e.button === 1) { gesture = { mouse: true, x: e.clientX, y: e.clientY, cam: { ...this.cam }, rotate: e.button === 2 && e.shiftKey }; this.camGoal = null; this.pitchGoal = 0; el.style.cursor = 'grabbing'; return; }
       this.camGoal = null;
       op = this.startOp(e, lastTap);
+      this.working = !!op;
+      // (nothing to take hold of there, with the hand – or in a room one only watches: the finger moves the map)
+      if (!op && (this.readOnly || this.tool === 'move')) { gesture = { mouse: true, x: e.clientX, y: e.clientY, cam: { ...this.cam } }; el.style.cursor = 'grabbing'; }
       if (op && op.tapInfo) lastTap = op.tapInfo;
     });
     el.addEventListener('pointermove', (e) => {
@@ -608,19 +689,19 @@ export class Editor {
     const up = (e) => {
       if (!pts.has(e.pointerId)) return;
       pts.delete(e.pointerId);
-      if (gesture) { if (!pts.size) gesture = null; return; }
+      if (gesture) { if (!pts.size) { gesture = null; this._lastCursor = null; } return; }
+      this.working = false;
       if (op && op.end) op.end(e);
       op = null;
     };
     el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', (e) => { if (op && op.cancel) op.cancel(); op = null; pts.delete(e.pointerId); gesture = null; });
+    el.addEventListener('pointercancel', (e) => { if (op && op.cancel) op.cancel(); op = null; this.working = false; pts.delete(e.pointerId); gesture = null; });
+    el.addEventListener('pointerleave', () => { if (!pts.size) { this.aimAt(null); if (this.hovered) { this.hovered = null; this.setGlow('hover', null); } } });
     el.addEventListener('wheel', (e) => {
       if (!this.active) return;
       e.preventDefault();
-      this.touchActivity();
-      this.camGoal = null;
-      if (e.ctrlKey) { this.cam.dist = clamp(this.cam.dist * (1 + e.deltaY * 0.01), 60, 1500); return; }
-      this.cam.dist = clamp(this.cam.dist * (1 + e.deltaY * 0.0012), 60, 2200);
+      // (a pinch on a trackpad comes as a wheel with ctrl; a wheel's own notch may be a hundred and more)
+      this.zoomBy(Math.exp(clamp(e.deltaY, -160, 160) * (e.ctrlKey ? 0.01 : 0.0012)), e);
     }, { passive: false });
   }
 
@@ -644,8 +725,55 @@ export class Editor {
       this.setGlow('hover', hit);
       this.touchActivity();
     }
-    const cur = hit ? 'pointer' : '';
+    this.aimAt(this.readOnly ? null : e);
+    const cur = hit ? 'pointer' : this.readOnly || this.tool === 'move' ? 'grab' : this.tool === 'erase' ? 'default' : 'crosshair';
     if (cur !== this._lastCursor) { this._lastCursor = cur; this.el.style.cursor = cur; }
+  }
+
+  // What a press would do where the mouse is (e; null: nothing to show): the brush's edge, the thing about to be
+  // placed, or the spot on the road that would be tapped.
+  aimAt(e) {
+    const tool = this.tool, place = tool.startsWith('place:') ? tool.slice(6) : tool.startsWith('lm:') ? tool : '';
+    const p = e && this.circuit ? this.plotAt(e) : null;
+    let r = 0, x = 0, y = 0, col = '#ffffff';
+    if (p) {
+      x = p.x; y = p.y;
+      if (tool.startsWith('paint:')) r = BRUSH;
+      else if (place) r = footprint({ t: place, s: 1 }) + 2;
+      else if (ROAD_TOOLS.has(tool) && this.world.T) {
+        // (the tap goes to the road: the ring sits on it, or is red where the road is too far off)
+        const T = this.world.T, q = nearest(T, x, y);
+        r = T.width / 2 + 2;
+        if (Math.abs(q.lat) > T.width / 2 + 20) col = '#ff5a5a'; else { x = T.x[q.i]; y = T.y[q.i]; }
+      }
+    }
+    if (this.aim.visible || r) this.touchActivity();
+    this.aim.visible = r > 0;
+    if (r) { this.aim.scale.setScalar(r); this.aim.position.set(x, 0.8, y); this.aim.material.color.set(col); }
+    // the thing itself, as a light on the ground where it would stand
+    if (!r || !place) { if (this.preview) this.preview.visible = false; return; }
+    if (!this.preview || this.preview.userData.t !== place) {
+      this.dropPreview();
+      const m = this.preview = propModel({ t: place, x: 0, y: 0, r: 0, s: 1 }, CITY[this.circuit.city]?.biome);
+      m.traverse((o) => {
+        if (!o.isMesh) return;
+        o.raycast = () => {};
+        if (o.material && o.material.side === THREE.BackSide) { o.visible = false; return; }
+        o.material = GLOW.aim; o.castShadow = o.receiveShadow = false;
+      });
+      m.userData.t = place; m.renderOrder = 6;
+      this.overlay.add(m);
+    }
+    const at = { t: place, x, y, r: 0, s: 1 };
+    this.faceRoad(at);
+    this.preview.visible = true;
+    this.preview.position.set(x, this.world.propGround(at), y); this.preview.rotation.y = at.r;
+  }
+  dropPreview() {
+    if (!this.preview) return;
+    this.overlay.remove(this.preview);
+    this.preview.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
+    this.preview = null;
   }
 
   setGlow(kind, p) {
@@ -799,13 +927,13 @@ export class Editor {
         let ch = false;
         if (hadWater && !wasWater) {
           let w0 = 0; for (let i = 0; i < g.length; i++) if (g[i] === GROUND.water) w0++;
-          ch = paint(g, q.x, q.y, 16, type);
+          ch = paint(g, q.x, q.y, BRUSH, type);
           if (ch) {
             let w1 = 0; for (let i = 0; i < g.length; i++) if (g[i] === GROUND.water) w1++;
             if (w1 !== w0) waterDirty = true;
           }
         } else {
-          ch = paint(g, q.x, q.y, 16, type);
+          ch = paint(g, q.x, q.y, BRUSH, type);
           if (ch && wasWater) waterDirty = true;
         }
         if (!ch) return;

@@ -1,27 +1,27 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=699c2d9.12172035';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=699c2d9.12172035';
-import { Globe } from './globe.js?v=699c2d9.12172035';
-import { World } from './world.js?v=699c2d9.12172035';
-import { Post } from './post.js?v=699c2d9.12172035';
-import { Editor } from './editor.js?v=699c2d9.12172035';
-import { Racer } from './racer.js?v=699c2d9.12172035';
-import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=699c2d9.12172035';
-import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=699c2d9.12172035';
-import { XR } from './xr.js?v=699c2d9.12172035';
-import { CITIES, CITY, flagOf } from './cities.js?v=699c2d9.12172035';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=699c2d9.12172035';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=699c2d9.12172035';
-import { PIECES, build } from './track.js?v=699c2d9.12172035';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=699c2d9.12172035';
+import { THREE, drawLogo } from './gfx.js?v=826cd08.12221745';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=826cd08.12221745';
+import { Globe } from './globe.js?v=826cd08.12221745';
+import { World } from './world.js?v=826cd08.12221745';
+import { Post } from './post.js?v=826cd08.12221745';
+import { Editor } from './editor.js?v=826cd08.12221745';
+import { Racer } from './racer.js?v=826cd08.12221745';
+import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=826cd08.12221745';
+import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=826cd08.12221745';
+import { XR } from './xr.js?v=826cd08.12221745';
+import { CITIES, CITY, flagOf } from './cities.js?v=826cd08.12221745';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=826cd08.12221745';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=826cd08.12221745';
+import { PIECES, build } from './track.js?v=826cd08.12221745';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=826cd08.12221745';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=699c2d9.12172035';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=699c2d9.12172035';
-import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=699c2d9.12172035';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=699c2d9.12172035';
-import { initAppInfo } from './appinfo.js?v=699c2d9.12172035';
-import { LogoPad } from './logo.js?v=699c2d9.12172035';
+import { PROP_ICONS } from './props.js?v=826cd08.12221745';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=826cd08.12221745';
+import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=826cd08.12221745';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=826cd08.12221745';
+import { initAppInfo } from './appinfo.js?v=826cd08.12221745';
+import { LogoPad } from './logo.js?v=826cd08.12221745';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -36,6 +36,8 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMappingExposure = 0.9;
+// (asking after each shader's mistakes makes the browser stop and wait for it: only where they are being written)
+renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug');
 const world = new World(renderer);
 const globe = new Globe(renderer, $('#pin-labels'));
 globe.attach(canvas);
@@ -62,6 +64,9 @@ addEventListener('resize', resize);
     globe.setTopInset?.(b - 8);
   };
   if (head && typeof ResizeObserver === 'function') new ResizeObserver(mark).observe(head);
+  // (and the editor's bars, which take one row or two: the hints, the room's corner and the side panels keep off them)
+  const keepOff = (el, name) => { if (el && typeof ResizeObserver === 'function') new ResizeObserver(() => { const h = el.offsetHeight; if (h) document.documentElement.style.setProperty(name, h + 'px'); }).observe(el); };
+  keepOff($('#ed-top'), '--ed-top'); keepOff($('#ed-bottom'), '--ed-bottom');
 }
 
 // Graphics quality: phones and tablets start in the middle, computers at the
@@ -147,16 +152,39 @@ function hint(key) {
   clearTimeout(hint.timer);
   if (key) hint.timer = setTimeout(() => { el.textContent = ''; }, 4500);
 }
+// (Esc closes a dialog, as a press beside it does; its buttons stay in sight at its foot however long it is; what
+// is under it cannot be reached with the keyboard; and the focus goes back to where it was.)
+let modalFrom = null;
 function modal(html, onOpen) {
   const m = $('#modal'), body = $('.modal-body', m);
+  if (m.hidden) modalFrom = document.activeElement;
   body.innerHTML = html;
   applyDom(body);
+  const last = body.lastElementChild;
+  if (last && last.matches('.row') && $('.big', last)) last.classList.add('actions');
   m.hidden = false;
+  body.scrollTop = 0;
+  body.focus({ preventScroll: true });
   const close = () => { m.hidden = true; body.innerHTML = ''; };
   m.onclick = (e) => { if (e.target === m) close(); };
   $$('[data-close]', body).forEach((b) => b.addEventListener('click', close));
   if (onOpen) onOpen(body, close);
   return close;
+}
+{
+  // (closed in many ways, not all of them through close(): what follows from it is hung on the dialog itself)
+  const m = $('#modal');
+  new MutationObserver(() => {
+    for (const s of ['#home', '#editor', '#race']) $(s).inert = !m.hidden;
+    if (m.hidden && modalFrom) { const f = modalFrom; modalFrom = null; if (f.isConnected && f !== document.body) f.focus({ preventScroll: true }); }
+  }).observe(m, { attributes: true, attributeFilter: ['hidden'] });
+  addEventListener('keydown', (e) => {
+    if (m.hidden) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); m.click(); return; }
+    // (Enter in a dialog's name or number box: its main button)
+    if (e.key === 'Enter' && e.target.matches?.('input[data-enter]')) { e.preventDefault(); $('.actions .big.go', m)?.click(); }
+  }, true);
+  racer.blocked = () => !m.hidden;               // (nor do the game's own keys work under it)
 }
 function confirmBox(text, yes) {
   modal(`<h2>${esc(text)}</h2><div class="row"><button class="big go" data-yes data-t="yes"></button><button class="big" data-close data-t="no"></button></div>`, (b, close) => {
@@ -179,9 +207,9 @@ const saveProfile = () => { try { localStorage.setItem('circuit.profile', JSON.s
 function askProfile(then = () => {}) {
   modal(`<h2>🏎️ <span data-t="myTeam"></span></h2>
     <h3 data-t="yourName"></h3>
-    <input class="text-in" id="pf-name" maxlength="16" value="${esc(profile.name)}">
-    <div class="pf-row"><div><h3 data-t="teamName"></h3><input class="text-in" id="pf-team" maxlength="${TEAM_MAX}" value="${esc(profile.team)}"></div>
-      <div class="pf-num"><h3 data-t="carNumber"></h3><input class="text-in" id="pf-num" type="number" inputmode="numeric" min="1" max="99" value="${profile.number ?? ''}"></div></div>
+    <input class="text-in" id="pf-name" data-enter maxlength="16" value="${esc(profile.name)}">
+    <div class="pf-row"><div><h3 data-t="teamName"></h3><input class="text-in" id="pf-team" data-enter maxlength="${TEAM_MAX}" value="${esc(profile.team)}"></div>
+      <div class="pf-num"><h3 data-t="carNumber"></h3><input class="text-in" id="pf-num" data-enter type="number" inputmode="numeric" min="1" max="99" value="${profile.number ?? ''}"></div></div>
     <p class="err" id="pf-err" style="color:#d00;font-weight:800"></p>
     <h3 data-t="carColour"></h3>
     <div class="swatches" id="pf-col">${COLORS.map((c) => `<button style="background:${c}" data-c="${c}" class="${c === profile.color ? 'on' : ''}"></button>`).join('')}</div>
@@ -203,7 +231,7 @@ function askProfile(then = () => {}) {
 function askRivals(then = () => {}) {
   const cur = readRivals();
   modal(`<h2>🤖 <span data-t="rivals"></span></h2><p data-t="rivalsInfo"></p>
-    <div class="rivals">${AI_NAMES.slice(0, 11).map((d, k) => `<input class="text-in" maxlength="16" data-k="${k}" placeholder="${esc(d)}" value="${esc(cur[k] && cur[k] !== d ? cur[k] : '')}">`).join('')}</div>
+    <div class="rivals">${AI_NAMES.slice(0, 11).map((d, k) => `<input class="text-in" data-enter maxlength="16" data-k="${k}" placeholder="${esc(d)}" value="${esc(cur[k] && cur[k] !== d ? cur[k] : '')}">`).join('')}</div>
     <p class="err" id="rv-err" style="color:#d00;font-weight:800"></p>
     <div class="row"><button class="big go" id="rv-ok" data-t="ok"></button><button class="big" id="rv-reset" data-t="resetNames"></button><button class="big" data-close data-t="cancel"></button></div>`, (b, close) => {
     $('#rv-reset', b).addEventListener('click', () => $$('[data-k]', b).forEach((x) => { x.value = ''; }));
@@ -374,7 +402,7 @@ function show(name) {
 
 // ---- home: the globe -------------------------------------------------------------------------
 
-let pickedCity = null;
+let pickedCity = null, hitAt = 0;
 // One's own circuits in the chosen city, to open again (those with a road first, then the newest), and then
 // the button below makes a new one. Before, a city one had built in only ever offered an empty new circuit.
 function fillCard() {
@@ -403,6 +431,7 @@ globe.onPick = (c) => {
   $('.cc-lms', card).textContent = c.lm.map((id) => LM_ICON[id] || '🏛️').join('');
   fillCard();
   card.hidden = false;
+  $('#home').classList.add('picked');           // (the hint how to pick one has done its work)
   $('#city-results').innerHTML = '';
 };
 $('#btn-build').addEventListener('click', () => {
@@ -416,11 +445,26 @@ $('#btn-build').addEventListener('click', () => {
 $('#city-search').addEventListener('input', (e) => {
   const q = e.target.value.trim().toLowerCase();
   const box = $('#city-results');
+  hitAt = 0;
   if (!q) { box.innerHTML = ''; return; }
   const fold = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const hits = CITIES.filter((c) => fold(c.name).includes(fold(q)) || c.id.includes(fold(q))).slice(0, 8);
-  box.innerHTML = hits.map((c) => `<button data-c="${c.id}">${flagOf(c.cc)} ${esc(c.name)}</button>`).join('');
-  $$('button', box).forEach((b) => b.addEventListener('click', () => { globe.onPick(CITY[b.dataset.c]); e.target.value = ''; }));
+  box.innerHTML = hits.map((c, i) => `<button data-c="${c.id}" class="${i ? '' : 'on'}">${flagOf(c.cc)} ${esc(c.name)}</button>`).join('') || `<p>${esc(t('noCity'))}</p>`;
+  $$('button', box).forEach((b) => b.addEventListener('click', () => { globe.onPick(CITY[b.dataset.c]); e.target.value = ''; e.target.blur(); }));
+});
+// (the keyboard in the search: up and down through what was found, Enter takes it, Esc clears)
+$('#city-search').addEventListener('keydown', (e) => {
+  const list = $$('#city-results button');
+  if (e.key === 'Escape') { e.target.value = ''; $('#city-results').innerHTML = ''; e.target.blur(); return; }
+  if (!list.length) return;
+  if (e.key === 'Enter') { e.preventDefault(); list[hitAt].click(); return; }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  e.preventDefault();
+  // (the list grows upwards from the box where the box is at the foot of the screen)
+  const up = getComputedStyle($('#city-results')).flexDirection === 'column-reverse', step = (e.key === 'ArrowDown') !== up ? 1 : -1;
+  hitAt = (hitAt + step + list.length) % list.length;
+  list.forEach((b, i) => b.classList.toggle('on', i === hitAt));
+  list[hitAt].scrollIntoView({ block: 'nearest' });
 });
 $('#btn-saves').addEventListener('click', showSaves);
 $('#btn-team').addEventListener('click', () => askProfile());
@@ -431,8 +475,10 @@ $('#btn-lang').addEventListener('click', () => {
     $$('[data-l]', b).forEach((x) => x.addEventListener('click', async () => { await setLang(x.dataset.l); close(); }));
   });
 });
-$('#btn-mute').addEventListener('click', () => { setMuted(!isMuted()); $('#btn-mute').textContent = isMuted() ? '🔇' : '🔊'; });
-$('#btn-mute').textContent = isMuted() ? '🔇' : '🔊';
+const paintMute = () => { $('#btn-mute').textContent = isMuted() ? '🔇' : '🔊'; };
+$('#btn-mute').addEventListener('click', () => { setMuted(!isMuted()); paintMute(); if (!isMuted()) { unlock(); sfx.click(); } });
+paintMute();
+racer.onSound = paintMute;                      // (the same switch in the pause menu)
 
 const LM_ICON = {
   galata: '🗼', domes: '🕌', bridgeSusp: '🌉', tvtower: '📡', tallTower: '🏢', clocktower: '🕰️', yachts: '🛥️', bigben: '🕰️', wheel: '🎡',
@@ -480,6 +526,8 @@ function roadButtons() {
   const tr = editor.circuit && editor.circuit.track;
   $('#ed-close').hidden = editor.readOnly || !(tr && tr.open && tr.pts.length >= 3);
   $('#ed-clear').hidden = editor.readOnly || !(tr && tr.pts.length);
+  $('#ed-undo').disabled = !editor.canUndo;
+  $('#ed-redo').disabled = !editor.canRedo;
 }
 $('#ed-close').addEventListener('click', () => { sfx.click(); if (editor.closeTrack()) hint('loopClosed'); });
 $('#ed-clear').addEventListener('click', () => { sfx.click(); editor.clearTrack(); setTool('draw'); });
@@ -495,6 +543,13 @@ editor.onChange = (c) => {
   if (room?.isHost) { clearTimeout(editor.sendTimer); editor.sendTimer = setTimeout(() => room.setCircuit(c), 500); }
 };
 editor.onHint = (k) => hint(k);
+// (how much of each side of the screen the bars and the panels take: what is framed is framed between them)
+editor.insets = () => {
+  if ($('#editor').classList.contains('viewing')) return { l: 0, r: 0, t: 60, b: 90 };
+  const side = (id) => (innerWidth > 900 ? $(id).offsetWidth : 0);
+  return { l: side('#ed-left'), r: side('#ed-right'), t: $('#ed-top').offsetHeight, b: $('#ed-bottom').offsetHeight };
+};
+editor.onTouch = () => { $('#ed-hint').textContent = ''; openSide(null); };   // (building has begun: nothing in its way)
 editor.onSelect = (p) => { $('#ed-select').hidden = !p || editor.readOnly; };
 
 function setTool(id) {
@@ -503,19 +558,40 @@ function setTool(id) {
   $('#ed-pieces').hidden = id !== 'pieces';
   const h = { draw: 'hint_draw', pieces: 'hint_pieces', points: 'hint_points', erase: 'hint_erase', move: 'hint_move', zone: 'hint_zone', szone: 'hint_szone', pitbox: 'hint_pitbox', pitlane: 'hint_pitlane', kerb: 'hint_kerb', bridge: 'hint_bridge', wall: 'hint_wall', start: 'hint_start', hill: 'hint_hill' }[id];
   hint(h || (id.startsWith('paint:') ? 'hint_paint' : id.startsWith('place:') || id.startsWith('lm:') ? 'hint_place' : ''));
-  if (innerWidth <= 900) $$('.side').forEach((s) => s.classList.remove('open'));
+  openSide(null);
+  // (picked with a key, or from the road's state: the tool is scrolled to where it can be seen)
+  const on = $('#ed-strip .tool.on');
+  if (on) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 }
+// the side panels of a small screen: one at a time (null: none)
+function openSide(id) {
+  for (const s of ['left', 'right']) {
+    const on = s === id;
+    $('#ed-' + s).classList.toggle('open', on);
+    $('#ed-open-' + s).classList.toggle('on', on);
+    $('#ed-open-' + s).setAttribute('aria-expanded', String(on));
+  }
+}
+// a row that scrolls sideways: it fades out where there is more of it, and a mouse's wheel moves it
+function sideScroller(el) {
+  const mark = () => { const x = el.scrollLeft, max = el.scrollWidth - el.clientWidth; el.classList.toggle('more-l', x > 4); el.classList.toggle('more-r', x < max - 4); };
+  el.addEventListener('scroll', mark, { passive: true });
+  el.addEventListener('wheel', (e) => { if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; e.preventDefault(); el.scrollLeft += e.deltaY; }, { passive: false });
+  if (typeof ResizeObserver === 'function') { const o = new ResizeObserver(mark); o.observe(el); for (const c of el.children) o.observe(c); }
+  mark();
+}
+sideScroller($('#ed-strip'));
 
 $$('#editor [data-tool]').forEach((b) => b.addEventListener('click', () => { sfx.click(); setTool(b.dataset.tool); }));
 $('#ed-undo').addEventListener('click', () => editor.undo());
 $('#ed-redo').addEventListener('click', () => editor.redo());
 let topView = true;
 $('#ed-view').addEventListener('click', () => { topView = !topView; editor.setView(topView); });
+$('#ed-fit').addEventListener('click', () => editor.frame());
 // the lap's fastest stretches and slowest corners, shown on the road
 $('#ed-speeds').classList.toggle('on', editor.showSpeeds);
 $('#ed-speeds').addEventListener('click', () => { sfx.click(); editor.setShowSpeeds(!editor.showSpeeds); $('#ed-speeds').classList.toggle('on', editor.showSpeeds); if (editor.showSpeeds) toast(t('speedsTip'), 3200); });
-$('#ed-open-left').addEventListener('click', () => { $('#ed-left').classList.toggle('open'); $('#ed-right').classList.remove('open'); });
-$('#ed-open-right').addEventListener('click', () => { $('#ed-right').classList.toggle('open'); $('#ed-left').classList.remove('open'); });
+for (const s of ['left', 'right']) $('#ed-open-' + s).addEventListener('click', () => openSide($('#ed-' + s).classList.contains('open') ? null : s));
 $('#ed-back').addEventListener('click', () => { saveCurrent(true); leaveRoom(); show('home'); });
 $('#ed-name').addEventListener('change', (e) => {
   const n = cleanRoomName(e.target.value);
@@ -554,14 +630,50 @@ function setViewing(on) {
 }
 $('#ed-editmode').addEventListener('click', () => setViewing(!$('#editor').classList.contains('viewing')));
 $('#ed-backtoedit').addEventListener('click', () => setViewing(false));
-$$('#ed-select [data-sel]').forEach((b) => b.addEventListener('click', () => {
-  const k = b.dataset.sel;
+function selected(k) {
   if (k === 'rotL') editor.rotateSelected(-Math.PI / 8);
   if (k === 'rotR') editor.rotateSelected(Math.PI / 8);
   if (k === 'small') editor.scaleSelected(1 / 1.15);
   if (k === 'big') editor.scaleSelected(1.15);
+  if (k === 'copy') editor.duplicateSelected();
   if (k === 'del') editor.deleteSelected();
-}));
+}
+$$('#ed-select [data-sel]').forEach((b) => b.addEventListener('click', () => selected(b.dataset.sel)));
+// the keyboard in the editor (the same as the buttons, whose titles name the keys)
+addEventListener('keydown', (e) => {
+  if (screen !== 'editor' || busyN || !$modal.hidden || e.target.matches?.('input, select, textarea')) return;
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key, mod = e.metaKey || e.ctrlKey;
+  const did = (f) => { e.preventDefault(); f(); };
+  if (mod) {
+    if (key === 'z') did(() => (e.shiftKey ? editor.redo() : editor.undo()));
+    else if (key === 'y') did(() => editor.redo());
+    else if (key === 'd' && editor.selected) did(() => selected('copy'));
+    return;
+  }
+  if (e.altKey) return;
+  const step = e.shiftKey ? 0.2 : 0.08;
+  switch (key) {
+    case 'Escape':
+      did(() => {
+        if ($('#editor').classList.contains('viewing')) setViewing(false);
+        else if ($$('.side.open').length) openSide(null);
+        else if (editor.selected) editor.select(null);
+        else if (editor.tool !== 'move' && !editor.readOnly) setTool('move');
+      });
+      break;
+    case 'Delete': case 'Backspace': if (editor.selected) did(() => selected('del')); break;
+    case 'r': if (editor.selected) did(() => selected(e.shiftKey ? 'rotL' : 'rotR')); break;
+    case '+': case '=': did(() => (editor.selected ? selected('big') : editor.zoomBy(1 / 1.2))); break;
+    case '-': case '_': did(() => (editor.selected ? selected('small') : editor.zoomBy(1.2))); break;
+    case 'v': did(() => $('#ed-view').click()); break;
+    case 'f': did(() => editor.frame()); break;
+    case 'ArrowLeft': did(() => editor.nudge(-step, 0)); break;
+    case 'ArrowRight': did(() => editor.nudge(step, 0)); break;
+    case 'ArrowUp': did(() => editor.nudge(0, -step)); break;
+    case 'ArrowDown': did(() => editor.nudge(0, step)); break;
+    default:
+  }
+});
 
 // the road pieces palette, with little drawings of each piece
 (function piecesUi() {
@@ -1052,11 +1164,11 @@ function askRoom() {
   let access = ['public', 'password', 'private'].includes(keep.get('cm-room-access')) ? keep.get('cm-room-access') : 'public';
   modal(`<h2>➕ <span data-t="createRoom"></span></h2>
     <h3 data-t="roomName"></h3>
-    <input class="text-in" id="cr-name" maxlength="28" value="${esc(cleanRoomName(t('roomOf', { name: profile.name })))}">
+    <input class="text-in" id="cr-name" data-enter maxlength="28" value="${esc(cleanRoomName(t('roomOf', { name: profile.name })))}">
     <h3 data-t="whoCanJoin"></h3>
     ${accessChips(access)}
     <p class="note" id="cr-hint"></p>
-    <input class="text-in" id="cr-pass" maxlength="20" autocomplete="off" data-tp="password" hidden>
+    <input class="text-in" id="cr-pass" data-enter maxlength="20" autocomplete="off" data-tp="password" hidden>
     ${here ? '' : `<h3 data-t="pickCircuit"></h3><select class="text-in" id="cr-circuit">
       ${saves.map((q) => `<option value="s:${esc(q.id)}">${CITY[q.city] ? flagOf(CITY[q.city].cc) + ' ' : ''}${esc(q.name || t('untitled'))}</option>`).join('')}
       ${TEMPLATE_ORDER.map((id) => `<option value="t:${id}">${TEMPLATES[id].icon} ${esc(t('tpl_' + id))} (${esc(t('examples'))})</option>`).join('')}</select>`}
@@ -1421,7 +1533,8 @@ xr.onEnd = () => resize();
 
 // ---- the loop --------------------------------------------------------------------------------------
 
-let last = performance.now(), edDrawAt = 0, pauseDrawAt = 0;
+let last = performance.now(), edDrawAt = 0, pauseDrawAt = 0, homeDrawAt = 0, homeOwed = 0;
+const $modal = $('#modal');
 let boardT = 0;
 renderer.setAnimationLoop((now) => {
   // (real: what the race is owed, in full; dt: what the picture moves on by)
@@ -1445,7 +1558,9 @@ renderer.setAnimationLoop((now) => {
   // (something is being built or got ready: what is there now is not drawn, and the race does not run on)
   if (busyN) return;
   if (screen === 'home') {
-    globe.update(dt);
+    if (!$modal.hidden && now - homeDrawAt < 50) { homeOwed += dt; return; }
+    homeDrawAt = now;
+    globe.update(Math.min(0.1, dt + homeOwed)); homeOwed = 0;
     globe.render();
   } else if (screen === 'editor') {
     const active = editor.isActive ? editor.isActive(now) : true;
@@ -1561,6 +1676,12 @@ addEventListener('pageshow', (e) => { if (e.persisted && leftWithPage) { leftWit
 addEventListener('beforeunload', saveNow);
 addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+// (a race of one's own waits, paused, for whoever put the game away; a room's goes on)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden || screen !== 'race' || !racer.race || xr.on) return;
+  if (!racer.net && racer.race.phase === 'race' && !racer.me.finished) racer.pause(true);
+  silence();
+});
 export { newCircuit };
 // for automated checks: ?debug exposes the parts
 if (new URLSearchParams(location.search).has('debug')) window.__cm = { post, editor, racer, world, globe, xr, appInfo, get room() { return room; }, get current() { return current; }, startRace, setTool, showRules, renderer, perf, get tier() { return tier; }, set tier(v) { tier = v; applyTier(); } };

@@ -3,19 +3,19 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=699c2d9.12172035';
-import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=699c2d9.12172035';
-import { airOf } from './weather.js?v=699c2d9.12172035';
-import { makeSky, setSky } from './sky.js?v=699c2d9.12172035';
-import { crowdSpots, crowdMeshes } from './crowd.js?v=699c2d9.12172035';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=699c2d9.12172035';
-import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=699c2d9.12172035';
-import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=699c2d9.12172035';
-import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=699c2d9.12172035';
-import { CITY, BIOMES } from './cities.js?v=699c2d9.12172035';
-import { propModel } from './props.js?v=699c2d9.12172035';
-import { zonesOf, barrierRuns, standsOf, STAND } from './sim.js?v=699c2d9.12172035';
-import { racingLine, speedProfile } from './line.js?v=699c2d9.12172035';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=826cd08.12221745';
+import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=826cd08.12221745';
+import { airOf } from './weather.js?v=826cd08.12221745';
+import { makeSky, setSky } from './sky.js?v=826cd08.12221745';
+import { crowdSpots, crowdMeshes } from './crowd.js?v=826cd08.12221745';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=826cd08.12221745';
+import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=826cd08.12221745';
+import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=826cd08.12221745';
+import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=826cd08.12221745';
+import { CITY, BIOMES } from './cities.js?v=826cd08.12221745';
+import { propModel } from './props.js?v=826cd08.12221745';
+import { zonesOf, barrierRuns, standsOf, STAND } from './sim.js?v=826cd08.12221745';
+import { racingLine, speedProfile } from './line.js?v=826cd08.12221745';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
@@ -31,6 +31,18 @@ const trackSig = (c) => { const { name, props, rules, ground, ...rest } = c; ret
 const groundSig = (c) => `${c.city}|${c.ground}`;
 const propsSig = (c) => JSON.stringify([c.city, c.props]);
 const weatherSig = (c) => `${c.rules.weather}|${c.rules.time}`;
+
+// The ground's grain (uv: 0..1 over the plot): the blades close by, and patches in two sizes, each turned its own
+// way, so that from high above no tile of the picture is seen to come again.
+const GRAIN = `uniform sampler2D detailMap;
+  vec3 grain(vec2 uv) {
+    vec3 fine = texture2D(detailMap, uv * 300.0).rgb;
+    vec3 mid = texture2D(detailMap, mat2(0.80, 0.60, -0.60, 0.80) * uv * 31.0).rgb;
+    vec3 wide = texture2D(detailMap, mat2(0.28, 0.96, -0.96, 0.28) * uv * 7.3 + 0.37).rgb;
+    return fine * (mid * 0.5 + wide * 0.5) * 4.0;
+  }
+`;
+const SUN_BUILD = 1400;   // m: how far off the sun stands while building (its shadows then cover the whole plot)
 
 // Module-level cached static materials/textures & PMREM environments
 const ENV_CACHE = new Map();
@@ -131,7 +143,7 @@ export class World {
     this.focus = null;
     this.pmrem = null;
     this.groundU = { time: { value: 0 } };
-    this.waterU = { ripples: { value: null }, time: { value: 0 }, cloud: { value: 0 }, rough: { value: 1 } };
+    this.waterU = { ripples: { value: null }, time: { value: 0 }, cloud: { value: 0 }, rough: { value: 1 }, toy: { value: 1 } };   // (toy: 1 while building, 0 in a race)
     this.layers = {};
     for (const k of ['sky', 'ground', 'road', 'props', 'live', 'stands', 'crowd', 'cars', 'fx', 'editor']) {
       this.layers[k] = new THREE.Group();
@@ -223,8 +235,7 @@ export class World {
     const W = this.air;
     this.sunDir.set(W.lightDir[0], W.lightDir[1], W.lightDir[2]);
     if (this.look !== 'race') {
-      this.sun.target.position.set(0, 0, 0);
-      this.sun.position.set(this.sunDir.x * 600, this.sunDir.y * 600, this.sunDir.z * 600);
+      this.sunOverPlot();
     }
     this.sun.intensity = W.sun; this.sun.color.setRGB(W.sunCol[0], W.sunCol[1], W.sunCol[2]);
     this.hemi.intensity = W.hemi + f * 3.2;
@@ -387,9 +398,9 @@ export class World {
       Object.assign(sh.uniforms, { detailMap: { value: groundDetail() }, bedCol: { value: new THREE.Color(GROUND_COL[GROUND.water]) } });
       // (bed: how far under water each point of the ground is, 0 on land)
       sh.vertexShader = 'attribute float bed;\nvarying float vBed;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBed = bed;');
-      sh.fragmentShader = 'uniform sampler2D detailMap;\nuniform vec3 bedCol;\nvarying float vBed;\n' + sh.fragmentShader
+      sh.fragmentShader = GRAIN + 'uniform vec3 bedCol;\nvarying float vBed;\n' + sh.fragmentShader
         .replace('#include <map_fragment>', `#include <map_fragment>
-          vec3 det = texture2D(detailMap, vMapUv * 300.0).rgb * texture2D(detailMap, vMapUv * 37.0).rgb * 4.0;
+          vec3 det = grain(vMapUv);
           diffuseColor.rgb = mix(diffuseColor.rgb, bedCol, clamp(vBed, 0.0, 1.0)) * det;`);
     };
     // the plot: 5×5 frustum-cullable tiles of height points (225 / 5 = 45 quads per tile)
@@ -428,8 +439,20 @@ export class World {
       this.waterMesh = null;
     }
     // the land beyond the plot, and the sea where the city has one
-    const beyondMat = new THREE.MeshStandardMaterial({ color: natural(this.biome.ground, -0.22, -0.14), roughness: 1 });
-    const beyond = new THREE.Mesh(new THREE.RingGeometry(PLOT * 0.7, 2600, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), beyondMat);
+    // (the plot's own grass, mirrored at its edge, so that no line shows where the plot ends)
+    const small = document.createElement('canvas'); small.width = small.height = 512;
+    { const x = small.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(this._baseCan, 0, 0, 512, 512); }
+    const beyondTex = new THREE.CanvasTexture(small);
+    beyondTex.colorSpace = THREE.SRGBColorSpace; beyondTex.wrapS = beyondTex.wrapT = THREE.MirroredRepeatWrapping; beyondTex.anisotropy = 8;
+    const beyondMat = new THREE.MeshStandardMaterial({ map: beyondTex, roughness: 0.95, metalness: 0 });
+    beyondMat.onBeforeCompile = (sh) => {
+      sh.uniforms.detailMap = { value: groundDetail() };
+      sh.fragmentShader = GRAIN + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= grain(vMapUv);');
+    };
+    const beyondGeo = new THREE.RingGeometry(PLOT * 0.7, 2600, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2);
+    { const P = beyondGeo.attributes.position, U = beyondGeo.attributes.uv; for (let i = 0; i < P.count; i++) U.setXY(i, (P.getX(i) + HALF) / PLOT, (HALF - P.getZ(i)) / PLOT); }
+    const beyond = new THREE.Mesh(beyondGeo, beyondMat);
+    beyond.receiveShadow = true;
     beyond.position.y = -WATER_DROP - 0.2;
     beyond.userData.own = true; beyond.userData.ownMat = true;
     this.layers.ground.add(beyond);
@@ -447,8 +470,9 @@ export class World {
     if (w === 'W') seaRect(-HALF - far / 2 + band, 0, far, far * 2);
     if (w === 'E') seaRect(HALF + far / 2 - band, 0, far, far * 2);
     if (w === 'river') {
-      const z = (GRID * 0.88 + 0.5) * (PLOT / GRID) - HALF;
-      seaRect(-HALF - far / 2, z, far, 75); seaRect(HALF + far / 2, z, far, 75);
+      // (from where the river leaves the plot at each side: newCircuit in circuit.js draws it)
+      const at = (i) => (Math.round(GRID * 0.88 + Math.sin(i * 0.12) * 3) + 0.5) * (PLOT / GRID) - HALF, wide = 5 * (PLOT / GRID);
+      seaRect(-HALF - far / 2, at(0), far, wide); seaRect(HALF + far / 2, at(GRID - 1), far, wide);
     }
     if (w === 'bay') seaRect(HALF + far / 2 - 150, HALF + far / 2 - 150, far, far);
     this.shapeGround();
@@ -534,12 +558,14 @@ export class World {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDeep = depth; vWat = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform sampler2D ripples; uniform float time, cloud, rough;
+          uniform sampler2D ripples; uniform float time, cloud, rough, toy;
           varying float vDeep; varying vec3 vWat;`)
         .replace('#include <map_fragment>', `
           float deep = smoothstep(0.0, 2.4, vDeep);
           vec3 wc = mix(vec3(0.075, 0.30, 0.33), vec3(0.012, 0.085, 0.17), deep);
-          wc = mix(wc, vec3(0.085, 0.125, 0.145), (0.35 + 0.65 * deep) * cloud);
+          // (from high above, while building, it is seen straight down and mirrors no sky: a blue of its own)
+          wc = mix(wc, mix(vec3(0.16, 0.56, 0.60), vec3(0.030, 0.26, 0.46), deep), toy);
+          wc = mix(wc, vec3(0.085, 0.125, 0.145), (0.35 + 0.65 * deep) * cloud * (1.0 - 0.5 * toy));
           vec3 broad = texture2D(ripples, vWat.xz * 0.0031 + time * 0.0007).rgb;
           wc *= 0.78 + broad.r * 0.44;
           // the shore: foam in a broken line that breathes in and out
@@ -583,6 +609,7 @@ export class World {
     const T = this.T = land.T;
     this.terrain = land.terrain;
     this.sig.track = trackSig(c);
+    this.shadeAgain();
     this.shapeGround();
     this.settleProps();
     if (!T) { this.runs = []; this.standSig = null; this.buildStands(); this.buildCrowd(); return; }   // (no road: no tribunes, nobody watching)
@@ -1369,6 +1396,7 @@ export class World {
     this.markShadows('props'); this.markShadows('live');
     // (a tribune gives way to what is put where it stood, and comes back when that is gone)
     if (this.buildStands()) this.buildCrowd();
+    this.shadeAgain();
   }
 
   // the ground under a prop (a wall: under its middle); nothing sinks into a lake
@@ -1488,9 +1516,9 @@ export class World {
     this.layers.editor.visible = mode !== 'race';
     if (mode !== 'race') {
       for (const f of this.flagMeshes) f.visible = false;
-      this.sun.target.position.set(0, 0, 0);
-      this.sun.position.set(this.sunDir.x * 600, this.sunDir.y * 600, this.sunDir.z * 600);
+      this.sunOverPlot();
     }
+    this.waterU.toy.value = mode === 'race' ? 0 : 1;
     if (was !== mode) this.buildCrowd();
     // (back from a race whose weather turned: the editor's picture of a changing sky again, not the last shower)
     if (was === 'race' && mode !== 'race' && this.weather === 'changing' && this.sky) this.setWeather('changing', this.time);
@@ -1511,16 +1539,30 @@ export class World {
     // (a race that steps down a level sheds spectators too)
     if (this.quality.crowd !== crowd && this.look === 'race') this.buildCrowd();
   }
+  // While building the sun stands still over the plot, and its shadows with it: they are drawn once, and again only
+  // when something is built or moved (shadeAgain), not on every frame. (Not for the table in a headset: xr.js.)
+  sunOverPlot() {
+    this.sun.target.position.set(0, 0, 0);
+    this.sun.position.copy(this.sunDir).multiplyScalar(SUN_BUILD);
+    this.shadeAgain();
+  }
+  shadeAgain() { if (this.look !== 'race') this.renderer.shadowMap.needsUpdate = true; }
   applyShadows() {
-    const size = this.quality.shadows, on = this.look === 'race' && size > 0;
+    const race = this.look === 'race', on = this.quality.shadows > 0 && !this.onTable;
+    // (the whole plot in one picture needs a large one)
+    const size = race || !on ? this.quality.shadows : Math.max(2048, this.quality.shadows);
     if (on && this.sun.shadow.mapSize.x !== size) {
       this.sun.shadow.mapSize.set(size, size);
       if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
     }
     const c = this.sun.shadow.camera;
-    c.left = -70; c.right = 70; c.top = 70; c.bottom = -70; c.near = 400; c.far = 820;
+    const r = race ? 70 : HALF * 1.36;
+    c.left = -r; c.right = r; c.top = r; c.bottom = -r; c.near = race ? 400 : SUN_BUILD - 760; c.far = race ? 820 : SUN_BUILD + 760;
     c.updateProjectionMatrix();
+    this.sun.shadow.normalBias = race ? 0.03 : 0.5;
     this.sun.castShadow = on;
+    this.renderer.shadowMap.autoUpdate = race;
+    this.shadeAgain();
   }
   // what casts and takes shadows
   markShadows(layer) {
