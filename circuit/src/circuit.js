@@ -20,14 +20,16 @@
 //   rules,                                rules.js
 //   seed,
 // }
-import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=81d4137.12222058';
-import { CITY, BIOMES } from './cities.js?v=81d4137.12222058';
-import { makeRules, sanitizeRules } from './rules.js?v=81d4137.12222058';
-import { cleanRoomName, cleanPlayerName } from './names.js?v=81d4137.12222058';
+import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=b1a16dc.12222210';
+import { CITY, BIOMES } from './cities.js?v=b1a16dc.12222210';
+import { makeRules, sanitizeRules } from './rules.js?v=b1a16dc.12222210';
+import { cleanRoomName, cleanPlayerName } from './names.js?v=b1a16dc.12222210';
 
 export const GRID = 60;               // ground cells per side
 export const CELL = PLOT / GRID;      // 15 m
-export const GROUND = { grass: 0, water: 1, sand: 2, gravel: 3, plaza: 4, flowers: 5 };
+// (grass: the city's own ground, whatever that is there. lawn: green grass where the land is not green by itself;
+// a car finds it the same, and a version that does not know it shows the city's ground)
+export const GROUND = { grass: 0, water: 1, sand: 2, gravel: 3, plaza: 4, flowers: 5, lawn: 6 };
 export const GROUND_NAMES = Object.keys(GROUND);
 
 // what can stand on the plot: footprint radius for collisions and spacing

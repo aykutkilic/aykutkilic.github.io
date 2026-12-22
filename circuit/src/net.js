@@ -56,12 +56,12 @@
 // The broker is only the matchmaker: it is needed while someone joins, and a phone drops it whenever the
 // game is not in front (the host has gone to WhatsApp to send the invite). So losing it never ends a
 // room: the players already in stay connected to each other, and the host goes back to it by itself.
-import { cleanPlayerName, cleanTeamName, cleanNumber, cleanRoomName } from './names.js?v=81d4137.12222058';
-import { iceServers } from './cloud.js?v=81d4137.12222058';
-import { LobbyLink } from './lobby.js?v=81d4137.12222058';
-import { encodeCircuit, decodeCircuit } from './circuit.js?v=81d4137.12222058';
-import { COMPOUNDS } from './rules.js?v=81d4137.12222058';
-import { ClockSync } from './netclock.js?v=81d4137.12222058';
+import { cleanPlayerName, cleanTeamName, cleanNumber, cleanRoomName } from './names.js?v=b1a16dc.12222210';
+import { iceServers } from './cloud.js?v=b1a16dc.12222210';
+import { LobbyLink } from './lobby.js?v=b1a16dc.12222210';
+import { encodeCircuit, decodeCircuit } from './circuit.js?v=b1a16dc.12222210';
+import { COMPOUNDS } from './rules.js?v=b1a16dc.12222210';
+import { ClockSync } from './netclock.js?v=b1a16dc.12222210';
 
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';

@@ -1,7 +1,26 @@
 {
   "app": "Circuit Maker",
-  "upTo": "2ce501ea9ec7c182f73d3c31c6f622abd96113a7",
+  "upTo": "4b5ffa20a4835a9745c9997c9c8fbd1ff65ea522",
   "entries": [
+    {
+      "date": "2026-12-22",
+      "at": "2026-12-22T22:10:44.848Z",
+      "commit": "4b5ffa20a4835a9745c9997c9c8fbd1ff65ea522",
+      "features": [],
+      "changes": [
+        "You can now paint green grass where the land is not naturally green, and it drives like any other grass.",
+        "The eraser now rubs out painted ground, bringing back the city's own ground, including rivers and sea.",
+        "Drawings and markings on the ground are now hidden behind buildings."
+      ],
+      "improvements": [
+        "The ground brush now shows your paint straight away, in its own colour with a bright rim, even on water.",
+        "The ground brush now previews what it will paint before you press.",
+        "A brush stroke that changes nothing no longer adds a step to undo."
+      ],
+      "fixes": [
+        "Quick strokes with the ground brush no longer leave gaps."
+      ]
+    },
     {
       "date": "2026-12-22",
       "at": "2026-12-22T20:58:47.969Z",

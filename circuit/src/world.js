@@ -3,25 +3,34 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=81d4137.12222058';
-import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=81d4137.12222058';
-import { airOf } from './weather.js?v=81d4137.12222058';
-import { makeSky, setSky } from './sky.js?v=81d4137.12222058';
-import { crowdSpots, crowdMeshes } from './crowd.js?v=81d4137.12222058';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=81d4137.12222058';
-import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=81d4137.12222058';
-import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=81d4137.12222058';
-import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=81d4137.12222058';
-import { CITY, BIOMES } from './cities.js?v=81d4137.12222058';
-import { propModel } from './props.js?v=81d4137.12222058';
-import { zonesOf, barrierRuns, standsOf, STAND } from './sim.js?v=81d4137.12222058';
-import { racingLine, speedProfile } from './line.js?v=81d4137.12222058';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=b1a16dc.12222210';
+import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=b1a16dc.12222210';
+import { airOf } from './weather.js?v=b1a16dc.12222210';
+import { makeSky, setSky } from './sky.js?v=b1a16dc.12222210';
+import { crowdSpots, crowdMeshes } from './crowd.js?v=b1a16dc.12222210';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=b1a16dc.12222210';
+import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=b1a16dc.12222210';
+import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=b1a16dc.12222210';
+import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=b1a16dc.12222210';
+import { CITY, BIOMES } from './cities.js?v=b1a16dc.12222210';
+import { propModel } from './props.js?v=b1a16dc.12222210';
+import { zonesOf, barrierRuns, standsOf, STAND, groundUnder } from './sim.js?v=b1a16dc.12222210';
+import { racingLine, speedProfile } from './line.js?v=b1a16dc.12222210';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
 
-// the painted ground types, in natural colours (1 water, 2 sand, 3 gravel, 4 plaza, 5 grass)
-const GROUND_COL = { 1: '#1d4552', 2: '#cdbb8e', 3: '#8f8a82', 4: '#b8b3aa', 5: '#5f8f45' };
+// the painted ground types, in natural colours (1 water: its bed, 2 sand, 3 gravel, 4 plaza, 5 flowers, 6 lawn)
+const GROUND_COL = { 1: '#1d4552', 2: '#cdbb8e', 3: '#8f8a82', 4: '#b8b3aa', 5: '#5f8f45', 6: '#5f8f45' };
+// What the ground brush has been over, shown before anything is built: on the ground itself, in the colour it will
+// have and with a bright rim, so it follows the land and stands behind what is in front of it. (x: covered, y: rim)
+const LIVE = `uniform sampler2D liveMap; uniform vec3 liveCol; uniform float live, liveDry;
+  vec2 brushed(vec2 uv) {
+    // (only on the plot: the sea goes on beyond it)
+    float c = uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0 ? 0.0 : texture2D(liveMap, uv).r;
+    return vec2(smoothstep(0.35, 0.65, c), 1.0 - smoothstep(0.0, 0.36, abs(c - 0.5))) * vec2(live, min(1.0, live * 1.5));
+  }
+`;
 // a cartoon colour, calmed down to something that could be real
 function natural(hex, ds = -0.2, dl = -0.1) { return '#' + new THREE.Color(hex).offsetHSL(0, ds, dl).getHexString(); }
 
@@ -146,6 +155,11 @@ export class World {
     this.pmrem = null;
     this.groundU = { time: { value: 0 } };
     this.waterU = { ripples: { value: null }, time: { value: 0 }, cloud: { value: 0 }, rough: { value: 1 }, toy: { value: 1 } };   // (toy: 1 while building, 0 in a race)
+    // (two points to a cell, so its corners are only a little round)
+    const live = new THREE.DataTexture(new Uint8Array(GRID * GRID * 4), GRID * 2, GRID * 2, THREE.RedFormat);
+    live.magFilter = live.minFilter = THREE.LinearFilter; live.needsUpdate = true;
+    this.liveU = { liveMap: { value: live }, liveCol: { value: new THREE.Color() }, live: { value: 0 }, liveDry: { value: 0 } };
+    this.brushGoes = 0;
     this.layers = {};
     for (const k of ['sky', 'ground', 'road', 'props', 'live', 'stands', 'crowd', 'cars', 'fx', 'editor']) {
       this.layers[k] = new THREE.Group();
@@ -339,14 +353,13 @@ export class World {
     const cctx = this._cellCan.getContext('2d');
     cctx.clearRect(0, 0, GRID * 2, GRID * 2);
     let hasPainted = false;
-    const grassCol = natural('#5f8f45', 0, 0);
     for (let j = 0; j < GRID; j++) {
       const row = j * GRID;
       for (let i = 0; i < GRID; i++) {
         const v = g[row + i];
         if (!v || v === GROUND.water) continue;
         hasPainted = true;
-        cctx.fillStyle = v === GROUND.grass ? grassCol : GROUND_COL[v];
+        cctx.fillStyle = GROUND_COL[v];
         cctx.fillRect(i * 2, j * 2, 2, 2);
       }
     }
@@ -397,13 +410,15 @@ export class World {
     const gm = this.groundMat = new THREE.MeshStandardMaterial({ map: this.groundTex, roughness: 0.95, metalness: 0, side: THREE.FrontSide });
     gm.userData.ownMat = true;
     gm.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { detailMap: { value: groundDetail() }, bedCol: { value: new THREE.Color(GROUND_COL[GROUND.water]) } });
+      Object.assign(sh.uniforms, { detailMap: { value: groundDetail() }, bedCol: { value: new THREE.Color(GROUND_COL[GROUND.water]) } }, this.liveU);
       // (bed: how far under water each point of the ground is, 0 on land)
       sh.vertexShader = 'attribute float bed;\nvarying float vBed;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBed = bed;');
-      sh.fragmentShader = GRAIN + 'uniform vec3 bedCol;\nvarying float vBed;\n' + sh.fragmentShader
+      sh.fragmentShader = GRAIN + LIVE + 'uniform vec3 bedCol;\nvarying float vBed;\n' + sh.fragmentShader
         .replace('#include <map_fragment>', `#include <map_fragment>
           vec3 det = grain(vMapUv);
-          diffuseColor.rgb = mix(diffuseColor.rgb, bedCol, clamp(vBed, 0.0, 1.0)) * det;`);
+          diffuseColor.rgb = mix(diffuseColor.rgb, bedCol, clamp(vBed, 0.0, 1.0));
+          vec2 br = live > 0.0 ? brushed(vec2(vMapUv.x, 1.0 - vMapUv.y)) : vec2(0.0);
+          diffuseColor.rgb = mix(mix(diffuseColor.rgb, liveCol, br.x) * det, vec3(1.0), br.y * 0.75);`);
     };
     // the plot: 5×5 frustum-cullable tiles of height points (225 / 5 = 45 quads per tile)
     {
@@ -554,14 +569,15 @@ export class World {
     if (!this.waterU.ripples.value) this.waterU.ripples.value = waterNormal();
     const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.05, metalness: 0, transparent: clear });
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.waterU);
+      Object.assign(sh.uniforms, this.waterU, this.liveU);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float depth;\nvarying float vDeep;\nvarying vec3 vWat;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDeep = depth; vWat = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform sampler2D ripples; uniform float time, cloud, rough, toy;
-          varying float vDeep; varying vec3 vWat;`)
+          varying float vDeep; varying vec3 vWat;
+          ${LIVE}`)
         .replace('#include <map_fragment>', `
           float deep = smoothstep(0.0, 2.4, vDeep);
           vec3 wc = mix(vec3(0.075, 0.30, 0.33), vec3(0.012, 0.085, 0.17), deep);
@@ -575,7 +591,13 @@ export class World {
           float lap = sin(vDeep * 13.0 - time * 1.1 + broad.g * 14.0);
           float foam = (1.0 - smoothstep(0.02, 0.5, vDeep)) * smoothstep(0.55, 0.95, fine.r * 0.75 + lap * 0.22 + (1.0 - smoothstep(0.0, 0.16, vDeep)) * 0.4);
           diffuseColor.rgb = mix(wc, vec3(0.9, 0.94, 0.95), foam * 0.85);
-          ${clear ? 'diffuseColor.a = mix(mix(0.5, 0.94, smoothstep(0.0, 1.5, vDeep)), 1.0, foam);' : ''}`)
+          ${clear ? 'diffuseColor.a = mix(mix(0.5, 0.94, smoothstep(0.0, 1.5, vDeep)), 1.0, foam);' : ''}
+          if (live > 0.0) {
+            // (land painted over water: the water is gone there at once. Water over water: its rim is seen)
+            vec2 br = brushed(vWat.xz / ${PLOT.toFixed(1)} + 0.5);
+            if (liveDry > 0.5 && br.x > 0.3) discard;
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), br.y * 0.75);
+          }`)
         .replace('#include <normal_fragment_maps>', `
           // (flat water: the ripples tilt its upward normal, two sets crossing)
           vec2 r1 = texture2D(ripples, vWat.xz * 0.023 + time * vec2(0.0042, 0.0026)).xy - 0.5;
@@ -588,6 +610,21 @@ export class World {
 
   // the ground's height at a plot point (what stands on the plot stands on this)
   heightAt(x, y) { return groundH(this.terrain, x, y); }
+
+  // the brush over these cells of the ground (1: covered) with this type; strength: under 1 for what a press would do
+  showBrush(cells, type, strength = 1) {
+    const U = this.liveU, px = U.liveMap.value.image.data, n = GRID * 2;
+    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
+      const v = cells[j * GRID + i] ? 255 : 0, k = (j * n + i) * 2;
+      px[k] = px[k + 1] = px[k + n] = px[k + n + 1] = v;
+    }
+    U.liveMap.value.needsUpdate = true;
+    U.liveCol.value.set(type === GROUND.water ? '#2a86ad' : type === GROUND.grass ? natural(this.biome.ground) : GROUND_COL[type]);
+    U.liveDry.value = type === GROUND.water ? 0 : 1;
+    U.live.value = strength; this.brushGoes = 0;
+  }
+  // (fade: the ground is painted now, and the light on it goes out)
+  hideBrush(fade = false) { if (fade) this.brushGoes = this.liveU.live.value / 0.35; else { this.liveU.live.value = 0; this.brushGoes = 0; } }
 
   // repaint after the brush (cheap: the canvas only)
   repaintGround(decoded = null, sync = false) {
@@ -1402,6 +1439,8 @@ export class World {
   }
 
   // the ground under a prop (a wall: under its middle); nothing sinks into a lake
+  // the top of what one could draw on there: the ground, the water, a road and a bridge's deck
+  topAt(x, y) { const g = this.propGround({ x, y }); return this.T ? Math.max(g, groundUnder(this, x, y, 0, 1e9)) : g; }
   propGround(p) {
     const x = (p.x + (p.x2 ?? p.x)) / 2, y = (p.y + (p.y2 ?? p.y)) / 2;
     return Math.max(this.heightAt(x, y), waterAt(this.terrain, x, y) ?? -Infinity);
@@ -1587,6 +1626,7 @@ export class World {
 
   update(dt, race = null) {
     this.t += dt;
+    if (this.brushGoes) { const U = this.liveU.live; U.value = Math.max(0, U.value - this.brushGoes * dt); if (!U.value) this.brushGoes = 0; }
     for (let i = 0; i < this.animated.length; i++) {
       const o = this.animated[i];
       if (o.userData.spin) o.rotation.z += o.userData.spin * dt;

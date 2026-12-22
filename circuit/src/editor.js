@@ -4,13 +4,13 @@
 // The editor changes the circuit object and asks the world to rebuild only
 // what changed; every finished change goes on the undo list and is reported
 // through onChange (autosave, the room's guests).
-import { THREE, basic, mat } from './gfx.js?v=81d4137.12222058';
-import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, PITS, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=81d4137.12222058';
-import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=81d4137.12222058';
-import { propModel } from './props.js?v=81d4137.12222058';
-import { TEMPLATES } from './templates.js?v=81d4137.12222058';
-import { CITY, BIOMES } from './cities.js?v=81d4137.12222058';
-import { speedMarks, straightZones } from './line.js?v=81d4137.12222058';
+import { THREE, basic, mat } from './gfx.js?v=b1a16dc.12222210';
+import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, PITS, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=b1a16dc.12222210';
+import { decodeGround, encodeGround, paint, groundAt, cityGround, GRID, CELL, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=b1a16dc.12222210';
+import { propModel } from './props.js?v=b1a16dc.12222210';
+import { TEMPLATES } from './templates.js?v=b1a16dc.12222210';
+import { CITY, BIOMES } from './cities.js?v=b1a16dc.12222210';
+import { speedMarks, straightZones } from './line.js?v=b1a16dc.12222210';
 
 // (drawn by dragging, and begun on top of things as well)
 const PENS = new Set(['draw', 'wall', 'pitlane', 'szone']);
@@ -24,21 +24,29 @@ const glowMat = (color, opacity) => new THREE.MeshBasicMaterial({
   color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
 });
-// a flat band along a line (ring: its end joins its beginning)
-function ribbon(line, half, ring) {
-  const n = line.length, pos = new Float32Array(n * 6), idx = [], g = new THREE.BufferGeometry();
+// a flat band of n steps (ring: its end joins its beginning); edge(i, side): a point of its left (-1) or right (1)
+// edge, as [x, height, y]
+function ribbon(n, ring, edge) {
+  const pos = new Float32Array(n * 6), idx = [], g = new THREE.BufferGeometry();
   for (let i = 0; i < n; i++) {
-    const a = line[ring ? (i + n - 1) % n : Math.max(0, i - 1)], b = line[ring ? (i + 1) % n : Math.min(n - 1, i + 1)];
-    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = (-dy / l) * half, ny = (dx / l) * half;
-    pos.set([line[i][0] - nx, 1, line[i][1] - ny, line[i][0] + nx, 1, line[i][1] + ny], i * 6);
+    pos.set(edge(i, -1), i * 6); pos.set(edge(i, 1), i * 6 + 3);
     if (ring || i < n - 1) { const j = (i + 1) % n; idx.push(2 * i, 2 * i + 1, 2 * j, 2 * i + 1, 2 * j + 1, 2 * j); }
   }
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
   return g;
 }
-const bandMat = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthTest: false, depthWrite: false, toneMapped: false });
+// (the edges of a band along a line, so wide to each side, at the height h(x, y))
+const along = (line, half, h) => (i, side) => {
+  const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = (Math.hypot(dx, dy) || 1) / (half * side);
+  const x = line[i][0] - dy / l, y = line[i][1] + dx / l;
+  return [x, h(x, y), y];
+};
+// What is drawn on the ground lies on it: a little above, so that the ground does not show through, and behind
+// whatever stands in front of it. (Only what is to be taken hold of – dots, ➕ – and the speeds' labels are always on top.)
+const ON_GROUND = { depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }, LIFT = 0.5;
+const bandMat = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, toneMapped: false, ...ON_GROUND });
 const BAND = { hover: bandMat('#ffe88a', 0.55), sel: bandMat('#ffd84d', 0.8), erase: bandMat('#ff5a5a', 0.65) };
-const GLOW = { hover: glowMat('#fff3b0', 0.28), sel: glowMat('#ffe066', 0.5), erase: glowMat('#ff5a5a', 0.45), aim: glowMat('#ffffff', 0.38) };
+const GLOW = { hover: glowMat('#fff3b0', 0.28), sel: glowMat('#ffe066', 0.5), erase: glowMat('#ff5a5a', 0.45) };
 // (storage may be full or switched off: what is only a habit is then not remembered)
 const recall = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const remember = (k, v) => { try { localStorage.setItem(k, v); } catch { /* not remembered */ } };
@@ -79,7 +87,7 @@ export class Editor {
     }
     strokeGeo.setDrawRange(0, 0);
     this.strokeLine = new THREE.Mesh(strokeGeo, new THREE.ShaderMaterial({
-      uniforms: { fill: { value: new THREE.Color() }, rim: { value: new THREE.Color() } }, side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false,
+      uniforms: { fill: { value: new THREE.Color() }, rim: { value: new THREE.Color() } }, side: THREE.DoubleSide, transparent: true, ...ON_GROUND,
       vertexShader: 'attribute float side; varying float vS; void main() { vS = side; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: 'uniform vec3 fill, rim; varying float vS; void main() { float e = smoothstep(0.74, 0.80, abs(vS)); gl_FragColor = vec4(mix(fill, rim, e), 0.92);\n#include <colorspace_fragment>\n}',
     }));
@@ -88,8 +96,8 @@ export class Editor {
     this.strokeLine.frustumCulled = false;
     this.strokeLine.visible = false;
     this.overlay.add(this.strokeLine);
-    // where the mouse would paint, plant or tap: a ring on the ground, and what would be placed, see-through
-    this.aim = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthTest: false, depthWrite: false, toneMapped: false }));
+    // where the mouse would plant or tap: a ring on the ground, and in it what would be placed
+    this.aim = new THREE.Mesh(new THREE.BufferGeometry(), bandMat('#ffffff', 0.95));
     this.aim.renderOrder = 10; this.aim.visible = false; this.aim.raycast = () => {};
     this.overlay.add(this.aim);
     this.preview = null;
@@ -124,7 +132,8 @@ export class Editor {
       const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
       this.plusMat = new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true, toneMapped: false });
     }
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 40).rotateX(-Math.PI / 2), basic('#ffd23b', { transparent: true, opacity: 0.9, depthTest: false }));
+    this._cells = new Uint8Array(GRID * GRID);
+    this.ring = new THREE.Mesh(new THREE.BufferGeometry(), bandMat('#ffd23b', 0.95));
     this.ring.renderOrder = 10;
     this.ring.visible = false;
     this.overlay.add(this.ring);
@@ -175,7 +184,7 @@ export class Editor {
   touchActivity() { this._lastAct = performance.now(); }
   resize() { this._rect = this.el ? this.el.getBoundingClientRect() : null; this._lastHandleS = -1; this.touchActivity(); }
   rect() { return this._rect || (this._rect = this.el.getBoundingClientRect()); }
-  isActive(now = performance.now()) { return !!(this.spin || this.camGoal || this.pitchGoal || this.selected || now - this._lastAct < 600); }
+  isActive(now = performance.now()) { return !!(this.spin || this.camGoal || this.pitchGoal || this.selected || this.world.brushGoes || now - this._lastAct < 600); }
 
   // change something, rebuild what it touched, remember it for undo
   change(what, f) {
@@ -515,6 +524,15 @@ export class Editor {
     if (this.isOpen()) return nearestOnLine({ xy: openLine(t.pts, t.smooth) }, p.x, p.y).d < half;
     return !!this.world.T && nearest(this.world.T, p.x, p.y).d < half;
   }
+  // where something drawn on the ground (or on the water) lies there
+  above(x, y) { return this.world.propGround({ x, y }) + LIFT; }
+  // a ring on the ground round a place, so many pixels wide however far off the camera is
+  layRing(m, x, y, r, px, h = -Infinity) {
+    const w = clamp(this.fingers(px) / r, 0.04, 0.6);
+    if (Math.abs(w - (m.userData.w || 0)) > w * 0.12) { m.geometry.dispose(); m.geometry = new THREE.RingGeometry(1, 1 + w, 56).rotateX(-Math.PI / 2); m.userData.w = w; }
+    for (let k = 0; k < 8; k++) h = Math.max(h, this.above(x + Math.cos(k * 0.785) * r, y + Math.sin(k * 0.785) * r));
+    m.scale.setScalar(r); m.position.set(x, h, y);
+  }
   // so many of the screen's pixels in metres on the plot
   fingers(px) { return (px * 2 * Math.tan((this.world.camera.fov * Math.PI) / 360) * this.cam.dist) / (this.rect().height || 700); }
   lightRoad() {
@@ -522,7 +540,9 @@ export class Editor {
     m.visible = !!line;
     if (!line) { if (on) { this.roadHeld = this.roadHover = false; if (this.onSelect) this.onSelect(this.selected); } return; }
     m.geometry.dispose();
-    m.geometry = ribbon(line, (this.circuit.track.width || DEFAULT_WIDTH) / 2 + 1, !this.isOpen());
+    const T = !this.isOpen() && this.world.T, half = (this.circuit.track.width || DEFAULT_WIDTH) / 2 + 1;
+    m.geometry = T ? ribbon(T.n, true, (i, s) => [T.x[i] + T.nx[i] * half * s, surfaceH(T, i, half * s) + LIFT, T.y[i] + T.ny[i] * half * s])
+      : ribbon(line.length, false, along(line, half, (x, y) => this.above(x, y)));
     m.material.opacity = this.roadHeld ? 0.55 : 0.28;
   }
   placeRing() {
@@ -531,8 +551,7 @@ export class Editor {
     this.setGlow('sel', p);
     if (!p) return;
     const r = footprint(p) + 2;
-    this.ring.scale.setScalar(r);
-    this.ring.position.set(p.t === 'wall' ? (p.x + p.x2) / 2 : p.x, 0.6, p.t === 'wall' ? (p.y + p.y2) / 2 : p.y);
+    this.layRing(this.ring, p.t === 'wall' ? (p.x + p.x2) / 2 : p.x, p.t === 'wall' ? (p.y + p.y2) / 2 : p.y, r, 3);
   }
   // (a wall is its two ends: they go round its middle, or away from it)
   turnWall(p, a, k) {
@@ -622,6 +641,7 @@ export class Editor {
     const s = c.dist / 90;
     if (Math.abs(s - this._lastHandleS) > 1e-4) {
       this._lastHandleS = s;
+      if (this.selected) this.placeRing();      // (its ring keeps its width on the screen)
       const ls = s * clamp((cam.aspect || 1) * 1.15, 0.5, 1);
       for (let i = 0; i < this.handles.children.length; i++) this.handles.children[i].scale.setScalar(s);
       for (let i = 0; i < this.endMarks.children.length; i++) this.endMarks.children[i].scale.setScalar(s * 5.5);
@@ -653,7 +673,8 @@ export class Editor {
     this.updateCamera(0);
   }
 
-  showStroke(pts) {
+  // (at: how high the band lies at a place. Unsaid: on top of whatever is there, a bridge too)
+  showStroke(pts, at = (x, y) => this.world.topAt(x, y) + LIFT) {
     const n = Math.min(pts.length, this._strokeMax);
     const buf = this._strokeBuf, [w, fill, rim] = STROKE[this.tool] || STROKE.draw, half = (w || this.circuit?.track.width || DEFAULT_WIDTH) / 2;
     if (n === 1) { this.strokeLine.material.uniforms.fill.value.set(fill); this.strokeLine.material.uniforms.rim.value.set(rim); }
@@ -661,8 +682,8 @@ export class Editor {
     for (let i = n <= 3 ? 0 : n - 3; i < n; i++) {
       const p = pts[i], a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], k = i * 6;
       const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = (-dy / l) * half, ny = (dx / l) * half;
-      buf[k] = p[0] - nx; buf[k + 1] = 1.5; buf[k + 2] = p[1] - ny;
-      buf[k + 3] = p[0] + nx; buf[k + 4] = 1.5; buf[k + 5] = p[1] + ny;
+      buf[k] = p[0] - nx; buf[k + 1] = at(p[0] - nx, p[1] - ny); buf[k + 2] = p[1] - ny;
+      buf[k + 3] = p[0] + nx; buf[k + 4] = at(p[0] + nx, p[1] + ny); buf[k + 5] = p[1] + ny;
     }
     this.strokeLine.geometry.setDrawRange(0, Math.max(0, n - 1) * 6);
     if (n > 0) {
@@ -813,7 +834,7 @@ export class Editor {
       this.setGlow('hover', hit);
       this.touchActivity();
     }
-    this.aimAt(this.readOnly || over ? null : e);
+    this.aimAt(this.readOnly || over || road ? null : e);
     const cur = over || road ? 'pointer' : this.readOnly || this.tool === 'move' ? 'grab' : this.tool === 'erase' ? 'default' : 'crosshair';
     if (cur !== this._lastCursor) { this._lastCursor = cur; this.el.style.cursor = cur; }
   }
@@ -823,39 +844,79 @@ export class Editor {
   aimAt(e) {
     const tool = this.tool, place = tool.startsWith('place:') ? tool.slice(6) : tool.startsWith('lm:') ? tool : '';
     const p = e && this.circuit ? this.plotAt(e) : null;
-    let r = 0, x = 0, y = 0, col = '#ffffff';
+    let r = 0, x = 0, y = 0, h, col = '#ffffff';
+    // (the ground brush: the very cells a press would paint)
+    const ground = p ? this.brushAt(p) : -1;
+    if (ground >= 0) { paint(this._cells.fill(0), p.x, p.y, BRUSH, 1); this.world.showBrush(this._cells, ground, 0.6); this.touchActivity(); }
+    else if (this.world.liveU.live.value && !this.world.brushGoes) { this.world.hideBrush(); this.touchActivity(); }
     if (p) {
       x = p.x; y = p.y;
-      if (tool.startsWith('paint:')) r = BRUSH;
-      else if (place) r = footprint({ t: place, s: 1 }) + 2;
+      if (place) r = footprint({ t: place, s: 1 }) + 2;
       else if (ROAD_TOOLS.has(tool) && this.world.T) {
         // (the tap goes to the road: the ring sits on it, or is red where the road is too far off)
         const T = this.world.T, q = nearest(T, x, y);
         r = T.width / 2 + 2;
-        if (Math.abs(q.lat) > T.width / 2 + 20) col = '#ff5a5a'; else { x = T.x[q.i]; y = T.y[q.i]; }
+        if (Math.abs(q.lat) > T.width / 2 + 20) col = '#ff5a5a'; else { x = T.x[q.i]; y = T.y[q.i]; h = surfaceH(T, q.i, 0) + LIFT; }
       }
     }
     if (this.aim.visible || r) this.touchActivity();
     this.aim.visible = r > 0;
-    if (r) { this.aim.scale.setScalar(r); this.aim.position.set(x, 0.8, y); this.aim.material.color.set(col); }
-    // the thing itself, as a light on the ground where it would stand
+    if (r) { this.layRing(this.aim, x, y, r, 2.5, h); this.aim.material.color.set(col); }
+    // the thing itself, where it would stand
     if (!r || !place) { if (this.preview) this.preview.visible = false; return; }
     if (!this.preview || this.preview.userData.t !== place) {
       this.dropPreview();
       const m = this.preview = propModel({ t: place, x: 0, y: 0, r: 0, s: 1 }, CITY[this.circuit.city]?.biome);
       m.traverse((o) => {
         if (!o.isMesh) return;
-        o.raycast = () => {};
-        if (o.material && o.material.side === THREE.BackSide) { o.visible = false; return; }
-        o.material = GLOW.aim; o.castShadow = o.receiveShadow = false;
+        o.raycast = () => {}; o.castShadow = false;
       });
-      m.userData.t = place; m.renderOrder = 6;
+      m.userData.t = place;
       this.overlay.add(m);
     }
     const at = { t: place, x, y, r: 0, s: 1 };
     this.faceRoad(at);
     this.preview.visible = true;
     this.preview.position.set(x, this.world.propGround(at), y); this.preview.rotation.y = at.r;
+  }
+  // the ground as the city has it, with its sea or its river
+  ownGround() { if (this._own?.city !== this.circuit.city) this._own = { city: this.circuit.city, g: cityGround(CITY[this.circuit.city]) }; return this._own.g; }
+  // the ground a press there would paint (-1: none): the brush's own, or the city's where the eraser rubs paint out
+  brushAt(p) {
+    if (this.tool === 'erase') { const own = groundAt(this.ownGround(), p.x, p.y); return groundAt(decodeGround(this.circuit.ground), p.x, p.y) === own ? -1 : own; }
+    if (!this.tool.startsWith('paint:')) return -1;
+    const k = GROUND[this.tool.slice(6)] ?? 0, own = new THREE.Color((BIOMES[CITY[this.circuit.city]?.biome] || BIOMES.temperate).ground).getHSL({}).h;
+    return k === GROUND.grass && own < 0.2 ? GROUND.lawn : k;      // (land that is yellow by itself: grass is painted on it)
+  }
+  // painting the ground: seen at once where the brush has been, built when it is lifted
+  // (own: with the eraser, what each cell goes back to)
+  paintOp(p, type, own = null) {
+    const c = this.circuit, before = this.snapshot(), g = decodeGround(c.ground), was = g.slice(), over = new Uint8Array(GRID * GRID);
+    let at = p;
+    // (all the way from where it was: a quick hand is seen only now and then)
+    const brush = (q) => {
+      const n = Math.max(1, Math.ceil(Math.hypot(q.x - at.x, q.y - at.y) / (CELL / 2)));
+      for (let k = 1; k <= n; k++) {
+        const x = at.x + ((q.x - at.x) * k) / n, y = at.y + ((q.y - at.y) * k) / n;
+        paint(over, x, y, BRUSH, 1); if (!own) paint(g, x, y, BRUSH, type);
+      }
+      if (own) over.forEach((v, i) => { if (v) g[i] = own[i]; });
+      at = q;
+      this.world.showBrush(over, type);
+    };
+    brush(p);
+    return {
+      move: (ev) => { const q = this.plotAt(ev); if (q) brush(q); },
+      end: () => {
+        this.world.hideBrush(true);
+        if (!g.some((v, i) => v !== was[i])) return;      // (it was like that already: nothing to undo)
+        c.ground = encodeGround(g);
+        this.world.repaintGround(g, true);
+        if (g.some((v, i) => (v === GROUND.water) !== (was[i] === GROUND.water))) this.world.buildTrack();
+        this.commit(before);
+      },
+      cancel: () => this.world.hideBrush(),
+    };
   }
   dropPreview() {
     if (!this.preview) return;
@@ -894,8 +955,8 @@ export class Editor {
     m.scale.multiplyScalar(1.015);
     // (a wall is a thread from high up: the light on it is a band some pixels wide)
     if (p.t === 'wall') {
-      const band = new THREE.Mesh(ribbon([[p.x, p.y], [p.x2, p.y2]], Math.max(1.5, this.fingers(4)), false), kind === 'sel' ? BAND.sel : erase ? BAND.erase : BAND.hover), g = new THREE.Group();
-      band.position.y = this.world.propGround(p); band.renderOrder = 7; band.raycast = () => {}; band.userData.band = true;
+      const band = new THREE.Mesh(ribbon(2, false, along([[p.x, p.y], [p.x2, p.y2]], Math.max(1.5, this.fingers(4)), (x, y) => this.above(x, y))), kind === 'sel' ? BAND.sel : erase ? BAND.erase : BAND.hover), g = new THREE.Group();
+      band.renderOrder = 7; band.raycast = () => {}; band.userData.band = true;
       g.add(m, band); m = g;
     }
     m.userData.prop = p; m.userData.key = key; m.userData.t = p.t; m.userData.s = p.s; m.userData.erase = erase;
@@ -1066,49 +1127,7 @@ export class Editor {
       return null;
     }
 
-    if (tool.startsWith('paint:')) {
-      const type = GROUND[tool.slice(6)] ?? 0;
-      const before = this.snapshot();
-      const g = decodeGround(c.ground);
-      const hadWater = g.includes(GROUND.water);
-      let paintDirty = false, rafId = 0, waterDirty = false;
-      const flushPaint = () => {
-        rafId = 0;
-        if (!paintDirty) return;
-        paintDirty = false;
-        this.world.repaintGround(g);
-      };
-      const brush = (q) => {
-        const wasWater = type === GROUND.water;
-        let ch = false;
-        if (hadWater && !wasWater) {
-          let w0 = 0; for (let i = 0; i < g.length; i++) if (g[i] === GROUND.water) w0++;
-          ch = paint(g, q.x, q.y, BRUSH, type);
-          if (ch) {
-            let w1 = 0; for (let i = 0; i < g.length; i++) if (g[i] === GROUND.water) w1++;
-            if (w1 !== w0) waterDirty = true;
-          }
-        } else {
-          ch = paint(g, q.x, q.y, BRUSH, type);
-          if (ch && wasWater) waterDirty = true;
-        }
-        if (!ch) return;
-        paintDirty = true;
-        if (!rafId) rafId = requestAnimationFrame(flushPaint);
-      };
-      brush(p);
-      return {
-        move: (ev) => { const q = this.plotAt(ev); if (q) brush(q); },
-        end: () => {
-          if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-          c.ground = encodeGround(g);
-          this.world.repaintGround(g, true);
-          if (waterDirty) this.world.buildTrack();
-          this.commit(before);
-        },
-        cancel: () => { if (rafId) { cancelAnimationFrame(rafId); rafId = 0; } this.restore(before); },
-      };
-    }
+    if (tool.startsWith('paint:')) return this.paintOp(p, this.brushAt(p));
 
     if (tool.startsWith('place:') || tool.startsWith('lm:')) {
       const t = tool.startsWith('lm:') ? tool : tool.slice(6);
@@ -1166,8 +1185,9 @@ export class Editor {
         if (hk >= 0) { this.change(['track'], (cc) => { cc.track.hills.splice(hk, 1); }); return null; }
       }
       // (the road itself: one still being laid goes at once; a finished one is taken hold of first, and its 🗑️ does it)
-      if (this.roadAt(p)) { if (this.isOpen()) this.clearTrack(); else this.selectRoad(); }
-      return null;
+      if (this.roadAt(p)) { if (this.isOpen()) this.clearTrack(); else this.selectRoad(); return null; }
+      // (and painted ground: rubbed out down to the city's own)
+      { const own = this.brushAt(p); return own >= 0 ? this.paintOp(p, own, this.ownGround()) : null; }
     }
 
     if (tool === 'move') { this.select(null); return null; }
@@ -1182,18 +1202,21 @@ export class Editor {
       const stroke = [[p.x, p.y]], lats = [q0.lat];
       // (where along the road the pen is, followed from sample to sample: a road crossing this one does not take it)
       let at = q0.i, run = 0;
-      this.showStroke(stroke);
+      // (on the road it goes along, and not on the bridge over that)
+      const high = (x, y) => Math.max(this.above(x, y), surfaceH(T, at, (x - T.x[at]) * T.nx[at] + (y - T.y[at]) * T.ny[at]) + LIFT);
+      this.showStroke(stroke, high);
       return {
         move: (ev) => {
           const q = this.plotAt(ev); if (!q) return;
           const l = stroke[stroke.length - 1];
           if (Math.hypot(q.x - l[0], q.y - l[1]) <= 2) return;
           stroke.push([q.x, q.y]);
-          this.showStroke(stroke);
           const n = nearest(T, q.x, q.y, at);
-          if (n.d > reach) return;
-          let d = n.i - at; if (d > T.n / 2) d -= T.n; else if (d < -T.n / 2) d += T.n;
-          run += d; at = n.i; lats.push(n.lat);
+          if (n.d <= reach) {
+            let d = n.i - at; if (d > T.n / 2) d -= T.n; else if (d < -T.n / 2) d += T.n;
+            run += d; at = n.i; lats.push(n.lat);
+          }
+          this.showStroke(stroke, high);
         },
         end: () => {
           this.showStroke([]);
