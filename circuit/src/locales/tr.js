@@ -416,4 +416,5 @@ export default {
   duplicate: 'Bir tane daha',
   noCity: 'Şehir bulunamadı',
   sound: 'Ses',
+  saveFailed: "Bu pist kaydedilemiyor: tarayıcının deposu dolu ya da kapalı. 🔗 ile sakla.",
 };

@@ -3,19 +3,19 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=9542c19.12221759';
-import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=9542c19.12221759';
-import { airOf } from './weather.js?v=9542c19.12221759';
-import { makeSky, setSky } from './sky.js?v=9542c19.12221759';
-import { crowdSpots, crowdMeshes } from './crowd.js?v=9542c19.12221759';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=9542c19.12221759';
-import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=9542c19.12221759';
-import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=9542c19.12221759';
-import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=9542c19.12221759';
-import { CITY, BIOMES } from './cities.js?v=9542c19.12221759';
-import { propModel } from './props.js?v=9542c19.12221759';
-import { zonesOf, barrierRuns, standsOf, STAND } from './sim.js?v=9542c19.12221759';
-import { racingLine, speedProfile } from './line.js?v=9542c19.12221759';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=81d4137.12222058';
+import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=81d4137.12222058';
+import { airOf } from './weather.js?v=81d4137.12222058';
+import { makeSky, setSky } from './sky.js?v=81d4137.12222058';
+import { crowdSpots, crowdMeshes } from './crowd.js?v=81d4137.12222058';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=81d4137.12222058';
+import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=81d4137.12222058';
+import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=81d4137.12222058';
+import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=81d4137.12222058';
+import { CITY, BIOMES } from './cities.js?v=81d4137.12222058';
+import { propModel } from './props.js?v=81d4137.12222058';
+import { zonesOf, barrierRuns, standsOf, STAND } from './sim.js?v=81d4137.12222058';
+import { racingLine, speedProfile } from './line.js?v=81d4137.12222058';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
@@ -36,10 +36,12 @@ const weatherSig = (c) => `${c.rules.weather}|${c.rules.time}`;
 // way, so that from high above no tile of the picture is seen to come again.
 const GRAIN = `uniform sampler2D detailMap;
   vec3 grain(vec2 uv) {
-    vec3 fine = texture2D(detailMap, uv * 300.0).rgb;
-    vec3 mid = texture2D(detailMap, mat2(0.80, 0.60, -0.60, 0.80) * uv * 31.0).rgb;
-    vec3 wide = texture2D(detailMap, mat2(0.28, 0.96, -0.96, 0.28) * uv * 7.3 + 0.37).rgb;
-    return fine * (mid * 0.5 + wide * 0.5) * 4.0;
+    // (sheets laid over each other at an angle, two fine and two broad, of sizes that never meet again: one alone
+    // shows its tiles, as a weave from near by and as a quilt from above)
+    float a = texture2D(detailMap, mat2(0.92, 0.39, -0.39, 0.92) * uv * 287.0).r;
+    float b = texture2D(detailMap, mat2(0.53, -0.85, 0.85, 0.53) * uv * 101.0 + 0.21).r;
+    float wide = texture2D(detailMap, mat2(0.28, 0.96, -0.96, 0.28) * uv * 9.7 + 0.37).g + texture2D(detailMap, mat2(0.80, -0.60, 0.60, 0.80) * uv * 4.3 + 0.11).g - 1.0;
+    return vec3((0.5 + (a - 0.5) * 0.75 + (b - 0.5) * 0.6) * (0.5 + wide * 0.3) * 4.0);
   }
 `;
 const SUN_BUILD = 1400;   // m: how far off the sun stands while building (its shadows then cover the whole plot)

@@ -416,4 +416,5 @@ export default {
   duplicate: 'Noch eins',
   noCity: 'Keine Stadt gefunden',
   sound: 'Ton',
+  saveFailed: "Diese Strecke kann nicht gespeichert werden: Der Speicher des Browsers ist voll oder ausgeschaltet. Bewahre sie mit 🔗 auf.",
 };

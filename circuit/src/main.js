@@ -1,27 +1,28 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=9542c19.12221759';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=9542c19.12221759';
-import { Globe } from './globe.js?v=9542c19.12221759';
-import { World } from './world.js?v=9542c19.12221759';
-import { Post } from './post.js?v=9542c19.12221759';
-import { Editor } from './editor.js?v=9542c19.12221759';
-import { Racer } from './racer.js?v=9542c19.12221759';
-import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=9542c19.12221759';
-import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=9542c19.12221759';
-import { XR } from './xr.js?v=9542c19.12221759';
-import { CITIES, CITY, flagOf } from './cities.js?v=9542c19.12221759';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=9542c19.12221759';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=9542c19.12221759';
-import { PIECES, build } from './track.js?v=9542c19.12221759';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=9542c19.12221759';
+import { THREE, drawLogo } from './gfx.js?v=81d4137.12222058';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=81d4137.12222058';
+import { Globe } from './globe.js?v=81d4137.12222058';
+import { World } from './world.js?v=81d4137.12222058';
+import { Post } from './post.js?v=81d4137.12222058';
+import { Editor } from './editor.js?v=81d4137.12222058';
+import { Racer } from './racer.js?v=81d4137.12222058';
+import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=81d4137.12222058';
+import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=81d4137.12222058';
+import { XR } from './xr.js?v=81d4137.12222058';
+import { CITIES, CITY, flagOf } from './cities.js?v=81d4137.12222058';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=81d4137.12222058';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=81d4137.12222058';
+import { PIECES, build, fitToPlot } from './track.js?v=81d4137.12222058';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=81d4137.12222058';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=9542c19.12221759';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=9542c19.12221759';
-import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=9542c19.12221759';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=9542c19.12221759';
-import { initAppInfo } from './appinfo.js?v=9542c19.12221759';
-import { LogoPad } from './logo.js?v=9542c19.12221759';
+import { PROP_ICONS } from './props.js?v=81d4137.12222058';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=81d4137.12222058';
+import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=81d4137.12222058';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=81d4137.12222058';
+import { initAppInfo } from './appinfo.js?v=81d4137.12222058';
+import { LogoPad } from './logo.js?v=81d4137.12222058';
+import { allSaves, changeSaves, newestOf } from './store.js?v=81d4137.12222058';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -41,6 +42,7 @@ renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('deb
 const world = new World(renderer);
 const globe = new Globe(renderer, $('#pin-labels'));
 globe.attach(canvas);
+try { renderer.compile(globe.scene, globe.camera); } catch { /* made as they are first drawn, then */ }
 const editor = new Editor(world, canvas);
 const racer = new Racer(world, $('#race'));
 const xr = new XR(renderer, world);
@@ -123,27 +125,89 @@ function toast(text, ms = 1800) {
 // the page cannot draw while it runs, so the notice is put up, two frames are waited for (it is on the screen
 // then), and only then does the work start. Nothing is drawn or raced under the notice (loop: busyN).
 let busyN = 0;
+// (a tab in the background draws no frames: it is not kept waiting for one)
+const twoFrames = () => Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 150))]);
 async function busy(key, work) {
   // (in the headset the page is not what is seen: no notice, and nothing is put off)
   if (xr.on) return work();
   $('#busy-text').textContent = t(key);
   busyN++;
   $('#busy').hidden = false;
-  // (a tab in the background draws no frames: it is not kept waiting for one)
-  await Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 150))]);
-  try { return await work(); } finally { if (--busyN === 0) $('#busy').hidden = true; }
+  await twoFrames();
+  try {
+    const done = await work();
+    if (screen === 'editor' && key === 'busy_build') await firstPicture();
+    return done;
+  } finally { if (--busyN === 0) $('#busy').hidden = true; }
 }
 // The race's shaders, made ready before its first frame and not in it: asked for now, and waited for while the
 // browser makes them in the background (where it can; where it cannot, they are made in the first frame as before).
 // (not three's own compileAsync: that one fails if any material is thrown away while it waits, and the editor's
 // speed markers are, a moment after the road last changed)
-async function warm() {
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const programsOf = (materials) => [...materials].flatMap((m) => [...(renderer.properties.get(m).programs?.values() || [])]);
+// (each is kept for good, also while no circuit happens to need it: making one can take a second in Safari)
+const keepPrograms = () => { for (const p of renderer.info.programs) if (!p.held) { p.held = true; p.usedTimes++; } };
+async function made(programs, ms) {
+  const until = performance.now() + ms;
+  while (performance.now() < until && programs.some((p) => p.isReady && !p.isReady())) await pause(16);
+}
+async function warm(ms = 5000) {
   try {
     renderer.compile(world.scene, world.camera);
     if (post && TIERS[tier].post) post.warm();
   } catch { return; }
-  const until = performance.now() + 5000;
-  while (performance.now() < until && renderer.info.programs.some((p) => p.isReady && !p.isReady())) await new Promise((r) => setTimeout(r, 16));
+  keepPrograms();
+  await made([...renderer.info.programs], ms);
+}
+// One thing for each kind of shader the world has now (seen: only of what is in sight – the race's cars, its
+// crowd and the rain are there all along).
+function kinds(seen) {
+  const m = new Map(), add = (o) => { if (o.material) m.set([o.material].flat().map((x) => x.uuid).join() + !!o.isInstancedMesh + !!o.receiveShadow, o); };
+  if (seen) world.scene.traverseVisible(add); else world.scene.traverse(add);
+  return [...m.values()];
+}
+// asks for the shaders of these, as the editor shows them, and gives them back
+function ask(things) {
+  const tone = renderer.toneMapping, out = [];
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  for (const o of things) { try { out.push(...programsOf(renderer.compile(o, world.camera, world.scene))); } catch { /* made when it is seen, then */ } }
+  renderer.toneMapping = tone;
+  keepPrograms();
+  return out;
+}
+// The editor's first picture is made under the notice as well. It used to come after it, and the plot stood there
+// dead for seconds while a hand already drew on it: all of that came out as a road nobody meant.
+async function firstPicture() {
+  editor.updateCamera(0);
+  world.update(0);
+  await made(ask(kinds(true)), 15000);
+  if (screen !== 'editor') return;
+  renderer.render(world.scene, world.camera);
+  await twoFrames();     // (what was pressed meanwhile lands on the notice, and not on the plot)
+}
+// While one looks at the globe, the editor's shaders are made in the background: a city, and then the same one with a
+// road and all that belongs to it, is laid out unseen. One kind of shader at a time and only while the hand is still:
+// what is asked for cannot be taken back, and a city opened meanwhile would have to wait for all of it.
+let handAt = 0;
+for (const e of ['pointerdown', 'pointermove', 'wheel', 'keydown']) addEventListener(e, () => { handAt = performance.now(); }, { capture: true, passive: true });
+async function warmSoon() {
+  const gone = () => screen !== 'home' || room || current || busyN;     // (it is done there, then)
+  const quiet = async () => { while (!gone() && (document.hidden || performance.now() - handAt < 600)) await pause(300); return !gone(); };
+  while ($('#boot')) await pause(200);      // (the globe first)
+  await pause(1000);
+  const city = newCircuit('istanbul'), road = { ...city, track: { ...city.track, pts: fitToPlot(TEMPLATES.monza.pts) } };
+  // (what a city shows at once, then what a road adds, and last what is not in sight yet)
+  for (const [c, seen] of [[city, true], [road, true], [road, false]]) {
+    if (!(await quiet())) return;
+    world.setCircuit(c);
+    for (const o of kinds(seen)) {
+      if (!(await quiet())) return;
+      const p = ask([o]);
+      await pause(0);
+      await made(p, 5000);
+    }
+  }
 }
 
 function hint(key) {
@@ -251,16 +315,65 @@ function askRivals(then = () => {}) {
 
 // ---- saved circuits ------------------------------------------------------------------------
 
-const SAVES = 'circuit.saves';
-let _savesCache = null, _madeDirty = false;
-const readSaves = () => {
-  if (_savesCache) return _savesCache;
-  try { _savesCache = JSON.parse(localStorage.getItem(SAVES) || '[]'); } catch { _savesCache = []; }
-  return _savesCache;
-};
-const writeSaves = (s) => {
-  try { localStorage.setItem(SAVES, JSON.stringify(s)); _savesCache = s; return true; } catch { toast('💾 ✗'); return false; }
-};
+// The list is held here and kept in the browser's database (store.js). localStorage has only what is left of older
+// versions, which is moved over at the start; the circuit in hand when the page goes (LAST: the database may not
+// get to finish then); and the whole list where the browser has no database.
+const SAVES = 'circuit.saves', LAST = 'circuit.last';
+const fromLocal = (k) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return Array.isArray(v) ? v : v ? [v] : []; } catch { return []; } };
+const forget = (k) => { try { localStorage.removeItem(k); } catch { /* no storage */ } };
+let _saves = newestOf(fromLocal(SAVES), fromLocal(LAST)), _madeDirty = false, inDb = false;
+const readSaves = () => _saves;
+const unstored = new Map();   // what has still to be stored: id → the save, or null for one that is taken out
+let storing = Promise.resolve(true);
+let loading = loadSaves();
+const savesReady = Promise.race([loading, pause(2500)]);     // (nothing waits longer than this for a list that is slow to come)
+async function loadSaves() {
+  try {
+    const kept = await allSaves(), byId = new Map(kept.map((s) => [s.id, s]));
+    const old = newestOf(fromLocal(SAVES), fromLocal(LAST)), moving = old.filter((s) => (s.updated || 0) > (byId.get(s.id)?.updated ?? -1));
+    if (moving.length) await changeSaves(moving);
+    // (taken out of the old place only when each is seen to be in the new one)
+    const now = moving.length ? new Map((await allSaves()).map((s) => [s.id, s])) : byId;
+    if (old.length && old.every((s) => (now.get(s.id)?.updated ?? -1) >= (s.updated || 0))) { forget(SAVES); forget(LAST); }
+    _saves = newestOf([...now.values()], _saves).filter((s) => unstored.get(s.id) !== null);   // (null: taken out meanwhile)
+    inDb = true;
+  } catch { /* no database here, or it does not answer: localStorage until it does */ }
+}
+// The new list, and what is different in it stored. True once it is.
+function writeSaves(list) {
+  const was = new Map(_saves.map((s) => [s.id, s]));
+  for (const s of list) { if (was.get(s.id) !== s) unstored.set(s.id, s); was.delete(s.id); }
+  for (const id of was.keys()) unstored.set(id, null);
+  _saves = list;
+  return (storing = storing.then(storeSaves));
+}
+let saidAt = -1e9, fellBack = false;
+async function storeSaves() {
+  await loading;
+  if (!unstored.size) return true;
+  if (!inDb) { await (loading = loadSaves()); if (inDb) savesCame(); }
+  const now = [...unstored];
+  let ok = false;
+  if (inDb) {
+    try {
+      await changeSaves(now.map((x) => x[1]).filter(Boolean), now.filter((x) => !x[1]).map((x) => x[0]));
+      for (const [id, s] of now) if (unstored.get(id) === s) unstored.delete(id);
+      // (all of it is in the database now: a list put in localStorage meanwhile would bring back what is deleted later)
+      if (!unstored.size) { forget(LAST); if (fellBack) { forget(SAVES); fellBack = false; } }
+      return true;
+    } catch { /* the other place, then; what is not in the database yet is tried again with the next change */ }
+  }
+  try { localStorage.setItem(SAVES, JSON.stringify(_saves)); ok = fellBack = true; } catch { /* full, or none */ }
+  if (ok) forget(LAST);
+  else if (performance.now() - saidAt > 60000) { saidAt = performance.now(); toast(t('saveFailed'), 7000); }   // (said, and not after every change)
+  return ok;
+}
+// the list is there, later than the page: what shows it is brought up to date
+function savesCame() {
+  syncMade();
+  if (screen === 'home') fillCard();
+  if (!$modal.hidden && $('#modal .saves')) showSaves();
+}
 const syncMade = () => { if (screen === 'home') { _madeDirty = false; globe.setMade(Object.keys(madeIn())); } else _madeDirty = true; };
 let current = null;   // { id, circuit }
 
@@ -288,6 +401,8 @@ const madeIn = () => { const n = {}; for (const s of readSaves()) if (s.road) n[
 // nothing planted, painted or drawn) are taken out. Anything with a change in it stays.
 const sameBut = (c) => JSON.stringify({ ...c, rules: { ...c.rules, weather: 0, time: 0 } });
 async function markMade() {
+  await loading;
+  savesCame();
   const tidy = !keep.get('cm-tidy'), learnt = new Map(), empty = new Set(), packed = new Map();
   const canPack = typeof CompressionStream === 'function';
   for (const s of readSaves()) {
@@ -334,23 +449,24 @@ function saveHead() {
 }
 // Into the list, at the top. Says so when the list is full and a circuit with a road has to make room.
 let askedToKeep = false;
-function putSave(entry) {
+async function putSave(entry) {
   const before = readSaves();
   const list = trimSaves([entry, ...before.filter((s) => s.id !== entry.id)]);
-  if (!writeSaves(list)) return false;
+  const stored = writeSaves(list);
   const lost = before.find((s) => s.road && s.id !== entry.id && !list.some((q) => q.id === s.id));
   if (lost) toast('📂 ' + t('savesFull', { name: lost.name || t('untitled') }), 4500);
   syncMade();
   if (screen === 'home') fillCard();
   // (the browser is asked, once, not to clear what is stored here when it tidies up by itself)
   if (entry.road && !askedToKeep) { askedToKeep = true; try { navigator.storage.persisted().then((p) => p || navigator.storage.persist()).catch(() => {}); } catch { /* not offered */ } }
-  return true;
+  return stored;
 }
 async function saveCurrent(quiet = true) {
   const head = saveHead();
   if (!head) return;
   const packed = await packSave(current.circuit);
-  if (putSave({ ...head, ...packed }) && !quiet) toast(t('saved') + ' 💾');
+  await savesReady;
+  if ((await putSave({ ...head, ...packed })) && !quiet) toast(t('saved') + ' 💾');
 }
 // The same at once, with no waiting, for when the page is going: the circuit as it is, not packed. (It is
 // packed by the next save if the page lives on, and otherwise at the next start.)
@@ -359,12 +475,15 @@ function saveNow() {
   const head = saveHead();
   if (!head) return;
   clearTimeout(saveTimer);
-  try { putSave({ ...head, json: JSON.stringify(sanitizeCircuit(current.circuit)) }); } catch { /* nothing more can be done now */ }
+  const entry = { ...head, json: JSON.stringify(sanitizeCircuit(current.circuit)) };
+  try { localStorage.setItem(LAST, JSON.stringify(entry)); } catch { /* full: the database, then, if it gets to it */ }
+  putSave(entry);
 }
 let saveTimer = null;
 const autosave = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => saveCurrent(true), 800); };
 
-function showSaves() {
+async function showSaves() {
+  await savesReady;
   const list = readSaves();
   modal(`<h2>📂 <span data-t="myCircuits"></span></h2>
     <div class="saves">${list.length ? list.map((s) => `<div class="save-item"><button class="nm" data-open="${s.id}">${CITY[s.city] ? flagOf(CITY[s.city].cc) : ''} ${esc(s.name || t('untitled'))}<small>${esc(CITY[s.city]?.name || '')} · ${new Date(s.updated).toLocaleDateString(getLang())}</small></button><button class="icon" data-del="${s.id}">🗑️</button></div>`).join('') : `<p data-t="noCircuits"></p>`}</div>
@@ -552,7 +671,8 @@ editor.insets = () => {
   return { l: side('#ed-left'), r: side('#ed-right'), t: $('#ed-top').offsetHeight, b: $('#ed-bottom').offsetHeight };
 };
 editor.onTouch = () => { $('#ed-hint').textContent = ''; openSide(null); };   // (building has begun: nothing in its way)
-editor.onSelect = (p) => { $('#ed-select').hidden = !p || editor.readOnly; };
+// (the road: it can only be taken away; its bar has that one button)
+editor.onSelect = (p) => { $('#ed-select').hidden = !(p || editor.roadHeld) || editor.readOnly; $('#ed-select').classList.toggle('road', !p && editor.roadHeld); };
 
 function setTool(id) {
   editor.setTool(id);
@@ -659,11 +779,11 @@ addEventListener('keydown', (e) => {
       did(() => {
         if ($('#editor').classList.contains('viewing')) setViewing(false);
         else if ($$('.side.open').length) openSide(null);
-        else if (editor.selected) editor.select(null);
+        else if (editor.selected || editor.roadHeld) editor.select(null);
         else if (editor.tool !== 'move' && !editor.readOnly) setTool('move');
       });
       break;
-    case 'Delete': case 'Backspace': if (editor.selected) did(() => selected('del')); break;
+    case 'Delete': case 'Backspace': if (editor.selected || editor.roadHeld) did(() => selected('del')); break;
     case 'r': if (editor.selected) did(() => selected(e.shiftKey ? 'rotL' : 'rotR')); break;
     case '+': case '=': did(() => (editor.selected ? selected('big') : editor.zoomBy(1 / 1.2))); break;
     case '-': case '_': did(() => (editor.selected ? selected('small') : editor.zoomBy(1.2))); break;
@@ -1264,6 +1384,7 @@ async function resumeRoom(s) {
     if (!got.circuit) throw new Error('no circuit');
     setupRoom(r);
     openEditor(got.circuit, null, !r.isHost);
+    busy('busy_build', () => {});      // (its first picture under the notice; not waited for: a race may be starting)
     if (r.lateStart) { const m = r.lateStart; r.lateStart = null; r.on.start({ ...m, late: m.phase !== 'grid' }); }
     else showLobby();
   } catch (e) {
@@ -1319,6 +1440,7 @@ async function joinRoom(code, byLink = false, pass = '', listed = false) {
     $('#toast').hidden = true;
     setupRoom(r);
     openEditor(c, null, true);
+    busy('busy_build', () => {});
     showLobby();
   } catch (e) {
     console.warn(e);
@@ -1621,8 +1743,10 @@ async function fromAddress() {
   requestAnimationFrame(() => requestAnimationFrame(() => { const b = $('#boot'); if (b) { b.classList.add('gone'); setTimeout(() => b.remove(), 400); } }));
   // (a page that was in a room a moment ago – a reload – goes back into it, unless the address says where to go)
   const linked = /^#(room|c)=/.test(location.hash);
+  await savesReady;
   await fromAddress();
   addEventListener('hashchange', fromAddress);
+  warmSoon().catch(() => {});
   if (!linked && !room) { const s = savedRoom(); if (s && !(await inOtherTab(s))) resumeRoom(s); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
 })();

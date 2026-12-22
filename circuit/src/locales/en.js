@@ -417,4 +417,5 @@ export default {
   duplicate: 'One more of it',
   noCity: 'No city found',
   sound: 'Sound',
+  saveFailed: "This circuit can't be saved: the browser's storage is full or switched off. Keep it with 🔗.",
 };

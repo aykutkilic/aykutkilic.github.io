@@ -416,4 +416,5 @@ export default {
   duplicate: '再来一个',
   noCity: '没有找到城市',
   sound: '声音',
+  saveFailed: "无法保存这条赛道：浏览器的存储空间已满或已关闭。请用 🔗 保留它。",
 };

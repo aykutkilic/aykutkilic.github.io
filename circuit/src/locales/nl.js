@@ -416,4 +416,5 @@ export default {
   duplicate: 'Nog een',
   noCity: 'Geen stad gevonden',
   sound: 'Geluid',
+  saveFailed: "Dit circuit kan niet worden opgeslagen: de opslag van de browser is vol of staat uit. Bewaar het met 🔗.",
 };

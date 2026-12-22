@@ -416,4 +416,5 @@ export default {
   duplicate: 'Uno más',
   noCity: 'No se encontró la ciudad',
   sound: 'Sonido',
+  saveFailed: "Este circuito no se puede guardar: el almacenamiento del navegador está lleno o desactivado. Guárdalo con 🔗.",
 };

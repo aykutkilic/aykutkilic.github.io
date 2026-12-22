@@ -416,4 +416,5 @@ export default {
   duplicate: 'Encore un',
   noCity: 'Aucune ville trouvée',
   sound: 'Son',
+  saveFailed: "Ce circuit ne peut pas être enregistré : la mémoire du navigateur est pleine ou désactivée. Garde-le avec 🔗.",
 };

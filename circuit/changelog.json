@@ -1,7 +1,24 @@
 {
   "app": "Circuit Maker",
-  "upTo": "847252fa05b685d8f2cba7c439c6c329fce7f2b7",
+  "upTo": "2ce501ea9ec7c182f73d3c31c6f622abd96113a7",
   "entries": [
+    {
+      "date": "2026-12-22",
+      "at": "2026-12-22T20:58:47.969Z",
+      "commit": "2ce501ea9ec7c182f73d3c31c6f622abd96113a7",
+      "features": [],
+      "changes": [
+        "With any tool other than the ground brushes, things on the plot now glow under the mouse and can be selected with a tap.",
+        "Walls can now be turned and resized."
+      ],
+      "improvements": [
+        "The editor now opens without the screen freezing for several seconds in Safari.",
+        "Circuits now have more room to be saved, and existing saves are carried over."
+      ],
+      "fixes": [
+        "If a circuit cannot be saved, the app now tells you so."
+      ]
+    },
     {
       "date": "2026-12-22",
       "at": "2026-12-22T17:59:35.820Z",

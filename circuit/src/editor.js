@@ -4,14 +4,16 @@
 // The editor changes the circuit object and asks the world to rebuild only
 // what changed; every finished change goes on the undo list and is reported
 // through onChange (autosave, the room's guests).
-import { THREE, basic, mat } from './gfx.js?v=9542c19.12221759';
-import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, PITS, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=9542c19.12221759';
-import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=9542c19.12221759';
-import { propModel } from './props.js?v=9542c19.12221759';
-import { TEMPLATES } from './templates.js?v=9542c19.12221759';
-import { CITY, BIOMES } from './cities.js?v=9542c19.12221759';
-import { speedMarks, straightZones } from './line.js?v=9542c19.12221759';
+import { THREE, basic, mat } from './gfx.js?v=81d4137.12222058';
+import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, PITS, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=81d4137.12222058';
+import { decodeGround, encodeGround, paint, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=81d4137.12222058';
+import { propModel } from './props.js?v=81d4137.12222058';
+import { TEMPLATES } from './templates.js?v=81d4137.12222058';
+import { CITY, BIOMES } from './cities.js?v=81d4137.12222058';
+import { speedMarks, straightZones } from './line.js?v=81d4137.12222058';
 
+// (drawn by dragging, and begun on top of things as well)
+const PENS = new Set(['draw', 'wall', 'pitlane', 'szone']);
 const ROAD_TOOLS = new Set(['pitbox', 'kerb', 'bridge', 'start', 'hill', 'zone']);
 const FACE_ROAD = new Set(['grandstand', 'marshal', 'tyres', 'waterfront', 'hotel']);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -22,8 +24,24 @@ const glowMat = (color, opacity) => new THREE.MeshBasicMaterial({
   color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
 });
+// a flat band along a line (ring: its end joins its beginning)
+function ribbon(line, half, ring) {
+  const n = line.length, pos = new Float32Array(n * 6), idx = [], g = new THREE.BufferGeometry();
+  for (let i = 0; i < n; i++) {
+    const a = line[ring ? (i + n - 1) % n : Math.max(0, i - 1)], b = line[ring ? (i + 1) % n : Math.min(n - 1, i + 1)];
+    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = (-dy / l) * half, ny = (dx / l) * half;
+    pos.set([line[i][0] - nx, 1, line[i][1] - ny, line[i][0] + nx, 1, line[i][1] + ny], i * 6);
+    if (ring || i < n - 1) { const j = (i + 1) % n; idx.push(2 * i, 2 * i + 1, 2 * j, 2 * i + 1, 2 * j + 1, 2 * j); }
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
+  return g;
+}
+const bandMat = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthTest: false, depthWrite: false, toneMapped: false });
+const BAND = { hover: bandMat('#ffe88a', 0.55), sel: bandMat('#ffd84d', 0.8), erase: bandMat('#ff5a5a', 0.65) };
 const GLOW = { hover: glowMat('#fff3b0', 0.28), sel: glowMat('#ffe066', 0.5), erase: glowMat('#ff5a5a', 0.45), aim: glowMat('#ffffff', 0.38) };
-const HOVER_TOOLS = new Set(['move', 'erase']);
+// (storage may be full or switched off: what is only a habit is then not remembered)
+const recall = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const remember = (k, v) => { try { localStorage.setItem(k, v); } catch { /* not remembered */ } };
 // what the pen draws with each tool: width in metres (0: the road's own), colour, edges
 const STROKE = { draw: [0, '#4a4e57', '#ffffff'], pitlane: [6, '#ff8a00', '#ffffff'], szone: [6, '#38bdf8', '#ffffff'] };
 const BRUSH = 16;    // m: the brush for the ground
@@ -35,7 +53,7 @@ export class Editor {
     this.circuit = null;
     this.tool = 'draw';
     // how smooth a newly drawn road is made (0 as drawn .. 3 straight lines; track.js: smoothed)
-    this.smooth = clamp(+(localStorage.getItem('cm-smooth') ?? (localStorage.getItem('cm-straight') === '1' ? 3 : 1)) | 0, 0, 3);
+    this.smooth = clamp(+(recall('cm-smooth') ?? (recall('cm-straight') === '1' ? 3 : 1)) | 0, 0, 3);
     this.history = []; this.future = [];
     this.cam = { x: 0, z: 0, dist: 900, yaw: 0, pitch: 1.2 };
     this.camGoal = null;
@@ -75,6 +93,11 @@ export class Editor {
     this.aim.renderOrder = 10; this.aim.visible = false; this.aim.raycast = () => {};
     this.overlay.add(this.aim);
     this.preview = null;
+    // the road under the mouse, or taken hold of: a light over the whole of it
+    this.roadLight = new THREE.Mesh(new THREE.BufferGeometry(), bandMat('#ffd84d', 0.4));
+    this.roadLight.renderOrder = 7; this.roadLight.visible = false; this.roadLight.frustumCulled = false; this.roadLight.raycast = () => {};
+    this.overlay.add(this.roadLight);
+    this.roadHeld = false; this.roadHover = false;
     this.handleGeo = new THREE.SphereGeometry(1, 14, 10);
     this.handles = new THREE.Group();
     this.overlay.add(this.handles);
@@ -91,7 +114,7 @@ export class Editor {
     // where the lap is fastest and where it is slowest: labels on the road (line.js: speedMarks)
     this.speeds = new THREE.Group();
     this.overlay.add(this.speeds);
-    this.showSpeeds = localStorage.getItem('cm-speeds') !== '0';
+    this.showSpeeds = recall('cm-speeds') !== '0';
     {
       const c = document.createElement('canvas'); c.width = c.height = 96;
       const x = c.getContext('2d');
@@ -115,7 +138,7 @@ export class Editor {
   load(c) {
     this.circuit = c;
     this.history = []; this.future = [];
-    this.selected = null; this.hovered = null;
+    this.selected = null; this.hovered = null; this.roadHeld = this.roadHover = false;
     this.world.setCircuit(c);
     // (a circuit from before the boats gave way to the road: they do now. Said to nobody: it is saved with the
     // next change, and a friend's screen does the same to its copy)
@@ -136,7 +159,7 @@ export class Editor {
     const c = JSON.parse(json);
     Object.keys(this.circuit).forEach((k) => delete this.circuit[k]);
     Object.assign(this.circuit, c);
-    this.selected = null; this.hovered = null;
+    this.selected = null; this.hovered = null; this.roadHeld = this.roadHover = false;
     this.world.setCircuit(this.circuit);
     this.refreshHandles();
     this.refreshGlows();
@@ -197,7 +220,7 @@ export class Editor {
   setSmooth(level) {
     level = clamp(level | 0, 0, 3);
     this.smooth = level;
-    localStorage.setItem('cm-smooth', String(level));
+    remember('cm-smooth', String(level));
     const t = this.circuit.track;
     if (this.readOnly || t.pts.length < 2 || (t.smooth | 0) === level) return;
     const was = this.world.T;
@@ -355,7 +378,7 @@ export class Editor {
     clearTimeout(this.speedsT);
     this.speedsT = setTimeout(() => this.refreshSpeeds(), 260);
   }
-  setShowSpeeds(on) { this.showSpeeds = on; localStorage.setItem('cm-speeds', on ? '1' : '0'); this.refreshSpeeds(); }
+  setShowSpeeds(on) { this.showSpeeds = on; remember('cm-speeds', on ? '1' : '0'); this.refreshSpeeds(); }
   refreshSpeeds() {
     clearTimeout(this.speedsT);
     const T = this.world.T;
@@ -456,7 +479,7 @@ export class Editor {
     const settled = t === 'points' && this.circuit && this.circuit.track.smooth;
     if (t === 'points' && this.circuit) this.settleSmooth();
     this.tool = t;
-    this.selected = null; this.hovered = null;
+    this.selected = null; this.hovered = null; this.roadHeld = this.roadHover = false; this.lightRoad();
     this.ring.visible = false;
     this.aimAt(null); this.dropPreview();
     this._lastCursor = null; this.el.style.cursor = '';
@@ -469,8 +492,38 @@ export class Editor {
 
   select(p) {
     this.selected = p;
+    this.roadHeld = this.roadHover = false; this.lightRoad();
     if (this.onSelect) this.onSelect(p);
     this.placeRing();
+  }
+  selectRoad() {
+    this.select(null);
+    this.roadHeld = true; this.lightRoad();
+    if (this.onSelect) this.onSelect(null);
+  }
+  // the line through the middle of the road as it is shown (null: there is none)
+  roadLine() {
+    const t = this.circuit?.track, T = this.world.T;
+    if (!t || t.pts.length < 2) return null;
+    if (this.isOpen()) return openLine(t.pts, t.smooth);
+    return T ? Array.from(T.x, (x, i) => [x, T.y[i]]) : null;
+  }
+  roadAt(p) {
+    const t = this.circuit?.track;
+    if (!t || t.pts.length < 2) return false;
+    const half = (t.width || DEFAULT_WIDTH) / 2 + this.fingers(4);
+    if (this.isOpen()) return nearestOnLine({ xy: openLine(t.pts, t.smooth) }, p.x, p.y).d < half;
+    return !!this.world.T && nearest(this.world.T, p.x, p.y).d < half;
+  }
+  // so many of the screen's pixels in metres on the plot
+  fingers(px) { return (px * 2 * Math.tan((this.world.camera.fov * Math.PI) / 360) * this.cam.dist) / (this.rect().height || 700); }
+  lightRoad() {
+    const on = this.roadHeld || this.roadHover, m = this.roadLight, line = on ? this.roadLine() : null;
+    m.visible = !!line;
+    if (!line) { if (on) { this.roadHeld = this.roadHover = false; if (this.onSelect) this.onSelect(this.selected); } return; }
+    m.geometry.dispose();
+    m.geometry = ribbon(line, (this.circuit.track.width || DEFAULT_WIDTH) / 2 + 1, !this.isOpen());
+    m.material.opacity = this.roadHeld ? 0.55 : 0.28;
   }
   placeRing() {
     const p = this.selected;
@@ -481,8 +534,15 @@ export class Editor {
     this.ring.scale.setScalar(r);
     this.ring.position.set(p.t === 'wall' ? (p.x + p.x2) / 2 : p.x, 0.6, p.t === 'wall' ? (p.y + p.y2) / 2 : p.y);
   }
-  rotateSelected(a = Math.PI / 8) { const p = this.selected; if (!p) return; this.change(['props'], () => { p.r = Math.round(((p.r || 0) + a) * 1000) / 1000; }); this.placeRing(); }
-  scaleSelected(k) { const p = this.selected; if (!p) return; this.change(['props'], () => { p.s = clamp(Math.round((p.s || 1) * k * 100) / 100, 0.4, 3); }); this.placeRing(); }
+  // (a wall is its two ends: they go round its middle, or away from it)
+  turnWall(p, a, k) {
+    const mx = (p.x + p.x2) / 2, my = (p.y + p.y2) / 2, c = Math.cos(a) * k, s = Math.sin(a) * k, r1 = (v) => clamp(Math.round(v * 10) / 10, -HALF, HALF);
+    const dx = (p.x2 - p.x) / 2, dy = (p.y2 - p.y) / 2, ex = dx * c + dy * s, ey = -dx * s + dy * c;
+    if (Math.hypot(ex, ey) < 1.5) return;
+    p.x = r1(mx - ex); p.y = r1(my - ey); p.x2 = r1(mx + ex); p.y2 = r1(my + ey);
+  }
+  rotateSelected(a = Math.PI / 8) { const p = this.selected; if (!p) return; this.change(['props'], () => { if (p.t === 'wall') this.turnWall(p, a, 1); else p.r = Math.round(((p.r || 0) + a) * 1000) / 1000; }); this.placeRing(); }
+  scaleSelected(k) { const p = this.selected; if (!p) return; this.change(['props'], () => { if (p.t === 'wall') this.turnWall(p, 0, k); else p.s = clamp(Math.round((p.s || 1) * k * 100) / 100, 0.4, 3); }); this.placeRing(); }
   // one more of the selected thing, beside it (a wall: alongside), and that one is selected
   duplicateSelected() {
     const p = this.selected;
@@ -497,7 +557,7 @@ export class Editor {
     this.change(['props'], (cc) => { cc.props.push(q); });
     this.select(q);
   }
-  deleteSelected() { const p = this.selected; if (!p) return; this.change(['props'], (c) => { c.props = c.props.filter((q) => q !== p); }); this.select(null); }
+  deleteSelected() { const p = this.selected; if (!p && this.roadHeld) { this.select(null); this.clearTrack(); return; } if (!p) return; this.change(['props'], (c) => { c.props = c.props.filter((q) => q !== p); }); this.select(null); }
 
   // ---- camera ----------------------------------------------------------------------------
 
@@ -575,6 +635,7 @@ export class Editor {
   refreshHandles(trackChanged = true) {
     if (trackChanged) {
       this.refreshOpenRoad();
+      this.lightRoad();
       this.speedsSoon();
     }
     const g = this.handles;
@@ -661,7 +722,11 @@ export class Editor {
       op = this.startOp(e, lastTap);
       this.working = !!op;
       // (nothing to take hold of there, with the hand – or in a room one only watches: the finger moves the map)
-      if (!op && (this.readOnly || this.tool === 'move')) { gesture = { mouse: true, x: e.clientX, y: e.clientY, cam: { ...this.cam } }; el.style.cursor = 'grabbing'; }
+      if (!op && (this.readOnly || this.tool === 'move')) {
+        const p = !this.readOnly && this.plotAt(e);
+        gesture = { mouse: true, x: e.clientX, y: e.clientY, cam: { ...this.cam }, road: !!p && this.roadAt(p) };
+        el.style.cursor = 'grabbing';
+      }
       if (op && op.tapInfo) lastTap = op.tapInfo;
     });
     el.addEventListener('pointermove', (e) => {
@@ -669,10 +734,13 @@ export class Editor {
         if (this.active && !pts.size) this.hover(e);
         return;
       }
+      // (the button is up and nobody said so: let go outside the window, or while the page stood still)
+      if (e.pointerType === 'mouse' && e.buttons === 0) { up(e); return; }
       this.touchActivity();
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (gesture && gesture.mouse) {
         const dx = e.clientX - gesture.x, dy = e.clientY - gesture.y;
+        if (Math.hypot(dx, dy) >= 6) gesture.road = false;
         if (gesture.rotate) { this.cam.yaw = gesture.cam.yaw - dx * 0.005; this.cam.pitch = clamp(gesture.cam.pitch + dy * 0.004, 0.35, 1.45); }
         else this.panBy(gesture.cam, dx, dy);
         return;
@@ -689,14 +757,19 @@ export class Editor {
     const up = (e) => {
       if (!pts.has(e.pointerId)) return;
       pts.delete(e.pointerId);
-      if (gesture) { if (!pts.size) { gesture = null; this._lastCursor = null; } return; }
+      if (gesture) {
+        if (gesture.road) { this.selectRoad(); this.touchActivity(); }   // (a tap on it, not a drag of the map)
+        if (!pts.size) { gesture = null; this._lastCursor = null; }
+        return;
+      }
       this.working = false;
       if (op && op.end) op.end(e);
       op = null;
     };
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', (e) => { if (op && op.cancel) op.cancel(); op = null; this.working = false; pts.delete(e.pointerId); gesture = null; });
-    el.addEventListener('pointerleave', () => { if (!pts.size) { this.aimAt(null); if (this.hovered) { this.hovered = null; this.setGlow('hover', null); } } });
+    // (on the whole page: a release that lands on a button ends the stroke as well, or undo would wait for it forever)
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', (e) => { if (!pts.has(e.pointerId)) return; if (op && op.cancel) op.cancel(); op = null; this.working = false; pts.delete(e.pointerId); gesture = null; });
+    el.addEventListener('pointerleave', () => { if (!pts.size) { this.aimAt(null); if (this.roadHover) { this.roadHover = false; this.lightRoad(); } if (this.hovered) { this.hovered = null; this.setGlow('hover', null); } } });
     el.addEventListener('wheel', (e) => {
       if (!this.active) return;
       e.preventDefault();
@@ -714,19 +787,34 @@ export class Editor {
     this.cam.z = clamp(from.z - mx * sy + mz * cy, -HALF, HALF + 200);
   }
 
-  // the prop under the mouse glows (only with the tools that work on props)
+  // What a press at p (on the plot) takes hold of, whichever tool is in hand: the thing there (null: nothing, the
+  // tool does its own work). Not under a brush; and on the road the tools for the road come first.
+  takes(p) {
+    const tool = this.tool;
+    if (this.readOnly || tool.startsWith('paint:')) return null;
+    if (tool.startsWith('place:') || tool.startsWith('lm:')) {
+      // (things are set close to each other, and at the foot of a mountain: only what is right under the hand)
+      const q = this.propAt(p, Math.max(1, this.fingers(3)));
+      return q && q !== this.selected && footprint(q) > 14 && Math.hypot(q.x - p.x, q.y - p.y) > footprint(q) * 0.5 ? null : q;
+    }
+    const hit = this.propAt(p);
+    if (!hit || tool === 'move' || tool === 'erase' || hit === this.selected || tool === 'draw' || tool === 'wall') return hit;
+    return this.roadAt(p) ? null : hit;
+  }
+  // the thing under the mouse glows, with any tool that can take hold of it; and the road, for the hand and the eraser
   hover(e) {
     if (e.pointerType && e.pointerType !== 'mouse') return;
-    let hit = null;
-    if (HOVER_TOOLS.has(this.tool) && !this.readOnly) { const p = this.plotAt(e); if (p) hit = this.propAt(p); }
-    if (hit === this.selected && this.tool !== 'erase') hit = null;
+    const p = this.readOnly ? null : this.plotAt(e), over = p && this.takes(p);
+    const road = !!p && !over && (this.tool === 'move' || this.tool === 'erase') && this.roadAt(p);
+    if (road !== this.roadHover) { this.roadHover = road; this.lightRoad(); this.touchActivity(); }
+    const hit = over === this.selected && this.tool !== 'erase' ? null : over;
     if (hit !== this.hovered) {
       this.hovered = hit;
       this.setGlow('hover', hit);
       this.touchActivity();
     }
-    this.aimAt(this.readOnly ? null : e);
-    const cur = hit ? 'pointer' : this.readOnly || this.tool === 'move' ? 'grab' : this.tool === 'erase' ? 'default' : 'crosshair';
+    this.aimAt(this.readOnly || over ? null : e);
+    const cur = over || road ? 'pointer' : this.readOnly || this.tool === 'move' ? 'grab' : this.tool === 'erase' ? 'default' : 'crosshair';
     if (cur !== this._lastCursor) { this._lastCursor = cur; this.el.style.cursor = cur; }
   }
 
@@ -789,11 +877,11 @@ export class Editor {
     if (cur && cur.userData.prop === p && cur.userData.key === key) return;
     if (cur) {
       this.overlay.remove(cur);
-      cur.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
+      cur.traverse((o) => { if (o.isInstancedMesh) o.dispose(); if (o.userData.band) o.geometry.dispose(); });
     }
     this.glows[kind] = null;
     if (!p || !this.circuit || !this.circuit.props.includes(p)) return;
-    const m = propModel(p, CITY[this.circuit.city]?.biome);
+    let m = propModel(p, CITY[this.circuit.city]?.biome);
     m.position.y += this.world.propGround(p);
     const material = kind === 'sel' ? GLOW.sel : erase ? GLOW.erase : GLOW.hover;
     m.traverse((o) => {
@@ -804,6 +892,12 @@ export class Editor {
       o.castShadow = o.receiveShadow = false;
     });
     m.scale.multiplyScalar(1.015);
+    // (a wall is a thread from high up: the light on it is a band some pixels wide)
+    if (p.t === 'wall') {
+      const band = new THREE.Mesh(ribbon([[p.x, p.y], [p.x2, p.y2]], Math.max(1.5, this.fingers(4)), false), kind === 'sel' ? BAND.sel : erase ? BAND.erase : BAND.hover), g = new THREE.Group();
+      band.position.y = this.world.propGround(p); band.renderOrder = 7; band.raycast = () => {}; band.userData.band = true;
+      g.add(m, band); m = g;
+    }
     m.userData.prop = p; m.userData.key = key; m.userData.t = p.t; m.userData.s = p.s; m.userData.erase = erase;
     m.renderOrder = 5;
     this.overlay.add(m);
@@ -824,6 +918,68 @@ export class Editor {
     if (this.hovered) { this.hovered = null; this.setGlow('hover', null); }
     const p = this.plotAt(e);
     if (!p) return null;
+    const c = this.circuit, tool = this.tool;
+    const hint = (k) => this.onHint && this.onHint(k);
+    const held = tool === 'erase' ? null : this.takes(p);
+    // A pen starts on top of things as well, so there only a tap takes hold; a drag draws. What is held already is
+    // dragged by any tool.
+    if (held && held !== this.selected && PENS.has(tool)) return this.tapOr(e, () => this.select(held), () => { this.select(null); return this.toolOp(e, p, lastTap); });
+    if (held) return this.holdOp(e, p, held);
+    if (this.roadHeld || (this.selected && tool !== 'move')) this.select(null);
+    // (the road: a tap with the hand takes hold of it, a drag moves the map: bindPointer)
+    return this.toolOp(e, p, lastTap);
+  }
+  // a tap does one thing, a drag another (drag(): the operation it starts)
+  tapOr(e, tap, drag) {
+    let op = null, far = false;
+    return {
+      move: (ev) => {
+        if (!far) { if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return; far = true; op = drag(); }
+        if (op && op.move) op.move(ev);
+      },
+      end: (ev) => { if (!far) tap(); else if (op && op.end) op.end(ev); },
+      cancel: () => { if (op && op.cancel) op.cancel(); },
+    };
+  }
+  // a thing on the plot in hand: selected, and dragged along
+  holdOp(e, p, hit) {
+    const c = this.circuit;
+    this.select(hit);
+    const before = this.snapshot();
+    const ox = p.x - hit.x, oy = p.y - hit.y;
+    let ghost = null, moved = false;
+    const disposeGhost = () => {
+      if (!ghost) return;
+      this.overlay.remove(ghost);
+      ghost.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
+      ghost = null;
+    };
+    return {
+      move: (ev) => {
+        const q = this.plotAt(ev);
+        if (!q) return;
+        // (a click whose hand shakes a little moves nothing)
+        if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5) return;
+        if (!moved) { moved = true; this.world.buildProps(hit); ghost = propModel(hit, CITY[c.city]?.biome); this.overlay.add(ghost); }
+        const dx = q.x - ox - hit.x, dy = q.y - oy - hit.y;
+        hit.x = Math.round((hit.x + dx) * 10) / 10; hit.y = Math.round((hit.y + dy) * 10) / 10;
+        if (hit.t === 'wall') {
+          hit.x2 += dx; hit.y2 += dy;
+          disposeGhost();
+          ghost = propModel(hit, CITY[c.city]?.biome);
+          this.overlay.add(ghost);
+        } else {
+          if (FACE_ROAD.has(hit.t)) this.faceRoad(hit);
+          ghost.position.set(hit.x, this.world.propGround(hit), hit.y);
+          ghost.rotation.y = hit.r || 0;
+        }
+        this.placeRing();
+      },
+      end: () => { disposeGhost(); if (moved) { this.world.buildProps(); this.commit(before); } },
+      cancel: () => { disposeGhost(); if (moved) this.restore(before); },
+    };
+  }
+  toolOp(e, p, lastTap) {
     const c = this.circuit, tool = this.tool;
     const hint = (k) => this.onHint && this.onHint(k);
 
@@ -991,61 +1147,30 @@ export class Editor {
     }
 
     if (tool === 'erase') {
+      this.roadHover = false; this.lightRoad();
       const hit = this.propAt(p);
       if (hit) { this.change(['props'], (cc) => { cc.props = cc.props.filter((q) => q !== hit); }); return null; }
       const T = this.world.T;
-      if (T) {
-        const q = nearest(T, p.x, p.y);
+      // (what belongs to the road: rubbed out on it, and not from the other end of the plot)
+      const q = T && nearest(T, p.x, p.y);
+      if (T && q.d < T.width / 2 + Math.max(12, this.fingers(12))) {
         const u = q.i / T.n, near = (a) => a.findIndex((z) => Math.abs(((z.u - u + 1.5) % 1) - 0.5) * T.length < 30);
         for (const key of ['zones', 'gantries', 'kerbs']) {
           const k = near(c[key]);
           if (k >= 0) { this.change(['track'], (cc) => { cc[key].splice(k, 1); }); return null; }
         }
         // (a straight-mode zone: anywhere along it)
-        const sk = q.d > T.width / 2 + 20 ? -1 : (c.szones || []).findIndex((z) => (((u - z.u) % 1) + 1) % 1 * T.length <= z.len + 8);
+        const sk = (c.szones || []).findIndex((z) => (((u - z.u) % 1) + 1) % 1 * T.length <= z.len + 8);
         if (sk >= 0) { this.change(['track'], (cc) => { cc.szones.splice(sk, 1); }); return null; }
         const hk = c.track.hills.findIndex((h) => Math.abs(((h[0] - u + 1.5) % 1) - 0.5) * T.length < 60);
-        if (hk >= 0) this.change(['track'], (cc) => { cc.track.hills.splice(hk, 1); });
+        if (hk >= 0) { this.change(['track'], (cc) => { cc.track.hills.splice(hk, 1); }); return null; }
       }
+      // (the road itself: one still being laid goes at once; a finished one is taken hold of first, and its 🗑️ does it)
+      if (this.roadAt(p)) { if (this.isOpen()) this.clearTrack(); else this.selectRoad(); }
       return null;
     }
 
-    if (tool === 'move') {
-      const hit = this.propAt(p);
-      this.select(hit);
-      if (!hit) return null;
-      const before = this.snapshot();
-      const ox = p.x - hit.x, oy = p.y - hit.y;
-      let ghost = null, moved = false;
-      const disposeGhost = () => {
-        if (!ghost) return;
-        this.overlay.remove(ghost);
-        ghost.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
-        ghost = null;
-      };
-      return {
-        move: (ev) => {
-          const q = this.plotAt(ev);
-          if (!q) return;
-          if (!moved) { moved = true; this.world.buildProps(hit); ghost = propModel(hit, CITY[c.city]?.biome); this.overlay.add(ghost); }
-          const dx = q.x - ox - hit.x, dy = q.y - oy - hit.y;
-          hit.x = Math.round((hit.x + dx) * 10) / 10; hit.y = Math.round((hit.y + dy) * 10) / 10;
-          if (hit.t === 'wall') {
-            hit.x2 += dx; hit.y2 += dy;
-            disposeGhost();
-            ghost = propModel(hit, CITY[c.city]?.biome);
-            this.overlay.add(ghost);
-          } else {
-            if (FACE_ROAD.has(hit.t)) this.faceRoad(hit);
-            ghost.position.set(hit.x, this.world.propGround(hit), hit.y);
-            ghost.rotation.y = hit.r || 0;
-          }
-          this.placeRing();
-        },
-        end: () => { disposeGhost(); if (moved) { this.world.buildProps(); this.commit(before); } },
-        cancel: () => { disposeGhost(); this.restore(before); },
-      };
-    }
+    if (tool === 'move') { this.select(null); return null; }
 
     // Drawn along the road with the pen: the pit lane (from where the pen starts to where it stops, on the side
     // of the road it was drawn on) and a straight-mode zone (the stretch of road the pen went along).
@@ -1136,13 +1261,14 @@ export class Editor {
     return null;
   }
 
-  // the prop under a plot point (the smallest that covers it)
-  propAt(p) {
+  // the prop under a plot point (the smallest that covers it), or so near it (tol, metres) that a finger means it:
+  // a wall is a line a few pixels wide from high above
+  propAt(p, tol = Math.max(3, this.fingers(9))) {
     let best = null, bd = Infinity;
     for (const q of this.circuit.props) {
       let d;
-      if (q.t === 'wall') d = segDist(p.x, p.y, q.x, q.y, q.x2, q.y2) - 3;
-      else d = Math.hypot(q.x - p.x, q.y - p.y) - footprint(q) - 3;
+      if (q.t === 'wall') d = segDist(p.x, p.y, q.x, q.y, q.x2, q.y2) - tol;
+      else d = Math.hypot(q.x - p.x, q.y - p.y) - footprint(q) - tol;
       if (d < 0 && d < bd + 1e-6) { const s = footprint(q); if (!best || s < footprint(best) || d < bd) { best = q; bd = d; } }
     }
     return best;

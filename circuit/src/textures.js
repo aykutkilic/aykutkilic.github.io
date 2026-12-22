@@ -2,7 +2,7 @@
 // roughness), grass grain, water ripples, carbon fibre, barriers, the catch
 // fence, clouds and smoke. All drawn on canvases at start-up – nothing to
 // download. Each is made once and shared.
-import { THREE } from './gfx.js?v=9542c19.12221759';
+import { THREE } from './gfx.js?v=81d4137.12222058';
 
 const cache = new Map();
 const once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); };
@@ -99,12 +99,14 @@ export function concrete() {
   });
 }
 
-// grey grain around 0.5 that multiplies the ground colour up close
+// Grain around 0.5 that multiplies the ground colour up close. Red: only what is fine, for the sheets that repeat
+// every few metres (anything broad in them would come round with each tile, and the ground looks woven). Green: the
+// broad and the fine, for the one sheet that repeats seldom.
 export function groundDetail() {
   return once('groundDetail', () => {
-    const N = 256, a = fbm(N, 6, 5, 8), b = fbm(N, 3, 9, 4);
+    const N = 256, f = fbm(N, 3, 11, 32), a = fbm(N, 6, 5, 8), b = fbm(N, 3, 9, 4);
     const c = canvas(N), g = c.getContext('2d'), img = g.createImageData(N, N);
-    for (let i = 0; i < N * N; i++) { const v = (0.5 + (a[i] - 0.5) * 0.55 + (b[i] - 0.5) * 0.25) * 255; img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255; }
+    for (let i = 0; i < N * N; i++) { const v = (0.5 + (a[i] - 0.5) * 0.55 + (b[i] - 0.5) * 0.25) * 255; img.data[i * 4] = f[i] * 255; img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255; }
     g.putImageData(img, 0, 0);
     return tex(c, { srgb: false });
   });
