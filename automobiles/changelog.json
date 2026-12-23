@@ -1,7 +1,18 @@
 {
   "app": "What Makes It Go?",
-  "upTo": "cfe3215e32137e2fbfb31203b00f108a6d0cb8d7",
+  "upTo": "f4ec64353149fa92481d9e967c4f05bd81da5054",
   "entries": [
+    {
+      "date": "2026-12-23",
+      "at": "2026-12-23T13:09:48.805Z",
+      "commit": "f4ec64353149fa92481d9e967c4f05bd81da5054",
+      "features": [],
+      "changes": [],
+      "improvements": [],
+      "fixes": [
+        "Labels no longer overlap for batteries in parallel, the hub motor, the power split, the coal's heat and the squeeze curve."
+      ]
+    },
     {
       "date": "2026-12-23",
       "at": "2026-12-23T01:58:04.144Z",
