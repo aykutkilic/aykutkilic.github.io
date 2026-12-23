@@ -1,7 +1,18 @@
 {
   "app": "How Far Is Home?",
-  "upTo": "e80ccad67a7b832403180bd3693421d3b59c01fd",
+  "upTo": "8cc8136bbf0f9197bab368a0bbb5eb5e647f4a5f",
   "entries": [
+    {
+      "date": "2026-12-23",
+      "at": "2026-12-23T13:07:54.789Z",
+      "commit": "8cc8136bbf0f9197bab368a0bbb5eb5e647f4a5f",
+      "features": [],
+      "changes": [],
+      "improvements": [],
+      "fixes": [
+        "In the Time the transit view, marked contact times no longer overlap the card's edge or each other."
+      ]
+    },
     {
       "date": "2026-12-23",
       "at": "2026-12-23T01:51:26.666Z",
