@@ -1,7 +1,18 @@
 {
   "app": "How Old Is the Earth?",
-  "upTo": "b90b32017fc668055a2c07f3a98715e6a9a34cdb",
+  "upTo": "fe55b346721f938a58ee117a0bb9a8da89d70169",
   "entries": [
+    {
+      "date": "2026-12-23",
+      "at": "2026-12-23T13:09:09.044Z",
+      "commit": "fe55b346721f938a58ee117a0bb9a8da89d70169",
+      "features": [],
+      "changes": [],
+      "improvements": [],
+      "fixes": [
+        "Fixed labels and captions overlapping or not fitting in seven diagrams, including the half-life columns and the years on the mud."
+      ]
+    },
     {
       "date": "2026-12-23",
       "at": "2026-12-23T01:47:08.867Z",
