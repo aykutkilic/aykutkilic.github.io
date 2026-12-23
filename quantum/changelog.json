@@ -1,7 +1,18 @@
 {
   "app": "How Small Is Small?",
-  "upTo": "dffe663c2bc0d1b4a7e46de53150859369583ef5",
+  "upTo": "2ed8bf42698ccff3a085a197fd454894b4dc62d4",
   "entries": [
+    {
+      "date": "2026-12-23",
+      "at": "2026-12-23T13:08:41.845Z",
+      "commit": "2ed8bf42698ccff3a085a197fd454894b4dc62d4",
+      "features": [],
+      "changes": [],
+      "improvements": [
+        "Names, scales and captions in the particle, light and lens puzzles and in nine diagrams no longer overlap each other or the drawings, so they are easier to read."
+      ],
+      "fixes": []
+    },
     {
       "date": "2026-12-23",
       "at": "2026-12-23T01:56:03.106Z",
