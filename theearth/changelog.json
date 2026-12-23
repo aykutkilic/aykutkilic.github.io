@@ -1,7 +1,29 @@
 {
   "app": "How Old Is the Earth?",
-  "upTo": "bb50a72da4535045d18e7250edef42072c21cce2",
+  "upTo": "b90b32017fc668055a2c07f3a98715e6a9a34cdb",
   "entries": [
+    {
+      "date": "2026-12-23",
+      "at": "2026-12-23T01:47:08.867Z",
+      "commit": "b90b32017fc668055a2c07f3a98715e6a9a34cdb",
+      "features": [
+        "A new eye button (or the H key) shows everything you can click."
+      ],
+      "changes": [
+        "Clicking or pressing Space now hurries people who are only walking.",
+        "Clicking the same spot again now makes your character run."
+      ],
+      "improvements": [
+        "Characters move more naturally, with smoother walking, turning, arm movements, blinks and glances.",
+        "The world feels livelier, with drifting dust, confetti in puzzles, and bubbles, panels and captions that fade out gently.",
+        "Puzzles now refit themselves when their buttons wrap onto more lines."
+      ],
+      "fixes": [
+        "The mud caption now stays inside its frame.",
+        "Diagram text in Arabic and Persian now stays inside its frame.",
+        "Off-screen markers now point the right way in right-to-left languages."
+      ]
+    },
     {
       "date": "2026-12-17",
       "at": "2026-12-17T19:22:22.408Z",
