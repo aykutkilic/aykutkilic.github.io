@@ -1,7 +1,29 @@
 {
   "app": "How Far Is Home?",
-  "upTo": "c2c0eb7c268f22dcb1e4c330c9612a8a3d936b48",
+  "upTo": "e80ccad67a7b832403180bd3693421d3b59c01fd",
   "entries": [
+    {
+      "date": "2026-12-23",
+      "at": "2026-12-23T01:51:26.666Z",
+      "commit": "e80ccad67a7b832403180bd3693421d3b59c01fd",
+      "features": [
+        "A new eye button (or the H key) shows everything there is to click."
+      ],
+      "changes": [
+        "Clicking or pressing Space now hurries along people who are only walking.",
+        "Clicking the same spot again makes your character run."
+      ],
+      "improvements": [
+        "Characters move more naturally, speeding up, slowing down, leaning and turning smoothly, with livelier arms, blinks and glances.",
+        "Dust drifts in the air and puzzles celebrate with confetti.",
+        "Bubbles, panels and captions now leave as gently as they arrive."
+      ],
+      "fixes": [
+        "Puzzles now resize to fit when their buttons wrap onto more lines.",
+        "Diagram text in Arabic and Persian now stays inside its frame.",
+        "Off-screen markers now point the right way in right-to-left languages."
+      ]
+    },
     {
       "date": "2026-12-22",
       "at": "2026-12-22T08:04:28.179Z",
