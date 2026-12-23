@@ -1,7 +1,18 @@
 {
   "app": "How Was It Built?",
-  "upTo": "7b903e2f553f9e18b6f143b85183ee32c2eb2c0e",
+  "upTo": "45dbaf020e4bdd78cd0283bc370a6722135baaca",
   "entries": [
+    {
+      "date": "2026-12-23",
+      "at": "2026-12-23T13:10:26.601Z",
+      "commit": "45dbaf020e4bdd78cd0283bc370a6722135baaca",
+      "features": [],
+      "changes": [],
+      "improvements": [],
+      "fixes": [
+        "Labels no longer overlap in Shape the dam and Find true north, where the sun's height was hidden under the sand."
+      ]
+    },
     {
       "date": "2026-12-23",
       "at": "2026-12-23T01:58:24.415Z",
