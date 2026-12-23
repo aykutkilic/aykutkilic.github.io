@@ -1,7 +1,29 @@
 {
   "app": "How Did It All Begin?",
-  "upTo": "4a4d4b7b9e96f5bb80e553ce47a5638770a4817d",
+  "upTo": "1f44bd9f800c655a55d473e39d02d803c3706b29",
   "entries": [
+    {
+      "date": "2026-12-23",
+      "at": "2026-12-23T01:56:26.680Z",
+      "commit": "1f44bd9f800c655a55d473e39d02d803c3706b29",
+      "features": [
+        "An eye button (or the H key) now shows everything there is to click."
+      ],
+      "changes": [
+        "Clicking or pressing Space now hurries people who are only walking.",
+        "Clicking the same spot again now makes your character run."
+      ],
+      "improvements": [
+        "Characters move more naturally, speeding up, slowing down, leaning and swinging round, with springier arms and smoother blinks and glances.",
+        "The world feels livelier, with dust drifting in the air and confetti in puzzles.",
+        "Bubbles, panels and captions now leave as gently as they arrive."
+      ],
+      "fixes": [
+        "Puzzles now fit themselves again when their buttons wrap onto new lines.",
+        "Diagram text in Arabic and Persian now stays within its frame.",
+        "Off-screen markers now point the right way in right-to-left languages."
+      ]
+    },
     {
       "date": "2026-12-17",
       "at": "2026-12-17T19:22:33.080Z",
