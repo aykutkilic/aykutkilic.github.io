@@ -1,7 +1,18 @@
 {
   "app": "How Do Machines Think?",
-  "upTo": "1b6d583397a2ac5371352d14bcd881da639d7566",
+  "upTo": "6d443d63d91e584d4c01661d9c310c7703b5aca2",
   "entries": [
+    {
+      "date": "2026-12-23",
+      "at": "2026-12-23T13:09:34.452Z",
+      "commit": "6d443d63d91e584d4c01661d9c310c7703b5aca2",
+      "features": [],
+      "changes": [],
+      "improvements": [],
+      "fixes": [
+        "Labels in six diagrams and the flying numbers in the CPU puzzle no longer overlap each other."
+      ]
+    },
     {
       "date": "2026-12-23",
       "at": "2026-12-23T01:57:03.760Z",
