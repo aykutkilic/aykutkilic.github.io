@@ -1,7 +1,20 @@
 {
   "app": "How Did It All Begin?",
-  "upTo": "1f44bd9f800c655a55d473e39d02d803c3706b29",
+  "upTo": "60ec7fced73bbd4bedfca2fb27a1718794f1baec",
   "entries": [
+    {
+      "date": "2026-12-23",
+      "at": "2026-12-23T13:07:32.062Z",
+      "commit": "60ec7fced73bbd4bedfca2fb27a1718794f1baec",
+      "features": [],
+      "changes": [
+        "Five diagrams have a new layout."
+      ],
+      "improvements": [
+        "Labels on the cooling line and the report's timeline no longer overlap, even when cards are piled up."
+      ],
+      "fixes": []
+    },
     {
       "date": "2026-12-23",
       "at": "2026-12-23T01:56:26.680Z",
