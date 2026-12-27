@@ -4,7 +4,7 @@ export default {
   tagline: 'Выбери город. Нарисуй трассу. Гонка!',
   pickCity: 'Выбери город',
   searchCity: 'Найди город…',
-  detailedPick: 'Подробный выбор',
+  moreCities: 'Ещё города',
   worldSearch: 'Город, страна…',
   nearbyHint: 'Коснись глобуса, чтобы увидеть города рядом',
   pinHere: 'Добавить город здесь',

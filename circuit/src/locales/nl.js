@@ -4,7 +4,7 @@ export default {
   tagline: 'Kies een stad. Teken een baan. Race!',
   pickCity: 'Kies een stad',
   searchCity: 'Zoek een stad…',
-  detailedPick: 'Uitgebreid zoeken',
+  moreCities: 'Meer steden',
   worldSearch: 'Stad, land…',
   nearbyHint: 'Tik op de wereldbol voor steden in de buurt',
   pinHere: 'Hier een stad plaatsen',

@@ -1,10 +1,10 @@
-// The fast search and the optional world directory share the same input,
-// keyboard navigation and route into the editor.
-import { CITIES, flagOf } from './cities.js?v=9d8f270.12271950';
-import { cityOf, pinId } from './places.js?v=9d8f270.12271950';
-import { cleanRoomName } from './names.js?v=9d8f270.12271950';
-import { foldCity } from './city-index.js?v=9d8f270.12271950';
-import { t, getLang, onLang } from './i18n.js?v=9d8f270.12271950';
+// Typing or exploring the globe opens the same worldwide directory.
+// The featured pins stay usable even if that download fails.
+import { CITIES, flagOf } from './cities.js?v=f72d05c.12272003';
+import { cityOf, pinId } from './places.js?v=f72d05c.12272003';
+import { cleanRoomName } from './names.js?v=f72d05c.12272003';
+import { foldCity } from './city-index.js?v=f72d05c.12272003';
+import { t, getLang, onLang } from './i18n.js?v=f72d05c.12272003';
 
 const countries = new Map();
 function country(cc) {
@@ -48,16 +48,16 @@ function manualPin(modal, point, codes, closest, pick) {
 
 export function attachCitySearch(globe, modal) {
   const input = document.querySelector('#city-search'), box = document.querySelector('#city-results');
-  const toggle = document.querySelector('#city-detail'), info = document.querySelector('#city-info');
+  const dismiss = document.querySelector('#city-dismiss'), info = document.querySelector('#city-info');
   const pin = document.querySelector('#city-pin'), hint = info.querySelector('span');
-  let detailed = false, at = 0, worker, seq = 0, pending = false, enter = false, point = null;
+  let at = 0, worker, seq = 0, pending = false, enter = false, point = null;
 
   function reset() {
     seq++;
     at = 0;
     pending = enter = false;
     box.replaceChildren();
-    pin.hidden = true;
+    info.hidden = dismiss.hidden = pin.hidden = true;
     hint.hidden = false;
   }
   function clear() {
@@ -69,29 +69,41 @@ export function attachCitySearch(globe, modal) {
   function message(key) {
     const p = document.createElement('p');
     p.textContent = t(key);
-    box.replaceChildren(p);
+    box.append(p);
   }
-  function show(hits) {
-    box.replaceChildren();
+  function highlight(index) {
+    at = index;
+    box.querySelector('.on')?.classList.remove('on');
+    const button = box.querySelectorAll('button')[at];
+    button?.classList.add('on');
+    if (at) button?.scrollIntoView({ block: 'nearest' });
+    else box.scrollTop = 0;
+  }
+  function show({ hits, offset = 0, more = false }) {
+    if (offset) box.querySelector('.more')?.remove();
+    else box.replaceChildren();
     pending = false;
-    if (!hits.length && input.value.trim()) message('noCity');
+    if (!hits.length) message('noCity');
     for (const hit of hits) {
       const city = cityOf({ city: hit.id, place: hit });
       if (!city) continue;
       const b = document.createElement('button');
       b.textContent = flagOf(city.cc) + ' ' + city.name;
-      if (detailed) {
-        const sub = document.createElement('small');
-        sub.textContent = cityArea(hit) + (point ? ' · ' + hit.km + ' km' : '');
-        b.append(sub);
-      }
+      const sub = document.createElement('small');
+      sub.textContent = cityArea(hit) + (point ? ' · ' + hit.km + ' km' : '');
+      b.append(sub);
       b.onclick = () => globe.onPick(city);
       box.append(b);
     }
-    box.scrollTop = 0;
-    const first = box.querySelector('button');
-    first?.classList.add('on');
-    if (enter) first?.click();
+    if (more) {
+      const next = document.createElement('button');
+      next.className = 'more';
+      next.textContent = t('moreCities');
+      next.onclick = () => { if (!pending) search(offset + hits.length); };
+      box.append(next);
+    }
+    highlight(offset);
+    if (enter) box.querySelector('button.on')?.click();
   }
   function stopWorker() {
     worker?.terminate();
@@ -99,26 +111,30 @@ export function attachCitySearch(globe, modal) {
   }
   function failed() {
     stopWorker();
-    if (!detailed) return;
+    if (!pending) return;
     reset();
+    dismiss.hidden = !point;
+    // No network: offer matching pins and keep the retry action available.
+    const q = foldCity(input.value);
+    const hits = q ? CITIES.filter((c) => foldCity(c.name).includes(q) || c.id.includes(q)) : [];
+    if (hits.length) show({ hits });
     message('citiesFailed');
     const retry = document.createElement('button');
     retry.textContent = t('retry');
-    retry.onclick = search;
+    retry.onclick = () => search();
     box.append(retry);
+    if (!hits.length) highlight(0);
   }
-  function search() {
-    reset();
+  function search(offset = 0) {
+    if (!offset) reset();
     const query = input.value.trim();
-    if (!detailed) {
-      const q = foldCity(query);
-      if (q) show(CITIES.filter((c) => foldCity(c.name).includes(q) || c.id.includes(q)).slice(0, 8));
-      return;
-    }
+    if (!query && !point) return;
+    dismiss.hidden = !point;
+    info.hidden = false;
     pending = true;
     try {
       if (!worker) {
-        worker = new Worker(new URL('./city-worker.js?v=9d8f270.12271950', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./city-worker.js?v=f72d05c.12272003', import.meta.url), { type: 'module' });
         worker.onerror = failed;
         worker.onmessage = ({ data }) => {
           if (data.seq !== seq) return;
@@ -128,32 +144,22 @@ export function attachCitySearch(globe, modal) {
             pin.hidden = false;
             pin.onclick = () => manualPin(modal, point, data.codes, data.hits[0], globe.onPick);
           }
-          show(data.hits);
+          show(data);
         };
       }
       const request = seq;
-      setTimeout(() => { if (seq === request && pending) message('citiesLoading'); }, 120);
-      worker.postMessage({ seq, query, point });
+      if (!offset) setTimeout(() => { if (seq === request && pending && !box.childElementCount) message('citiesLoading'); }, 120);
+      worker.postMessage({ seq, query, point, offset });
     } catch { failed(); }
   }
 
-  toggle.onclick = () => {
-    detailed = !detailed;
-    toggle.setAttribute('aria-pressed', String(detailed));
-    info.hidden = !detailed;
-    if (!detailed) stopWorker();
-    input.dataset.tp = detailed ? 'worldSearch' : 'searchCity';
-    input.placeholder = t(input.dataset.tp);
-    point = null;
-    globe.onExplore = detailed ? (p) => { point = p; input.value = ''; search(); } : null;
-    search();
-    input.focus();
-  };
+  globe.onExplore = (p) => { point = p; input.value = ''; search(); };
+  dismiss.onclick = clear;
   input.oninput = () => { point = null; search(); };
   input.onkeydown = (e) => {
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') { e.preventDefault(); clear(); return; }
-    if (e.key === 'Enter' && pending) { e.preventDefault(); enter = true; return; }
+    if (e.key === 'Enter' && pending) { e.preventDefault(); enter = !box.querySelector('button'); return; }
     const list = [...box.querySelectorAll('button')];
     if (!list.length) return;
     if (e.key === 'Enter') { e.preventDefault(); list[at].click(); return; }
@@ -161,9 +167,7 @@ export function attachCitySearch(globe, modal) {
     e.preventDefault();
     const up = getComputedStyle(box).flexDirection === 'column-reverse';
     const step = (e.key === 'ArrowDown') !== up ? 1 : -1;
-    at = (at + step + list.length) % list.length;
-    list.forEach((b, i) => b.classList.toggle('on', i === at));
-    list[at].scrollIntoView({ block: 'nearest' });
+    highlight((at + step + list.length) % list.length);
   };
   onLang(() => { if (point || input.value) search(); });
   return { clear, suspend() { clear(); stopWorker(); } };

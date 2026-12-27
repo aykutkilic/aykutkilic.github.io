@@ -1,5 +1,5 @@
 // Keep both decompression and searches off the globe's render thread.
-import { cityIndex } from './city-index.js?v=9d8f270.12271950';
+import { cityIndex } from './city-index.js?v=f72d05c.12272003';
 
 async function load() {
   const url = new URL('../vendor/cities.json.gz', import.meta.url);
@@ -10,6 +10,7 @@ async function load() {
   return cityIndex(await new Response(body).json());
 }
 
+const PAGE = 40;
 const ready = load();
 let latest;
 self.onmessage = async ({ data }) => {
@@ -17,9 +18,9 @@ self.onmessage = async ({ data }) => {
   try {
     const index = await ready;
     if (latest !== data) return;
-    const { seq, point, query } = data;
-    const hits = point ? index.nearest(point) : index.search(query);
-    self.postMessage({ seq, hits, codes: point ? index.codes : null });
+    const { seq, point, query, offset } = data;
+    const hits = point ? index.nearest(point) : index.search(query, offset, PAGE + 1);
+    self.postMessage({ seq, offset, hits: hits.slice(0, PAGE), more: hits.length > PAGE, codes: point ? index.codes : null });
   } catch {
     self.postMessage({ seq: data.seq, failed: true });
   }

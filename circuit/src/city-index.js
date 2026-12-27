@@ -1,4 +1,4 @@
-// The worldwide index is used only by the detailed picker, in its worker.
+// The city picker builds the worldwide index on demand in its worker.
 // Primary spellings and ASCII / local-script alternatives share one search key.
 export const foldCity = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replaceAll('ı', 'i').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
@@ -20,7 +20,7 @@ export function cityIndex(data) {
   }
   // A qualifier can come first or last. Always try the whole name too
   // ("Mexico City" and "San Marino" are cities in their own right).
-  function search(text) {
+  function search(text, offset = 0, limit = 40) {
     const q = foldCity(text);
     if (!q) return [];
     const terms = new Map();
@@ -29,7 +29,7 @@ export function cityIndex(data) {
       if (countries.has(a)) terms.set(countries.get(a), b);
       if (countries.has(b)) terms.set(countries.get(b), a);
     }
-    const groups = [[], [], [], []];
+    const end = offset + limit, groups = [[], [], [], []];
     const byCountry = countries.get(q);
     for (let i = 0; i < keys.length; i++) {
       const cc = areas[area[i]][0], key = keys[i], term = terms.get(cc) || q;
@@ -39,9 +39,9 @@ export function cityIndex(data) {
         const parts = key.includes('|') ? key.split('|') : [key];
         rank = parts.includes(term) ? 0 : parts.some((s) => s.startsWith(term)) ? 1 : 2;
       } else if (cc !== byCountry) continue;
-      if (groups[rank].length < 40) groups[rank].push(i);
+      if (groups[rank].length < end) groups[rank].push(i);
     }
-    return groups.flat().slice(0, 40).map(place);
+    return groups.flat().slice(offset, end).map(place);
   }
   // Haversine distance works across the date line and near the poles.
   function nearest(point) {

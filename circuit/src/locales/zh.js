@@ -4,7 +4,7 @@ export default {
   tagline: '选一座城市，画一条赛道，比赛吧！',
   pickCity: '选一座城市',
   searchCity: '找城市…',
-  detailedPick: '详细选择',
+  moreCities: '更多城市',
   worldSearch: '城市、国家或地区…',
   nearbyHint: '轻触地球查看附近城市',
   pinHere: '在这里标记城市',

@@ -4,7 +4,7 @@ export default {
   tagline: 'Bir şehir seç. Pist çiz. Yarış!',
   pickCity: 'Bir şehir seç',
   searchCity: 'Şehir bul…',
-  detailedPick: 'Detaylı seçim',
+  moreCities: 'Daha fazla şehir',
   worldSearch: 'Şehir, ülke…',
   nearbyHint: 'Yakın şehirler için dünyaya dokun',
   pinHere: 'Buraya şehir ekle',

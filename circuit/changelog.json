@@ -1,7 +1,21 @@
 {
   "app": "Circuit Maker",
-  "upTo": "82da89cff7ca10cbf147da9eeb8dec8255bc3223",
+  "upTo": "da58100d636d8860d31e609e49d7f216eda64410",
   "entries": [
+    {
+      "date": "2026-12-27",
+      "at": "2026-12-27T20:03:32.476Z",
+      "commit": "da58100d636d8860d31e609e49d7f216eda64410",
+      "features": [],
+      "changes": [
+        "Type a city name on the globe to search worldwide. You no longer need to turn on Detailed selection."
+      ],
+      "improvements": [
+        "Choose More cities to see the next 40 matches.",
+        "If the city list fails to load, you can still pick a featured city or try again."
+      ],
+      "fixes": []
+    },
     {
       "date": "2026-12-27",
       "at": "2026-12-27T19:49:52.156Z",

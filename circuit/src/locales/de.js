@@ -4,7 +4,7 @@ export default {
   tagline: 'Wähle eine Stadt. Zeichne eine Strecke. Rennen!',
   pickCity: 'Wähle eine Stadt',
   searchCity: 'Stadt suchen…',
-  detailedPick: 'Detailauswahl',
+  moreCities: 'Weitere Städte',
   worldSearch: 'Stadt, Land…',
   nearbyHint: 'Tippe auf den Globus für Städte in der Nähe',
   pinHere: 'Hier eine Stadt setzen',

@@ -5,7 +5,7 @@ export default {
   tagline: 'Pick a city. Draw a track. Race!',
   pickCity: 'Pick a city',
   searchCity: 'Find a city…',
-  detailedPick: 'Detailed selection',
+  moreCities: 'More cities',
   worldSearch: 'City, country…',
   nearbyHint: 'Tap the globe for nearby cities',
   pinHere: 'Pin a city here',

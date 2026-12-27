@@ -4,7 +4,7 @@ export default {
   tagline: 'Choisis une ville. Dessine un circuit. Course !',
   pickCity: 'Choisis une ville',
   searchCity: 'Trouve une ville…',
-  detailedPick: 'Choix détaillé',
+  moreCities: 'Plus de villes',
   worldSearch: 'Ville, pays…',
   nearbyHint: 'Touche le globe pour voir les villes proches',
   pinHere: 'Placer une ville ici',

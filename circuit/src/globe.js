@@ -1,8 +1,8 @@
 // The globe on the home screen: a cartoon Earth with pins for featured, selected and saved cities.
 // Drag to spin it, pinch or scroll to zoom, tap a pin (or its label).
-import { THREE } from './gfx.js?v=9d8f270.12271950';
-import { LAND } from './land.js?v=9d8f270.12271950';
-import { CITIES, flagOf } from './cities.js?v=9d8f270.12271950';
+import { THREE } from './gfx.js?v=f72d05c.12272003';
+import { LAND } from './land.js?v=f72d05c.12272003';
+import { CITIES, flagOf } from './cities.js?v=f72d05c.12272003';
 
 const R = 100;
 const HEAD = 5.5;                   // how high a pin's head stands
@@ -235,18 +235,6 @@ export class Globe {
     const r = this.el.getBoundingClientRect();
     // (the pin nearest the finger, within a finger's width: the heads themselves are a few pixels on a phone)
     const x = e.clientX - r.left, y = e.clientY - r.top;
-    // A tap between labels in detailed mode explores the surface itself.
-    // Transform the ray hit back into the rotating Earth's coordinates.
-    if (this.onExplore) {
-      const ray = new THREE.Raycaster();
-      ray.setFromCamera({ x: 2 * x / r.width - 1, y: 1 - 2 * y / r.height }, this.camera);
-      const hit = ray.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(), R), new THREE.Vector3());
-      if (hit) {
-        this.earth.worldToLocal(hit).normalize();
-        this.onExplore({ lat: Math.asin(hit.y) * 180 / Math.PI, lon: Math.atan2(-hit.z, hit.x) * 180 / Math.PI });
-      }
-      return;
-    }
     let best = null, bd = e.pointerType === 'mouse' ? 18 : 30;
     for (const p of this.pins) {
       const at = this.headAt(p);
@@ -254,7 +242,16 @@ export class Globe {
       const d = Math.hypot(at.x - x, at.y - y);
       if (d < bd) { bd = d; best = p; }
     }
-    if (best && this.onPick) this.onPick(best.c);
+    if (best && this.onPick) { this.onPick(best.c); return; }
+    // On the rest of the globe, look up nearby towns. Transform the
+    // ray hit back into the rotating Earth's coordinates.
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera({ x: 2 * x / r.width - 1, y: 1 - 2 * y / r.height }, this.camera);
+    const hit = ray.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(), R), new THREE.Vector3());
+    if (hit) {
+      this.earth.worldToLocal(hit).normalize();
+      this.onExplore?.({ lat: Math.asin(hit.y) * 180 / Math.PI, lon: Math.atan2(-hit.z, hit.x) * 180 / Math.PI });
+    }
   }
   // where a pin's head is on the screen, and how much it faces us (0 at the globe's edge, 1 in the middle)
   headAt(p) {
