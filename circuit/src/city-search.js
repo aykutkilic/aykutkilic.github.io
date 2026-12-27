@@ -1,10 +1,10 @@
 // Typing or exploring the globe opens the same worldwide directory.
 // The featured pins stay usable even if that download fails.
-import { CITIES, flagOf } from './cities.js?v=f72d05c.12272003';
-import { cityOf, pinId } from './places.js?v=f72d05c.12272003';
-import { cleanRoomName } from './names.js?v=f72d05c.12272003';
-import { foldCity } from './city-index.js?v=f72d05c.12272003';
-import { t, getLang, onLang } from './i18n.js?v=f72d05c.12272003';
+import { CITIES, flagOf } from './cities.js?v=39228df.12272049';
+import { cityOf, pinId } from './places.js?v=39228df.12272049';
+import { cleanRoomName } from './names.js?v=39228df.12272049';
+import { foldCity } from './city-index.js?v=39228df.12272049';
+import { t, getLang, onLang } from './i18n.js?v=39228df.12272049';
 
 const countries = new Map();
 function country(cc) {
@@ -134,7 +134,7 @@ export function attachCitySearch(globe, modal) {
     pending = true;
     try {
       if (!worker) {
-        worker = new Worker(new URL('./city-worker.js?v=f72d05c.12272003', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./city-worker.js?v=39228df.12272049', import.meta.url), { type: 'module' });
         worker.onerror = failed;
         worker.onmessage = ({ data }) => {
           if (data.seq !== seq) return;

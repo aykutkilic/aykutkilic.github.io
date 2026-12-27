@@ -302,6 +302,7 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .presets button.on { background: var(--blue); color: #fff; }
 .more-rules { margin: 10px 0 4px; border-top: 3px dashed #0002; padding-top: 6px; }
 .more-rules > summary { cursor: pointer; font-weight: 900; font-size: 18px; padding: 6px 0; }
+.modal-body:has(.tpls) { width: min(940px, 94vw); }
 .tpls { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 .tpls button { border: 3px solid var(--ink); border-radius: 18px; background: #fff; padding: 8px; font-weight: 900; box-shadow: var(--shadow); }
 .tpls canvas { width: 100%; height: auto; display: block; }

@@ -2,7 +2,7 @@
 // roughness), grass grain, water ripples, carbon fibre, barriers, the catch
 // fence, clouds and smoke. All drawn on canvases at start-up – nothing to
 // download. Each is made once and shared.
-import { THREE } from './gfx.js?v=f72d05c.12272003';
+import { THREE } from './gfx.js?v=39228df.12272049';
 
 const cache = new Map();
 const once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); };

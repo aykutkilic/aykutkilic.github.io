@@ -1,7 +1,20 @@
 {
   "app": "Circuit Maker",
-  "upTo": "da58100d636d8860d31e609e49d7f216eda64410",
+  "upTo": "02be4972fadf243ec722156cd491d7557994acf0",
   "entries": [
+    {
+      "date": "2026-12-27",
+      "at": "2026-12-27T20:49:49.535Z",
+      "commit": "02be4972fadf243ec722156cd491d7557994acf0",
+      "features": [
+        "Choose from 32 editable circuits in the editor or a room. Try the long straights of Delta or the tight turns of Snake."
+      ],
+      "changes": [],
+      "improvements": [
+        "Browse more circuit previews at once on wide screens."
+      ],
+      "fixes": []
+    },
     {
       "date": "2026-12-27",
       "at": "2026-12-27T20:03:32.476Z",
