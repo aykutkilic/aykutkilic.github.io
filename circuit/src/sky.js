@@ -3,8 +3,8 @@
 // a moon by night; clouds from a little noise, lit from the side the sun is on, thin rims glowing against it
 // and their bellies dark, drawn closer into a lid as the weather closes in; the sun's disc; lightning.
 // (After nanoprix's client/realism.js: its sky shader and its noise, with this game's sun and moon.)
-import { THREE } from './gfx.js?v=39228df.12272049';
-import { MOON_DIR, flashed } from './atmosphere.js?v=39228df.12272049';
+import { THREE } from './gfx.js?v=c0d5d55.12272135';
+import { MOON_DIR, flashed } from './atmosphere.js?v=c0d5d55.12272135';
 
 function rand(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 // tileable fractal value noise, size × size, 0..1
@@ -62,6 +62,38 @@ const SKY_FS = `
   }
   uniform vec3 uSun, uMoon, uHorizon, uGround; uniform sampler2D uNoise;
   uniform float uGold, uSunset, uDark, uDisc, uTime, uNight, uCloud, uFlash, uMist, uGain;
+  uniform bool uVolume;
+  // Traverse a finite cloud layer front-to-back. Three noise planes
+  // describe density in space, including the vertical profile.
+  float densityAt(vec3 p) {
+    float h = clamp((p.y-1.)*2.,0.,1.);
+    vec2 wind = uTime * vec2(.00065,.00025);
+    float mass = textureLod(uNoise,p.xz*.048+wind,0.).r;
+    mass += .27*(textureLod(uNoise,p.xy*.16+wind,0.).g-.5);
+    mass += .18*(textureLod(uNoise,p.zy*.32+wind,0.).b-.5);
+    return smoothstep(.49-.38*uCloud,.75-.42*uCloud,mass)*4.*h*(1.-h);
+  }
+  vec3 cloudLayer(vec3 sky, vec3 d, vec3 warm) {
+    float dy = max(.075,d.y);
+    vec3 sum = vec3(0.);
+    float transmission = 1.;
+    for(int i=0;i<16;i++) {
+      float y = 1.+(float(i)+.5)/32.;
+      vec3 p = vec3(d.x*y/dy,y,d.z*y/dy);
+      float rho = densityAt(p);
+      if(rho < .001) continue;
+      float shadow = exp(-2.*densityAt(p+uSun*.12)-densityAt(p+uSun*.29));
+      float opacity = 1.-exp(-rho*.31/max(.3,dy));
+      vec3 ambient = mix(vec3(.27,.34,.44),vec3(.60,.69,.78),2.*(y-1.));
+      vec3 direct = vec3(1.,.95,.84)*(.8+pow(max(0.,dot(d,uSun)),14.)) + warm;
+      vec3 light = ambient*(1.-.57*uCloud) + direct*shadow*(1.-.86*uCloud);
+      light *= mix(vec3(1.),vec3(.26,.32,.44),max(uNight,uSunset*.68));
+      sum += transmission*opacity*light;
+      transmission *= 1.-opacity;
+      if(transmission < .012) break;
+    }
+    return mix(sky,sky*transmission+sum,smoothstep(.01,.13,d.y)*(1.-uDark));
+  }
   varying vec3 vDir;
   void main() {
     vec3 d = normalize(vDir);
@@ -79,7 +111,9 @@ const SKY_FS = `
     band += vec3(.31, .099, .028) * twilight * (1. - uDark) * (.27 + .73 * facing);
     c += band * exp(-up * 14.) * (.99 - .42 * uCloud);
     c += vec3(.63, .51, .34) * pow(s, 9.) * (.34 + .52 * uGold) * (1. - twilight);
-    if (d.y > .004 && uDark < .999) {
+    if (uVolume && d.y > .004 && uDark < .999) {
+      c = cloudLayer(c,d,band);
+    } else if (d.y > .004 && uDark < .999) {
       vec2 p = d.xz / (up + .075);
       float nLo = texture2D(uNoise, p * .038 + uTime * .0006).r * .60 + texture2D(uNoise, p * .14 + uTime * .001).g * .29;
       float n = nLo + texture2D(uNoise, p * .42 + uTime * .002).b * .11;
@@ -142,7 +176,7 @@ export function makeSky(disc = 1) {
     uniforms: {
       uHorizon: { value: new THREE.Color(0.36, 0.61, 0.83) }, uGround: { value: new THREE.Color(0.36, 0.61, 0.83) }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uMoon: { value: new THREE.Vector3(...MOON_DIR) },
       uGold: { value: 0 }, uSunset: { value: 0 }, uDark: { value: 0 }, uNight: { value: 0 }, uCloud: { value: 0 }, uFlash: { value: 0 }, uMist: { value: 0 },
-      uNoise: { value: noiseTexture() }, uDisc: { value: disc }, uTime: { value: 0 }, uGain: { value: 1 },
+      uVolume: { value: false }, uNoise: { value: noiseTexture() }, uDisc: { value: disc }, uTime: { value: 0 }, uGain: { value: 1 },
     },
     vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: SKY_FS,

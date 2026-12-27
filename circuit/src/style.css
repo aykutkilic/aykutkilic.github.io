@@ -140,7 +140,7 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
   .home-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: calc(env(safe-area-inset-top) + 8px); }
   .home-top h1 { font-size: clamp(18px, 3.1vw, 28px); white-space: nowrap; text-shadow: 0 2px 0 var(--red), 0 4px 0 var(--ink); }
   .tagline { display: none; }
-  .home-btns { flex-wrap: nowrap; gap: 6px; }
+  .home-btns { flex-wrap: wrap; gap: 6px; }
   .home-btns .chip { padding: 6px 9px; font-size: 13px; }
   .home-btns .chip.round { width: 38px; height: 38px; padding: 0; flex: none; }
   .search { width: min(335px, 43vw); }
@@ -354,6 +354,7 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .dot { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--ink); vertical-align: middle; margin-right: 6px; }
 .langs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .langs button { border: 3px solid var(--ink); border-radius: 14px; background: #fff; padding: 10px; font-weight: 900; font-size: 18px; }
+.langs [data-quality="-1"] { grid-column: 1 / -1; }
 .langs button.on { background: var(--yellow); }
 
 /* ---- race HUD */

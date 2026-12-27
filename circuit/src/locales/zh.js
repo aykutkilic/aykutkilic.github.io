@@ -451,6 +451,10 @@ export default {
   fitView: '显示整条赛道',
   duplicate: '再来一个',
   noCity: '没有找到城市',
+  graphics: '画质',
+  graphicsAuto: '自动',
+  ultra: '极高',
+  ultraInfo: '湿路反射、体积云、更丰富的光照、草丛和轮胎水雾。适合高性能设备。',
   sound: '声音',
   saveFailed: "无法保存这条赛道：浏览器的存储空间已满或已关闭。请用 🔗 保留它。",
 };

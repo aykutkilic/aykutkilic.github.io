@@ -1,28 +1,28 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=39228df.12272049';
-import { boatsOffRoad } from './circuit.js?v=39228df.12272049';
-import { landOf } from './terrain.js?v=39228df.12272049';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=39228df.12272049';
-import { RaceStats } from './stats.js?v=39228df.12272049';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R, Fleet } from './car.js?v=39228df.12272049';
-import { PitCrew } from './pitcrew.js?v=39228df.12272049';
-import { Particles, SkidMarks } from './fx.js?v=39228df.12272049';
-import { Mirrors } from './mirror.js?v=39228df.12272049';
-import { PEAK_SLIP } from './vehicle.js?v=39228df.12272049';
+import { THREE } from './gfx.js?v=c0d5d55.12272135';
+import { boatsOffRoad } from './circuit.js?v=c0d5d55.12272135';
+import { landOf } from './terrain.js?v=c0d5d55.12272135';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=c0d5d55.12272135';
+import { RaceStats } from './stats.js?v=c0d5d55.12272135';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R, Fleet } from './car.js?v=c0d5d55.12272135';
+import { PitCrew } from './pitcrew.js?v=c0d5d55.12272135';
+import { Particles, SkidMarks } from './fx.js?v=c0d5d55.12272135';
+import { Mirrors } from './mirror.js?v=c0d5d55.12272135';
+import { PEAK_SLIP } from './vehicle.js?v=c0d5d55.12272135';
 const WX_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' };
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=39228df.12272049';
-import { racingLine, speedProfile } from './line.js?v=39228df.12272049';
-import { t, applyDom } from './i18n.js?v=39228df.12272049';
-import { unpackCar } from './net.js?v=39228df.12272049';
+import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=c0d5d55.12272135';
+import { racingLine, speedProfile } from './line.js?v=c0d5d55.12272135';
+import { t, applyDom } from './i18n.js?v=c0d5d55.12272135';
+import { unpackCar } from './net.js?v=c0d5d55.12272135';
 // what of a car keepTrack keeps
 const TRACKED = ['x', 'y', 'h', 'yaw', 'v', 'vl', 'yr', 'steer', 'prog', 'lap', 'i', 'lat', 'lapStart', 'best', 'spin', 'respawn', 'ghost'];
-import { CAR } from './vehicle.js?v=39228df.12272049';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock, setMuted, isMuted } from './audio.js?v=39228df.12272049';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=39228df.12272049';
-import { safetyCarModel } from './safetycar.js?v=39228df.12272049';
+import { CAR } from './vehicle.js?v=c0d5d55.12272135';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock, setMuted, isMuted } from './audio.js?v=c0d5d55.12272135';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=c0d5d55.12272135';
+import { safetyCarModel } from './safetycar.js?v=c0d5d55.12272135';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -279,6 +279,7 @@ export class Racer {
         <button class="big again">🔁 <span data-t="raceAgain"></span></button>
         <button class="big edit">🛠️ <span data-t="editCircuit"></span></button>
         <button class="big quit">🏠 <span data-t="quitRace"></span></button>
+        <button class="big graphics">🎨 <span data-t="graphics"></span></button>
         <button class="big snd" aria-pressed="true"><i>🔊</i> <span data-t="sound"></span></button>
         <p class="help" data-t="controlsHelp"></p>
       </div>
@@ -324,6 +325,7 @@ export class Racer {
     r.querySelector('.tiltb').addEventListener('click', () => this.toggleTilt());
     r.querySelector('.pauseb').addEventListener('click', () => this.pause(true));
     this.keysHelp = r.querySelector('.keys-help');
+    r.querySelector('.graphics').addEventListener('click', () => this.onGraphics());
     r.querySelector('.snd').addEventListener('click', () => { setMuted(!isMuted()); this.paintSound(); if (this.onSound) this.onSound(); });
     r.querySelectorAll('.resume').forEach((b) => b.addEventListener('click', () => this.pause(false)));
     r.querySelectorAll('.again').forEach((b) => b.addEventListener('click', () => this.onExit && this.onExit('again')));
@@ -711,7 +713,8 @@ export class Racer {
       }
       const kind = off ? 'dust' : slide ? 'smoke' : rain && v > 14 ? 'spray' : null;
       if (!kind) continue;
-      c.fxAcc = (c.fxAcc || 0) + dt * (kind === 'spray' ? 55 : kind === 'dust' ? 10 : 34) * Math.min(1, v / 30);
+      const plume = kind === 'spray' && this.world.quality.ultra ? this.race.air.wet * Math.min(1, v / 65) : 0;
+      c.fxAcc = (c.fxAcc || 0) + dt * (kind === 'spray' ? 55 + 65*plume : kind === 'dust' ? 10 : 34) * Math.min(1, v / 30);
       const fx = Math.cos(c.yaw), fy = Math.sin(c.yaw), nx = -fy, ny = fx;
       while (c.fxAcc >= 1) {
         c.fxAcc--;
@@ -719,6 +722,13 @@ export class Racer {
         const px = c.x - fx * 1.8 + nx * side * 0.78, py = c.y - fy * 1.8 + ny * side * 0.78;
         if (kind === 'dust') this.fx.spawn(px, c.h + 0.2, py, -fx * v * 0.1 + (Math.random() - 0.5) * 1.5, 0.4 + Math.random() * 0.6, -fy * v * 0.1 + (Math.random() - 0.5) * 1.5, 0.7, 1.8, 1.0, c.surface === 'sand' ? '#b9a479' : '#7d7357', 0.16);
         else if (kind === 'smoke') this.fx.spawn(px, c.h + 0.3, py, -fx * v * 0.08 + (Math.random() - 0.5), 0.4 + Math.random() * 0.5, -fy * v * 0.08 + (Math.random() - 0.5), 0.9, 3.4, 1.7, '#dcdcdc', 0.42);
+        else if (plume) {
+          const lift = Math.random(), spread = side * (.6 + 2.4*plume) * Math.random();
+          const trail = v * (.36 + .28*lift);
+          this.fx.spawn(px - fx*.45, c.h+.16, py - fy*.45, fx*trail+nx*spread,
+            .55+lift*plume*2.5, fy*trail+ny*spread, .55+lift, 2.2+4.5*plume,
+            .42+.63*plume, '#dce6ed', .12+.17*plume);
+        }
         else this.fx.spawn(c.x - fx * 2.6 + (Math.random() - 0.5) * 1.2, c.h + 0.5, c.y - fy * 2.6 + (Math.random() - 0.5) * 1.2, fx * v * 0.55, 0.5, fy * v * 0.55, 1.5, 4.5, 0.75, '#e8edf3', 0.22);
       }
     }

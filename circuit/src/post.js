@@ -9,7 +9,8 @@
 // (The passes and their shaders after nanoprix's client/realism.js, less its tilt-shift, its
 // automatic exposure and its mist; lengths here are metres. Its picture keeps lights brighter than
 // white, which this game's see-through things, painted to be blended on the screen, do not suit.)
-import { THREE } from './gfx.js?v=39228df.12272049';
+import { INDIRECT, MASK_VERTEX, MASK_FRAGMENT } from './ultra.js?v=c0d5d55.12272135';
+import { THREE } from './gfx.js?v=c0d5d55.12272135';
 
 const QUAD_VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const AO_FS = `
@@ -90,6 +91,9 @@ const FINAL_FS = `
   uniform sampler2D tMap, tAo, tBloom, tDepth; uniform float uAo, uTime, uNear, uFar, uBloom, uGrade; uniform vec2 uAoRes; varying vec2 vUv;
   ${LIN}
   float dist(vec2 uv) { float z = texture2D(tDepth, uv).x; return uNear * uFar / (uFar - z * (uFar - uNear)); }
+  #ifdef ULTRA
+    ${INDIRECT}
+  #endif
   // half-size occlusion, taken only from neighbours on the same surface
   float occlusion(float d0) {
     vec2 p = vUv * uAoRes - 0.5, b = floor(p), f = p - b;
@@ -103,6 +107,14 @@ const FINAL_FS = `
   }
   void main() {
     vec3 c = lin(texture2D(tMap, vUv).rgb);
+    #ifdef ULTRA
+      vec3 point = viewAt(vUv);
+      vec3 surface = normalize(cross(dFdx(point), dFdy(point)));
+      if (-point.z < 90.) {
+        c += bounce(point,surface,c)*(1.-smoothstep(45.,90.,-point.z));
+        if (wet > .02) c = reflectRoad(point,c);
+      }
+    #endif
     if (uAo > 0.0) {
       float d0 = dist(vUv);
       if (d0 < 400.0) {
@@ -125,6 +137,7 @@ const FINAL_FS = `
 export class Post {
   constructor(renderer) {
     this.r = renderer;
+    this.clearColor = new THREE.Color();
     this.bloom = 0.2; this.aoOn = 1; this.grade = 1;
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
@@ -137,8 +150,46 @@ export class Post {
     this.bright = mat(BRIGHT_FS, { tMap: u(null) });
     this.final = mat(FINAL_FS, { tMap: u(null), tAo: u(null), tBloom: u(null), tDepth: u(null), uNear: u(1), uFar: u(100), uAoRes: u(new THREE.Vector2()), uAo: u(1), uBloom: u(0.2), uGrade: u(1), uTime: u(0) });
   }
+  setUltra(on) {
+    if (on === !!this.ultra) return;
+    this.ultra = on;
+    if (!on) {
+      this.mask?.dispose(); this.mask = null;
+      this.ribbon.material.dispose(); this.ribbon = null;
+      this.composite.dispose(); this.composite = null;
+      return;
+    }
+    this.composite = new THREE.ShaderMaterial({
+      vertexShader: QUAD_VS, fragmentShader: FINAL_FS, depthTest: false, depthWrite: false, toneMapped: false,
+    });
+    this.composite.defines = { ULTRA: 1 };
+    // Share existing uniforms, never clone render-target textures.
+    this.composite.uniforms = { ...this.final.uniforms, proj: { value: new THREE.Vector2() }, wet: { value: 0 }, tRoad: { value: null } };
+    this.ribbon = new THREE.Mesh(undefined, new THREE.ShaderMaterial({
+      vertexShader: MASK_VERTEX, fragmentShader: MASK_FRAGMENT, side: THREE.DoubleSide,
+      uniforms: { depthMap: { value: null }, pixel: { value: new THREE.Vector2() }, wet: { value: 0 } },
+    }));
+  }
+  roadMask(camera, road, wet) {
+    const F = this.composite.uniforms, pe = camera.projectionMatrix.elements;
+    F.proj.value.set(pe[0], pe[5]);
+    F.wet.value = road ? wet : 0;
+    if (F.wet.value <= .02) return;
+    this.mask ??= new THREE.WebGLRenderTarget(this.w, this.h, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    const M = this.ribbon.material.uniforms;
+    M.depthMap.value = this.main.depthTexture;
+    M.pixel.value.set(1 / this.w, 1 / this.h);
+    M.wet.value = wet;
+    this.ribbon.geometry = road.geometry;
+    const r = this.r, alpha = r.getClearAlpha(), color = r.getClearColor(this.clearColor);
+    r.setRenderTarget(this.mask);
+    r.setClearColor(0, 0);
+    try { r.render(this.ribbon, camera); }
+    finally { r.setClearColor(color, alpha); }
+    F.tRoad.value = this.mask.texture;
+  }
   warm() {
-    for (const m of [this.ao, this.aoBlur, this.bloomBlur, this.bright, this.final]) {
+    for (const m of [this.ao, this.aoBlur, this.bloomBlur, this.bright, this.composite || this.final]) {
       this.quad.material = m;
       this.r.compile(this.quad, this.cam);
     }
@@ -162,11 +213,12 @@ export class Post {
   }
   pass(material, target) { this.quad.material = material; this.r.setRenderTarget(target); this.r.render(this.quad, this.cam); }
   // the scene through the camera, onto the screen
-  render(scene, camera) {
+  render(scene, camera, road, wet = 0) {
     const r = this.r, size = r.getDrawingBufferSize(SIZE);
     this.setSize(size.x, size.y);
     r.setRenderTarget(this.main);
     r.render(scene, camera);
+    if (this.ultra) this.roadMask(camera, road, wet);
     const depth = this.main.depthTexture;
     if (this.aoOn) {
       const A = this.ao.uniforms, AB = this.aoBlur.uniforms, pe = camera.projectionMatrix.elements;
@@ -189,8 +241,18 @@ export class Post {
     F.tMap.value = this.main.texture; F.tAo.value = this.ao1.texture; F.tBloom.value = this.b1.texture; F.tDepth.value = depth;
     F.uNear.value = camera.near; F.uFar.value = camera.far; F.uAoRes.value.set(this.ao1.width, this.ao1.height);
     F.uAo.value = this.aoOn; F.uBloom.value = this.bloom; F.uGrade.value = this.grade; F.uTime.value = (performance.now() / 50) % 97;
-    this.pass(this.final, null);
+    this.pass(this.composite || this.final, null);
   }
-  dispose() { for (const t of [this.main, this.ao1, this.ao2, this.b1, this.b2]) if (t) { if (t.depthTexture) t.depthTexture.dispose(); t.dispose(); } this.main = this.ao1 = this.ao2 = this.b1 = this.b2 = null; }
+  dispose() {
+    for (const t of [this.main, this.ao1, this.ao2, this.b1, this.b2, this.mask]) {
+      t?.depthTexture?.dispose();
+      t?.dispose();
+    }
+    this.main = this.ao1 = this.ao2 = this.b1 = this.b2 = this.mask = null;
+    if (this.ultra) {
+      this.composite.uniforms.tRoad.value = null;
+      this.ribbon.material.uniforms.depthMap.value = null;
+    }
+  }
 }
 const SIZE = new THREE.Vector2();

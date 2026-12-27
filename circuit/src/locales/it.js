@@ -451,6 +451,10 @@ export default {
   fitView: 'Mostra tutto il circuito',
   duplicate: 'Un altro',
   noCity: 'Nessuna città trovata',
+  graphics: 'Grafica',
+  graphicsAuto: 'Automatica',
+  ultra: 'Ultra',
+  ultraInfo: 'Riflessi sul bagnato, nuvole volumetriche, luce più ricca, erba e spruzzi. Per dispositivi potenti.',
   sound: 'Audio',
   saveFailed: "Questo circuito non si può salvare: la memoria del browser è piena o disattivata. Conservalo con 🔗.",
 };

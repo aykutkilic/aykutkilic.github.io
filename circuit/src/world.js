@@ -3,20 +3,21 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=39228df.12272049';
-import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=39228df.12272049';
-import { airOf } from './weather.js?v=39228df.12272049';
-import { makeSky, setSky } from './sky.js?v=39228df.12272049';
-import { crowdSpots, crowdMeshes } from './crowd.js?v=39228df.12272049';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=39228df.12272049';
-import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=39228df.12272049';
-import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=39228df.12272049';
-import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=39228df.12272049';
-import { BIOMES } from './cities.js?v=39228df.12272049';
-import { cityOf } from './places.js?v=39228df.12272049';
-import { propModel } from './props.js?v=39228df.12272049';
-import { zonesOf, barrierRuns, standsOf, STAND, groundUnder } from './sim.js?v=39228df.12272049';
-import { racingLine, speedProfile } from './line.js?v=39228df.12272049';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=c0d5d55.12272135';
+import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=c0d5d55.12272135';
+import { airOf } from './weather.js?v=c0d5d55.12272135';
+import { WATER_FILM } from './ultra.js?v=c0d5d55.12272135';
+import { makeSky, setSky } from './sky.js?v=c0d5d55.12272135';
+import { crowdSpots, crowdMeshes } from './crowd.js?v=c0d5d55.12272135';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=c0d5d55.12272135';
+import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=c0d5d55.12272135';
+import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=c0d5d55.12272135';
+import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=c0d5d55.12272135';
+import { BIOMES } from './cities.js?v=c0d5d55.12272135';
+import { cityOf } from './places.js?v=c0d5d55.12272135';
+import { propModel } from './props.js?v=c0d5d55.12272135';
+import { zonesOf, barrierRuns, standsOf, STAND, groundUnder } from './sim.js?v=c0d5d55.12272135';
+import { racingLine, speedProfile } from './line.js?v=c0d5d55.12272135';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
@@ -662,11 +663,11 @@ export class World {
     if (!this.roadMat) {
       const A = asphalt();
       this.roadMat = new THREE.MeshStandardMaterial({ map: A.map, normalMap: A.normalMap, roughnessMap: A.roughnessMap, roughness: 1, metalness: 0, normalScale: new THREE.Vector2(0.7, 0.7), side: THREE.DoubleSide });
-      this.roadU = { roadW: { value: 14 }, roadWet: { value: 0 } };
+      this.roadU = { richRoad: { value: false }, roadW: { value: 14 }, roadWet: { value: 0 } };
       this.roadMat.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, this.roadU);
-        sh.vertexShader = 'attribute vec3 wear;\nvarying vec3 vWear;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWear = wear;');
-        sh.fragmentShader = 'uniform float roadW, roadWet;\nvarying vec3 vWear;\n' + sh.fragmentShader
+        sh.vertexShader = 'varying vec2 vGround; attribute vec3 wear;\nvarying vec3 vWear;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWear = wear; vGround = position.xz;');
+        sh.fragmentShader = WATER_FILM + 'varying vec2 vGround; uniform bool richRoad; uniform float roadW, roadWet;\nvarying vec3 vWear;\n' + sh.fragmentShader
           .replace('#include <map_fragment>', `#include <map_fragment>
             // vWear: where the line is across the road (0..1), how worn it is, how hard the cars brake there
             float rl = (vMapUv.x - vWear.x) * roadW, along = vMapUv.y * roadW;
@@ -681,9 +682,19 @@ export class World {
             float skid = (1.0 - smoothstep(sw * 0.5, sw, abs(abs(rl + 0.3 * sin(along * 0.061)) - 0.8)))
                        + (1.0 - smoothstep(sw * 0.5, sw, abs(abs(rl - 0.22 * sin(along * 0.083 + 2.0)) - 0.66))) * 0.7;
             skid *= vWear.z * smoothstep(0.15, 0.55, sin(along * 0.029 + 0.9 * sin(along * 0.011))) * min(1.0, 0.12 / fw);
+            float puddle = 0., grit = 0.;
+            if (richRoad) {
+              puddle = film(vGround,roadWet);
+              grit = (texture2D(roughnessMap, vec2(.1+.8*fract(vMapUv.x*5.),vMapUv.y*5.)).g-.86)*.32 + .21*(filmNoise(vGround*.8)-.5);
+              diffuseColor.rgb *= (1.+grit)*(1.-.36*puddle);
+              skid *= 1.35;
+            }
             float rub = vWear.y * (0.62 * band + 0.38 * tracks * band);
             diffuseColor.rgb *= max(0.2, 1.0 - 0.62 * clamp(rub, 0.0, 1.0) - 0.65 * clamp(skid, 0.0, 1.0));`)
-          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor *= 1.0 - 0.35 * roadWet * clamp(rub, 0.0, 1.0);');   // (in the rain the line is the slippery, shiny part)
+          .replace('#include <normal_fragment_maps>', `vec3 smoothRoad = normal;
+            #include <normal_fragment_maps>
+            if (richRoad) normal = normalize(mix(normal, smoothRoad, .55 + roadWet*(.31+.13*puddle)));`)
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor *= 1.0 - 0.35 * roadWet * clamp(rub, 0.0, 1.0); if (richRoad) roughnessFactor = mix(clamp(roughnessFactor+grit,.14,1.),.065,puddle);');   // (in the rain the line is the slippery, shiny part)
       };
     }
     this.roadU.roadW.value = T.width;
@@ -1561,6 +1572,7 @@ export class World {
       this.sunOverPlot();
     }
     this.waterU.toy.value = mode === 'race' ? 0 : 1;
+    this.updateDetail();
     if (was !== mode) this.buildCrowd();
     // (back from a race whose weather turned: the editor's picture of a changing sky again, not the last shower)
     if (was === 'race' && mode !== 'race' && this.weather === 'changing' && this.sky) this.setWeather('changing', this.time);
@@ -1574,9 +1586,70 @@ export class World {
     this.scene.fog.near = race ? this.fogRange[0] : Math.max(1800, this.fogRange[0] * 3);
     this.scene.fog.far = race ? this.fogRange[1] : Math.max(6500, this.fogRange[1] * 2);
   }
+  updateDetail() {
+    const on = this.look === 'race' && !!this.quality.ultra;
+    if (this.sky) this.sky.material.uniforms.uVolume.value = on;
+    if (this.roadU) this.roadU.richRoad.value = on;
+    if (on && this.verge && this.detailTrack === this.T && this.detailProps === this.sig.props) return;
+    this.detailTrack = on ? this.T : null;
+    this.detailProps = this.sig.props;
+    if (this.verge) {
+      this.verge.removeFromParent();
+      this.verge.geometry.dispose(); this.verge.material.dispose();
+      this.verge = null;
+    }
+    // Give the instanced trees subtle variations without copying their meshes.
+    for (const obj of this.layers.props.children) {
+      if (!obj.isInstancedMesh || !obj.material.userData.rich) continue;
+      if (!on && !obj.instanceColor) continue;
+      const tint = new THREE.Color();
+      for (let i = 0; i < obj.count; i++) {
+        const v = Math.sin(i * 23.71);
+        obj.setColorAt(i, on ? tint.setRGB(.88 + .12 * v, .93 + .07 * v, .82 - .10 * v) : tint.setRGB(1, 1, 1));
+      }
+      obj.instanceColor.needsUpdate = true;
+    }
+    if (!on || !this.T) return;
+    this.verge = this.buildVerge(this.T);
+    this.scene.add(this.verge);
+  }
+  buildVerge(T) {
+    const pos = [], colors = [], pit = pitRange(T);
+    const pitLength = ahead(T, pit.entry, pit.exit);
+    let seed = 137;
+    const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    // Clumps on painted grass only. Keep clear of adjacent turns and the pit lane.
+    const base = new THREE.Color(this.biome.ground);
+    for (let i = 0; i < T.n; i++) for (const side of [-1, 1]) {
+      if (side === T.pit.side && ahead(T, pit.entry, i) <= pitLength) continue;
+      for (let k = 0; k < 5; k++) {
+        const lat = side * (T.width / 2 + 2.5 + 8 * random());
+        const { x, y: z, h } = pointAt(T, i + random(), lat);
+        if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 1 || groundAt(this.ground, x, z) !== GROUND.grass) continue;
+        const ground = this.heightAt(x, z);
+        if (nearest(T, x, z).d < T.width / 2 + 2 || Math.abs(h - ground) > 2) continue;
+        const y = ground - .035, size = .13 + .22 * random();
+        for (let j = 0; j < 6; j++) {
+          const a = random() * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a);
+          const bx = x + dx * .16, bz = z + dz * .16;
+          pos.push(bx - dz * .035, y, bz + dx * .035, bx + dz * .035, y, bz - dx * .035,
+            bx + dx * .15, y + size * (.6 + .5 * random()), bz + dz * .15);
+          for (const f of [.48, .64, 1.4 + random()]) colors.push(base.r * f, base.g * f, base.b * f);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    const verge = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    verge.receiveShadow = true;
+    return verge;
+  }
   setQuality(q) {
     const crowd = this.quality.crowd;
     this.quality = { ...this.quality, ...q };
+    this.updateDetail();
     this.applyShadows();
     // (a race that steps down a level sheds spectators too)
     if (this.quality.crowd !== crowd && this.look === 'race') this.buildCrowd();

@@ -451,6 +451,10 @@ export default {
   fitView: 'Voir tout le circuit',
   duplicate: 'Encore un',
   noCity: 'Aucune ville trouvée',
+  graphics: 'Graphismes',
+  graphicsAuto: 'Automatique',
+  ultra: 'Ultra',
+  ultraInfo: 'Reflets sur piste mouillée, nuages volumétriques, éclairage enrichi, herbe et projections d’eau. Pour les appareils puissants.',
   sound: 'Son',
   saveFailed: "Ce circuit ne peut pas être enregistré : la mémoire du navigateur est pleine ou désactivée. Garde-le avec 🔗.",
 };

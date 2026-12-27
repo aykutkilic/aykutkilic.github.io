@@ -452,6 +452,10 @@ export default {
   fitView: 'Show the whole circuit',
   duplicate: 'One more of it',
   noCity: 'No city found',
+  graphics: 'Graphics',
+  graphicsAuto: 'Automatic',
+  ultra: 'Ultra',
+  ultraInfo: 'Wet-road reflections, cloud volumes, richer lighting, grass and tyre spray. Best on powerful devices.',
   sound: 'Sound',
   saveFailed: "This circuit can't be saved: the browser's storage is full or switched off. Keep it with 🔗.",
 };

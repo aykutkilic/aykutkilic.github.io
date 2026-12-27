@@ -451,6 +451,10 @@ export default {
   fitView: 'Hele circuit tonen',
   duplicate: 'Nog een',
   noCity: 'Geen stad gevonden',
+  graphics: 'Beeldkwaliteit',
+  graphicsAuto: 'Automatisch',
+  ultra: 'Ultra',
+  ultraInfo: 'Reflecties op nat asfalt, volumetrische wolken, rijker licht, gras en opspattend water. Voor krachtige apparaten.',
   sound: 'Geluid',
   saveFailed: "Dit circuit kan niet worden opgeslagen: de opslag van de browser is vol of staat uit. Bewaar het met 🔗.",
 };

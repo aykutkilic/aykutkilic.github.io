@@ -1,30 +1,30 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=39228df.12272049';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=39228df.12272049';
-import { Globe } from './globe.js?v=39228df.12272049';
-import { World } from './world.js?v=39228df.12272049';
-import { Post } from './post.js?v=39228df.12272049';
-import { Editor } from './editor.js?v=39228df.12272049';
-import { Racer } from './racer.js?v=39228df.12272049';
-import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=39228df.12272049';
-import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=39228df.12272049';
-import { XR } from './xr.js?v=39228df.12272049';
-import { CITIES, flagOf } from './cities.js?v=39228df.12272049';
-import { cityOf } from './places.js?v=39228df.12272049';
-import { attachCitySearch, cityArea } from './city-search.js?v=39228df.12272049';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=39228df.12272049';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=39228df.12272049';
-import { PIECES, build, fitToPlot } from './track.js?v=39228df.12272049';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=39228df.12272049';
+import { THREE, drawLogo } from './gfx.js?v=c0d5d55.12272135';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=c0d5d55.12272135';
+import { Globe } from './globe.js?v=c0d5d55.12272135';
+import { World } from './world.js?v=c0d5d55.12272135';
+import { Post } from './post.js?v=c0d5d55.12272135';
+import { Editor } from './editor.js?v=c0d5d55.12272135';
+import { Racer } from './racer.js?v=c0d5d55.12272135';
+import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=c0d5d55.12272135';
+import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=c0d5d55.12272135';
+import { XR } from './xr.js?v=c0d5d55.12272135';
+import { CITIES, flagOf } from './cities.js?v=c0d5d55.12272135';
+import { cityOf } from './places.js?v=c0d5d55.12272135';
+import { attachCitySearch, cityArea } from './city-search.js?v=c0d5d55.12272135';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=c0d5d55.12272135';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=c0d5d55.12272135';
+import { PIECES, build, fitToPlot } from './track.js?v=c0d5d55.12272135';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=c0d5d55.12272135';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=39228df.12272049';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=39228df.12272049';
-import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=39228df.12272049';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=39228df.12272049';
-import { initAppInfo } from './appinfo.js?v=39228df.12272049';
-import { LogoPad } from './logo.js?v=39228df.12272049';
-import { allSaves, changeSaves, newestOf } from './store.js?v=39228df.12272049';
+import { PROP_ICONS } from './props.js?v=c0d5d55.12272135';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=c0d5d55.12272135';
+import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=c0d5d55.12272135';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=c0d5d55.12272135';
+import { initAppInfo } from './appinfo.js?v=c0d5d55.12272135';
+import { LogoPad } from './logo.js?v=c0d5d55.12272135';
+import { allSaves, changeSaves, newestOf } from './store.js?v=c0d5d55.12272135';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -76,17 +76,22 @@ addEventListener('resize', resize);
 
 // Graphics quality: phones and tablets start in the middle, computers at the
 // top; a race that runs slowly steps down by itself.
-// (post: the race drawn through post.js – shade in the corners, glow, grading; only on the top tier)
-const TIERS = [{ shadows: 0, pr: 1, crowd: 120 }, { shadows: 1024, pr: 1.5, crowd: 300 }, { shadows: 2048, pr: 2, crowd: 900, post: true }];
+// Automatic quality stops at High. Ultra is an explicit, device-local choice.
+const TIERS = [{ shadows: 0, pr: 1, crowd: 120 }, { shadows: 1024, pr: 1.5, crowd: 300 }, { shadows: 2048, pr: 2, crowd: 900, post: true },
+  { shadows: 4096, pr: 2, crowd: 900, post: true, ultra: true }];
 const post = new URLSearchParams(location.search).get('post') === '0' ? null : new Post(renderer);
 // (remembered: a visit starts at the level the last one settled on, and not at the top to step down again)
 const keep = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, String(v)); } catch { /* no storage */ } } };
 const TOP = matchMedia('(pointer: coarse)').matches ? 1 : 2;
 const tierOf = (v, d) => (v === null || v === '' || !Number.isFinite(+v) ? d : Math.max(0, Math.min(TOP, Math.round(+v))));
-let tier = tierOf(new URLSearchParams(location.search).get('tier') ?? keep.get('cm-tier'), TOP);
+const fixedTier = (v) => /^[0-3]$/.test(v) ? Number(v) : null;
+let fixed = fixedTier(new URLSearchParams(location.search).get('tier') ?? keep.get('cm-graphics'));
+let tier = fixed ?? tierOf(keep.get('cm-tier'), TOP);
 function applyTier() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, TIERS[tier].pr));
-  world.setQuality({ shadows: TIERS[tier].shadows, crowd: TIERS[tier].crowd });
+  const q = TIERS[tier];
+  world.setQuality({ shadows: Math.min(q.shadows, renderer.capabilities.maxTextureSize), crowd: q.crowd, ultra: !!q.ultra });
+  if (post) post.setUltra(!!q.ultra);
   if (post && !TIERS[tier].post) post.dispose();
   resize();
 }
@@ -94,6 +99,7 @@ applyTier();
 const perf = { t: 0, frames: 0, warm: 0, good: 0, tried: false };
 const tierTop = () => { const [v, at] = String(keep.get('cm-tier-top') || '').split('|'); return Date.now() - +at < 7 * 864e5 ? tierOf(v, TOP) : TOP; };
 function watchSpeed(dt) {
+  if (fixed !== null) return;
   perf.warm += dt;
   if (perf.warm < 4) return; // shaders compiling, the start
   perf.t += dt; perf.frames++;
@@ -580,6 +586,27 @@ $('#btn-lang').addEventListener('click', () => {
     $$('[data-l]', b).forEach((x) => x.addEventListener('click', async () => { await setLang(x.dataset.l); close(); }));
   });
 });
+function showGraphics() {
+  const labels = ['assist_low', 'assist_medium', 'assist_high', 'ultra'];
+  const options = ['graphicsAuto', ...labels].map((key, i) => {
+    const id = i - 1, active = id === (fixed ?? -1);
+    const suffix = id < 0 && active ? ' · ' + t(labels[tier]) : '';
+    return `<button data-quality="${id}" aria-pressed="${active}" class="${active ? 'on' : ''}">${active ? '✓ ' : ''}${esc(t(key) + suffix)}</button>`;
+  });
+  modal(`<h2>🎨 <span data-t="graphics"></span></h2><div class="langs">${options.join('')}</div>
+    <p class="note"><strong data-t="ultra"></strong> · <span data-t="ultraInfo"></span></p>
+    <button class="big" data-close data-t="close"></button>`, (b, close) => {
+    for (const btn of $$('[data-quality]', b)) btn.onclick = () => {
+      fixed = fixedTier(btn.dataset.quality);
+      keep.set('cm-graphics', fixed ?? 'auto');
+      tier = fixed ?? tierOf(keep.get('cm-tier'), TOP);
+      Object.assign(perf, { t: 0, frames: 0, warm: 0, good: 0, tried: false });
+      close(); applyTier();
+    };
+  });
+}
+$('#btn-graphics').onclick = showGraphics;
+racer.onGraphics = showGraphics;
 const paintMute = () => { $('#btn-mute').textContent = isMuted() ? '🔇' : '🔊'; };
 $('#btn-mute').addEventListener('click', () => { setMuted(!isMuted()); paintMute(); if (!isMuted()) { unlock(); sfx.click(); } });
 paintMute();
@@ -1691,7 +1718,7 @@ renderer.setAnimationLoop((now) => {
       room.tick(dt, racer.race);
       if (room.isHost && racer.race.phase === 'done' && !racer.raceDoneSent) { racer.raceDoneSent = true; room.done(); }
     }
-    if (post && TIERS[tier].post && post.on !== false) { post.bloom = 0.05 + 0.4 * (world.air ? world.air.lamps : 0); post.render(world.scene, world.camera); }
+    if (post && TIERS[tier].post && post.on !== false) { post.bloom = 0.05 + 0.4 * (world.air ? world.air.lamps : 0); post.render(world.scene, world.camera, world.roadMesh, world.air?.wet || 0); }
     else renderer.render(world.scene, world.camera);
   }
 });

@@ -451,6 +451,10 @@ export default {
   fitView: 'Ver todo el circuito',
   duplicate: 'Uno más',
   noCity: 'No se encontró la ciudad',
+  graphics: 'Gráficos',
+  graphicsAuto: 'Automático',
+  ultra: 'Ultra',
+  ultraInfo: 'Reflejos en pista mojada, nubes volumétricas, mejor iluminación, hierba y agua pulverizada. Para dispositivos potentes.',
   sound: 'Sonido',
   saveFailed: "Este circuito no se puede guardar: el almacenamiento del navegador está lleno o desactivado. Guárdalo con 🔗.",
 };

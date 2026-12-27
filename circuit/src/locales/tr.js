@@ -451,6 +451,10 @@ export default {
   fitView: 'Pistin tamamını göster',
   duplicate: 'Bir tane daha',
   noCity: 'Şehir bulunamadı',
+  graphics: 'Grafikler',
+  graphicsAuto: 'Otomatik',
+  ultra: 'Ultra',
+  ultraInfo: 'Islak yol yansımaları, hacimsel bulutlar, gelişmiş aydınlatma, çimler ve lastiklerden sıçrayan su. Güçlü cihazlar için önerilir.',
   sound: 'Ses',
   saveFailed: "Bu pist kaydedilemiyor: tarayıcının deposu dolu ya da kapalı. 🔗 ile sakla.",
 };

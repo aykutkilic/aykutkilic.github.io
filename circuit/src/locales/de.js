@@ -451,6 +451,10 @@ export default {
   fitView: 'Ganze Strecke zeigen',
   duplicate: 'Noch eins',
   noCity: 'Keine Stadt gefunden',
+  graphics: 'Grafik',
+  graphicsAuto: 'Automatisch',
+  ultra: 'Ultra',
+  ultraInfo: 'Spiegelungen auf nasser Fahrbahn, räumliche Wolken, mehr Lichtdetails, Gras und Gischt. Für leistungsstarke Geräte.',
   sound: 'Ton',
   saveFailed: "Diese Strecke kann nicht gespeichert werden: Der Speicher des Browsers ist voll oder ausgeschaltet. Bewahre sie mit 🔗 auf.",
 };
