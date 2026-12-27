@@ -1,7 +1,19 @@
 {
   "app": "Circuit Maker",
-  "upTo": "0ed843cc07a94cf1147888b8035b948460a82b1b",
+  "upTo": "82da89cff7ca10cbf147da9eeb8dec8255bc3223",
   "entries": [
+    {
+      "date": "2026-12-27",
+      "at": "2026-12-27T19:49:52.156Z",
+      "commit": "82da89cff7ca10cbf147da9eeb8dec8255bc3223",
+      "features": [
+        "Detailed selection lets you search more than 238,000 cities and towns by name and country.",
+        "Tap the globe between labels to see nearby towns or place your own city pin. Your location choice stays with saved and shared circuits."
+      ],
+      "changes": [],
+      "improvements": [],
+      "fixes": []
+    },
     {
       "date": "2026-12-27",
       "at": "2026-12-27T01:11:28.695Z",

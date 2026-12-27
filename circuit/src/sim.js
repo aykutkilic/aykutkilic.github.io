@@ -12,14 +12,14 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=2d76ceb.12270111';
-import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=2d76ceb.12270111';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=2d76ceb.12270111';
-import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=2d76ceb.12270111';
-import { CITY } from './cities.js?v=2d76ceb.12270111';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=2d76ceb.12270111';
-import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=2d76ceb.12270111';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=2d76ceb.12270111';
+import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=9d8f270.12271950';
+import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=9d8f270.12271950';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=9d8f270.12271950';
+import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=9d8f270.12271950';
+import { cityOf } from './places.js?v=9d8f270.12271950';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=9d8f270.12271950';
+import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=9d8f270.12271950';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=9d8f270.12271950';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
@@ -299,7 +299,7 @@ export function makeRace(circuit, players = [], opts = {}) {
     host: opts.host !== false,
     // the weather as it is now (weather.js): a pure function of the rules, the city's climate, this seed and
     // the race's clock, so every player of a room has the same
-    seed: opts.seed ?? circuit.seed ?? 1, biome: (CITY[circuit.city] || {}).biome || 'temperate',
+    seed: opts.seed ?? circuit.seed ?? 1, biome: cityOf(circuit)?.biome || 'temperate',
     _tyres: tyresOf(rules),
     _dryOrder: ['soft', 'medium', 'hard'].filter((c) => rules.compounds.includes(c)),
     _sorted: [],

@@ -1,8 +1,8 @@
-// The globe on the home screen: a cartoon Earth with a pin on every city.
+// The globe on the home screen: a cartoon Earth with pins for featured, selected and saved cities.
 // Drag to spin it, pinch or scroll to zoom, tap a pin (or its label).
-import { THREE } from './gfx.js?v=2d76ceb.12270111';
-import { LAND } from './land.js?v=2d76ceb.12270111';
-import { CITIES, flagOf } from './cities.js?v=2d76ceb.12270111';
+import { THREE } from './gfx.js?v=9d8f270.12271950';
+import { LAND } from './land.js?v=9d8f270.12271950';
+import { CITIES, flagOf } from './cities.js?v=9d8f270.12271950';
 
 const R = 100;
 const HEAD = 5.5;                   // how high a pin's head stands
@@ -94,7 +94,7 @@ const toVec = (lat, lon, r = R) => {
 };
 
 export class Globe {
-  constructor(renderer, labelLayer) {
+  constructor(renderer, labelLayer, maxSaves) {
     this.renderer = renderer;
     this.labels = labelLayer;
     this.scene = new THREE.Scene();
@@ -129,31 +129,16 @@ export class Globe {
     );
     // pins: all their sticks in one draw and all their heads in another
     this.pins = [];
-    this.made = new Set();
+    this.made = new Map();
     this.glowMat = new THREE.SpriteMaterial({ map: glowTexture(), color: '#b6ff8a', transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
     this.t = 0;
-    const N = CITIES.length;
+    const N = CITIES.length + maxSaves + 1;
     this.sticks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.25, 5, 6).translate(0, 2.5, 0), new THREE.MeshLambertMaterial({ color: '#ffffff' }), N);
     this.heads = new THREE.InstancedMesh(new THREE.SphereGeometry(1.6, 16, 12).translate(0, HEAD, 0), new THREE.MeshPhongMaterial({ color: '#ffffff', shininess: 60, specular: '#555555' }), N);
     this.sticks.frustumCulled = this.heads.frustumCulled = false;
     this.earth.add(this.sticks, this.heads);
-    for (const c of CITIES) {
-      const p = new THREE.Group();
-      const pos = toVec(c.lat, c.lon);
-      p.position.copy(pos);
-      p.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pos.clone().normalize());
-      // (the light of a city with a circuit of one's own: there for every pin, shown for those: setMade)
-      const glow = new THREE.Sprite(this.glowMat);
-      glow.position.y = HEAD; glow.scale.setScalar(11); glow.visible = false;
-      p.add(glow);
-      this.earth.add(p);
-      const el = document.createElement('button');
-      el.className = 'pin-label';
-      el.innerHTML = `<span class="flag">${flagOf(c.cc)}</span><span>${c.name}</span>`;
-      el.addEventListener('click', (e) => { e.stopPropagation(); this.onPick && this.onPick(c); });
-      this.labels.appendChild(el);
-      this.pins.push({ c, p, el, glow, up: pos.clone().normalize(), shown: true, tx: -9999, ty: -9999, isSel: false });
-    }
+    for (const c of CITIES) this.addPin(c);
+    this.sticks.count = this.heads.count = this.pins.length;
     this.pinScale = 0;
     // it comes to rest with Europe in front (half a turn's push, which runs out: update)
     this.rot = { x: 0.6, y: -1.95 - SPIN_IN / DRAG };
@@ -169,6 +154,28 @@ export class Globe {
     this._topInset = 80;
     this._shown = [];
     this._placed = [];
+  }
+
+  addPin(c) {
+    const p = new THREE.Group();
+    const pos = toVec(c.lat, c.lon);
+    p.position.copy(pos);
+    p.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pos.clone().normalize());
+    // (the light of a city with a circuit of one's own: there for every pin, shown for those: setMade)
+    const glow = new THREE.Sprite(this.glowMat);
+    glow.position.y = HEAD; glow.scale.setScalar(11); glow.visible = false;
+    p.add(glow);
+    this.earth.add(p);
+    const el = document.createElement('button');
+    el.className = 'pin-label';
+    const flag = document.createElement('span'), title = document.createElement('span');
+    flag.className = 'flag';
+    flag.textContent = flagOf(c.cc);
+    title.textContent = c.name;
+    el.append(flag, title);
+    el.addEventListener('click', (e) => { e.stopPropagation(); this.onPick && this.onPick(c); });
+    this.labels.appendChild(el);
+    this.pins.push({ c, p, el, glow, up: pos.clone().normalize(), shown: true, tx: -9999, ty: -9999, isSel: false });
   }
 
   attach(el) {
@@ -228,6 +235,18 @@ export class Globe {
     const r = this.el.getBoundingClientRect();
     // (the pin nearest the finger, within a finger's width: the heads themselves are a few pixels on a phone)
     const x = e.clientX - r.left, y = e.clientY - r.top;
+    // A tap between labels in detailed mode explores the surface itself.
+    // Transform the ray hit back into the rotating Earth's coordinates.
+    if (this.onExplore) {
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera({ x: 2 * x / r.width - 1, y: 1 - 2 * y / r.height }, this.camera);
+      const hit = ray.ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(), R), new THREE.Vector3());
+      if (hit) {
+        this.earth.worldToLocal(hit).normalize();
+        this.onExplore({ lat: Math.asin(hit.y) * 180 / Math.PI, lon: Math.atan2(-hit.z, hit.x) * 180 / Math.PI });
+      }
+      return;
+    }
     let best = null, bd = e.pointerType === 'mouse' ? 18 : 30;
     for (const p of this.pins) {
       const at = this.headAt(p);
@@ -254,7 +273,7 @@ export class Globe {
   placePins() {
     const m = this._m, one = this._s;
     this.pins.forEach((p, i) => {
-      const s = this.pinScale * (p.c === this.selected ? 1.5 : 1);
+      const s = this.pinScale * (p.c.id === this.selected?.id ? 1.5 : 1);
       m.compose(p.p.position, p.p.quaternion, one.set(s, s, s));
       this.sticks.setMatrixAt(i, m); this.heads.setMatrixAt(i, m);
       p.glow.position.y = HEAD * s;
@@ -272,16 +291,34 @@ export class Globe {
     this.paint();
   }
 
-  // The cities one has already made a circuit in (their ids): a green pin with a soft light that breathes,
+  // The cities one has already made a circuit in: a green pin with a soft light that breathes,
   // and a flag on the label, which also keeps its place when labels crowd.
-  setMade(ids) {
-    this.made = new Set(ids);
+  setMade(cities) {
+    this.made = new Map(cities.map((c) => [c.id, c]));
     this.paint();
   }
   paint() {
+    // Only the extra pins change. Keep their count bounded even after
+    // browsing hundreds of cities without building any circuits.
+    const wanted = new Map(this.made);
+    if (this.selected) wanted.set(this.selected.id, this.selected);
+    for (const c of CITIES) wanted.delete(c.id);
+    for (let i = this.pins.length - 1; i >= CITIES.length; i--) {
+      const pin = this.pins[i];
+      const next = wanted.get(pin.c.id);
+      if (next && next.lat === pin.c.lat && next.lon === pin.c.lon && next.name === pin.c.name) {
+        wanted.delete(pin.c.id);
+        continue;
+      }
+      pin.el.remove();
+      this.earth.remove(pin.p);
+      this.pins.splice(i, 1);
+    }
+    for (const c of wanted.values()) this.addPin(c);
+    this.sticks.count = this.heads.count = this.pins.length;
     this.pins.forEach((p, i) => {
       const made = this.made.has(p.c.id);
-      this.heads.setColorAt(i, p.c === this.selected ? PIN.sel : made ? PIN.made : PIN.plain);
+      this.heads.setColorAt(i, p.c.id === this.selected?.id ? PIN.sel : made ? PIN.made : PIN.plain);
       p.glow.visible = made;
       p.el.classList.toggle('made', made);
     });
@@ -365,8 +402,8 @@ export class Globe {
     // hide labels that would overlap a nearer one
     const sel = this.selected, made = this.made;
     shown.sort((a, b) => {
-      const ra = a.c === sel ? 2 : made.has(a.c.id) ? 1 : 0;
-      const rb = b.c === sel ? 2 : made.has(b.c.id) ? 1 : 0;
+      const ra = a.c.id === sel?.id ? 2 : made.has(a.c.id) ? 1 : 0;
+      const rb = b.c.id === sel?.id ? 2 : made.has(b.c.id) ? 1 : 0;
       return rb - ra || b.facing - a.facing;
     });
     const top = this._topInset;
@@ -379,7 +416,7 @@ export class Globe {
           if (Math.abs(q.x - it.x) < 92 && Math.abs(q.y - it.y) < 26) { clash = true; break; }
         }
       }
-      if (clash && p.c !== sel) {
+      if (clash && p.c.id !== sel?.id) {
         if (p.shown) { p.shown = false; p.el.style.visibility = 'hidden'; p.el.style.pointerEvents = 'none'; }
         continue;
       }
@@ -390,7 +427,7 @@ export class Globe {
         p.tx = tx; p.ty = ty;
         p.el.style.transform = `translate3d(${tx}px, ${ty}px, 0) translate(-50%, -100%)`;
       }
-      const isSel = p.c === sel;
+      const isSel = p.c.id === sel?.id;
       if (isSel !== p.isSel) { p.isSel = isSel; p.el.classList.toggle('sel', isSel); }
     }
   }

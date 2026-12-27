@@ -91,9 +91,25 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .tagline { margin: 6px 0 10px; color: var(--yellow); font-weight: 800; font-size: 18px; text-shadow: 0 2px 0 var(--ink); }
 .home-btns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 /* (over the cities' labels, which wander everywhere) */
-.search { z-index: 4; position: absolute; left: 16px; bottom: calc(env(safe-area-inset-bottom) + 16px); width: min(320px, calc(100% - 32px)); }
+.search { z-index: 4; position: absolute; left: 16px; bottom: calc(env(safe-area-inset-bottom) + 16px); width: min(390px, calc(100% - 32px)); display: flex; flex-direction: column-reverse; gap: 8px; }
+.search-line { display: flex; gap: 7px; }
+.search-line input { min-width: 0; flex: 1; }
+#city-detail { white-space: normal; max-width: 46%; justify-content: center; font-size: 14px; padding: 6px 10px; }
+#city-detail[aria-pressed=true] { background: var(--yellow); }
+#city-info { background: var(--glass); color: white; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 800; padding: 6px 12px; border-radius: 15px; }
+#city-info a { color: #fff; opacity: .85; font-size: 12px; }
+#city-pin { color: var(--ink); font-size: 14px; white-space: normal; }
+.search:has(#city-detail[aria-pressed=true]) + .globe-hint { display: none; }
+.pin-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pin-form label { min-width: 0; font-weight: 800; }
+.pin-form label:nth-child(-n+2), .pin-form .row { grid-column: 1 / -1; }
+.pin-form .text-in { font-size: 16px; }
+.pin-label span:last-child, #ed-city { overflow: hidden; text-overflow: ellipsis; max-width: min(200px, 45vw); }
+#ed-city { display: block; }
+#city-results small { display: block; font-weight: 650; opacity: .8; margin-left: 26px; }
+#city-results > * { flex: none; overflow-wrap: anywhere; }
 .search input { width: 100%; padding: 12px 16px; border: 3px solid var(--ink); border-radius: var(--r); font-size: 17px; font-weight: 700; box-shadow: var(--shadow); outline: none; }
-#city-results { position: absolute; bottom: 60px; left: 0; right: 0; max-height: 40vh; overflow: auto; display: flex; flex-direction: column-reverse; gap: 4px; }
+#city-results { position: absolute; bottom: calc(100% + 8px); left: 0; right: 0; max-height: 40vh; overflow: auto; display: flex; flex-direction: column-reverse; gap: 4px; }
 #city-results button, #city-results p { text-align: left; border: 2px solid var(--ink); background: #fff; border-radius: 12px; padding: 9px 12px; margin: 0; font-weight: 800; }
 #city-results button.on { background: var(--yellow); }
 #city-results p { background: var(--paper); opacity: .95; }
@@ -103,9 +119,22 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 #home.picked .globe-hint { opacity: 0; }
 .card { position: absolute; z-index: 3; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 16px); width: min(330px, calc(100% - 32px)); background: var(--paper); border: 4px solid var(--ink); border-radius: 26px; box-shadow: 0 6px 0 var(--ink); padding: 16px; text-align: center; animation: pop .25s; }
 .cc-flag { font-size: 56px; line-height: 1; }
-.cc-name { font-size: 30px; font-weight: 900; margin: 4px 0; }
+.cc-area { font-weight: 750; font-size: 14px; margin: 0 0 8px; color: #475569; overflow-wrap: anywhere; }
+.cc-name { overflow-wrap: anywhere; font-size: 30px; font-weight: 900; margin: 4px 0; }
 .cc-lms { font-size: 26px; margin-bottom: 12px; letter-spacing: 4px; }
 .card .big { width: 100%; }
+#city-card { max-height: calc(100dvh - var(--head-end, 100px) - 32px); overflow: auto; }
+@media (min-width: 641px) and (max-width: 1140px) {
+  .search { width: min(390px, 46vw); }
+  .globe-hint { left: 75%; max-width: 46%; }
+  #city-card { width: min(330px, 46vw); }
+}
+@media (max-height: 540px) {
+  #city-card { padding: 8px 12px; }
+  .cc-flag { font-size: 32px; }
+  .cc-name { font-size: 21px; margin: 0; }
+  .cc-lms { font-size: 20px; margin-bottom: 6px; }
+}
 @keyframes pop { from { transform: scale(.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 /* (a phone on its side: the title and its buttons in one row, the globe has the rest) */
 @media (max-height: 520px) and (min-width: 641px) {
@@ -115,7 +144,7 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
   .home-btns { flex-wrap: nowrap; gap: 6px; }
   .home-btns .chip { padding: 6px 9px; font-size: 13px; }
   .home-btns .chip.round { width: 38px; height: 38px; padding: 0; flex: none; }
-  .search { width: 240px; }
+  .search { width: min(335px, 43vw); }
 }
 @media (max-width: 640px) {
   .home-top h1 { font-size: 34px; }
@@ -123,9 +152,13 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
   .home-btns { gap: 6px; }
   .home-btns .chip { padding: 6px 9px; font-size: 13.5px; }
   .home-btns .chip.round { width: 40px; height: 40px; padding: 0; }
-  .search { bottom: auto; top: var(--head-end, calc(env(safe-area-inset-top) + 150px)); }
-  #city-results { bottom: auto; top: 56px; flex-direction: column; }
+  .search:has(#city-results:not(:empty)) ~ #city-card { visibility: hidden; }
+  .search { flex-direction: column; bottom: auto; top: var(--head-end, calc(env(safe-area-inset-top) + 150px)); }
+  #city-results { bottom: auto; top: calc(100% + 8px); flex-direction: column; }
   .card { left: 16px; right: 16px; width: auto; }
+  #city-card { max-height: max(120px, calc(100dvh - var(--head-end, 150px) - 140px)); }
+  .search input { padding: 10px; font-size: 16px; }
+  #city-detail { font-size: 13px; padding: 4px 7px; }
 }
 
 /* ---- editor */

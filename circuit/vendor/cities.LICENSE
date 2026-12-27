@@ -1,0 +1,12 @@
+The data in cities.json.gz is adapted from GeoNames (https://www.geonames.org/).
+Source files retrieved 2026-12-27
+https://download.geonames.org/export/dump/cities500.zip
+https://download.geonames.org/export/dump/admin1CodesASCII.txt
+
+GeoNames provides the data under Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+The data is provided as is, with no warranty of accuracy or completeness.
+
+Circuit Maker selected fields and alternate spellings, joined region names,
+rounded coordinates, mapped featured cities to game identifiers, sorted by
+population and compressed the result. GeoNames does not endorse the game.

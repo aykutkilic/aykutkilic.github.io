@@ -1,28 +1,30 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=2d76ceb.12270111';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=2d76ceb.12270111';
-import { Globe } from './globe.js?v=2d76ceb.12270111';
-import { World } from './world.js?v=2d76ceb.12270111';
-import { Post } from './post.js?v=2d76ceb.12270111';
-import { Editor } from './editor.js?v=2d76ceb.12270111';
-import { Racer } from './racer.js?v=2d76ceb.12270111';
-import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=2d76ceb.12270111';
-import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=2d76ceb.12270111';
-import { XR } from './xr.js?v=2d76ceb.12270111';
-import { CITIES, CITY, flagOf } from './cities.js?v=2d76ceb.12270111';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=2d76ceb.12270111';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=2d76ceb.12270111';
-import { PIECES, build, fitToPlot } from './track.js?v=2d76ceb.12270111';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=2d76ceb.12270111';
+import { THREE, drawLogo } from './gfx.js?v=9d8f270.12271950';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=9d8f270.12271950';
+import { Globe } from './globe.js?v=9d8f270.12271950';
+import { World } from './world.js?v=9d8f270.12271950';
+import { Post } from './post.js?v=9d8f270.12271950';
+import { Editor } from './editor.js?v=9d8f270.12271950';
+import { Racer } from './racer.js?v=9d8f270.12271950';
+import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=9d8f270.12271950';
+import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=9d8f270.12271950';
+import { XR } from './xr.js?v=9d8f270.12271950';
+import { CITIES, flagOf } from './cities.js?v=9d8f270.12271950';
+import { cityOf } from './places.js?v=9d8f270.12271950';
+import { attachCitySearch, cityArea } from './city-search.js?v=9d8f270.12271950';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=9d8f270.12271950';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=9d8f270.12271950';
+import { PIECES, build, fitToPlot } from './track.js?v=9d8f270.12271950';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=9d8f270.12271950';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=2d76ceb.12270111';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=2d76ceb.12270111';
-import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=2d76ceb.12270111';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=2d76ceb.12270111';
-import { initAppInfo } from './appinfo.js?v=2d76ceb.12270111';
-import { LogoPad } from './logo.js?v=2d76ceb.12270111';
-import { allSaves, changeSaves, newestOf } from './store.js?v=2d76ceb.12270111';
+import { PROP_ICONS } from './props.js?v=9d8f270.12271950';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=9d8f270.12271950';
+import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=9d8f270.12271950';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=9d8f270.12271950';
+import { initAppInfo } from './appinfo.js?v=9d8f270.12271950';
+import { LogoPad } from './logo.js?v=9d8f270.12271950';
+import { allSaves, changeSaves, newestOf } from './store.js?v=9d8f270.12271950';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -40,7 +42,8 @@ renderer.toneMappingExposure = 0.9;
 // (asking after each shader's mistakes makes the browser stop and wait for it: only where they are being written)
 renderer.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug');
 const world = new World(renderer);
-const globe = new Globe(renderer, $('#pin-labels'));
+const MAX_SAVES = 100;
+const globe = new Globe(renderer, $('#pin-labels'), MAX_SAVES);
 globe.attach(canvas);
 try { renderer.compile(globe.scene, globe.camera); } catch { /* made as they are first drawn, then */ }
 const editor = new Editor(world, canvas);
@@ -374,16 +377,15 @@ function savesCame() {
   if (screen === 'home') fillCard();
   if (!$modal.hidden && $('#modal .saves')) showSaves();
 }
-const syncMade = () => { if (screen === 'home') { _madeDirty = false; globe.setMade(Object.keys(madeIn())); } else _madeDirty = true; };
+const syncMade = () => { if (screen === 'home') { _madeDirty = false; globe.setMade(madeIn()); } else _madeDirty = true; };
 let current = null;   // { id, circuit }
 
-// A save: { id, name, city, updated, road, code } (code: the circuit as its share code; where the browser
+// A save: { id, name, city, place?, updated, road, code } (code: the circuit as its share code; where the browser
 // cannot pack one, json: the circuit as it is). road: it has a road in it.
 const packSave = async (c) => { try { return { code: await encodeCircuit(c) }; } catch { return { json: JSON.stringify(sanitizeCircuit(c)) }; } };
 const openSave = async (s) => { try { return s.code ? await decodeCircuit(s.code) : sanitizeCircuit(JSON.parse(s.json)); } catch { return null; } };
 // As many as are kept. When there are more, the ones without a road go first (oldest first), and only then
 // the oldest of the others: a city that was only looked at never pushes a circuit out.
-const MAX_SAVES = 100;
 function trimSaves(list) {
   list = [...list].sort((a, b) => (b.updated || 0) - (a.updated || 0));
   while (list.length > MAX_SAVES) {
@@ -394,7 +396,7 @@ function trimSaves(list) {
   return list;
 }
 // The cities one has made a circuit in, for the globe: a saved circuit with a road in it.
-const madeIn = () => { const n = {}; for (const s of readSaves()) if (s.road) n[s.city] = (n[s.city] || 0) + 1; return n; };
+const madeIn = () => readSaves().filter((s) => s.road).map(cityOf).filter(Boolean);
 // At the start. Saves from before it was noted whether they have a road are opened to see. And, one time
 // only: older versions saved a city as a circuit the moment it was opened, and those filled the list. The
 // ones that are in every part what opening the city gives (no road, the city's own name, the first rules,
@@ -414,7 +416,8 @@ async function markMade() {
     const road = c.track.pts.length >= 2;
     if (typeof s.road !== 'boolean') learnt.set(s.id, road);
     if (tidy && !road && (!current || current.id !== s.id)) {
-      const fresh = sanitizeCircuit({ ...newCircuit(c.city, { seed: c.seed }), name: cleanRoomName(`${CITY[c.city]?.name || ''} GP`) || '' });
+      const city = cityOf(c);
+      const fresh = sanitizeCircuit({ ...newCircuit(city, { seed: c.seed }), name: cleanRoomName(`${city?.name || ''} GP`) || '' });
       if (sameBut(c) === sameBut(fresh)) empty.add(s.id);
     }
   }
@@ -428,7 +431,7 @@ async function markMade() {
     }));
   }
   keep.set('cm-tidy', '1');
-  globe.setMade(Object.keys(madeIn()));
+  globe.setMade(madeIn());
 }
 // The save of the circuit in hand, without the circuit itself; null while there is nothing of one's own in
 // it. A city that was only opened is not saved (it used to be, and enough of those pushed circuits out).
@@ -445,7 +448,7 @@ function saveHead() {
     }
     return null;
   }
-  return { id: current.id, name: c.name, city: c.city, updated: Date.now(), road };
+  return { id: current.id, name: c.name, city: c.city, ...(c.place && { place: c.place }), updated: Date.now(), road };
 }
 // Into the list, at the top. Says so when the list is full and a circuit with a road has to make room.
 let askedToKeep = false;
@@ -486,7 +489,10 @@ async function showSaves() {
   await savesReady;
   const list = readSaves();
   modal(`<h2>📂 <span data-t="myCircuits"></span></h2>
-    <div class="saves">${list.length ? list.map((s) => `<div class="save-item"><button class="nm" data-open="${s.id}">${CITY[s.city] ? flagOf(CITY[s.city].cc) : ''} ${esc(s.name || t('untitled'))}<small>${esc(CITY[s.city]?.name || '')} · ${new Date(s.updated).toLocaleDateString(getLang())}</small></button><button class="icon" data-del="${s.id}">🗑️</button></div>`).join('') : `<p data-t="noCircuits"></p>`}</div>
+    <div class="saves">${list.length ? list.map((s) => {
+      const city = cityOf(s);
+      return `<div class="save-item"><button class="nm" data-open="${esc(s.id)}">${city ? flagOf(city.cc) : ''} ${esc(s.name || t('untitled'))}<small>${esc(city?.name || '')} · ${new Date(s.updated).toLocaleDateString(getLang())}</small></button><button class="icon" data-del="${esc(s.id)}">🗑️</button></div>`;
+    }).join('') : `<p data-t="noCircuits"></p>`}</div>
     <div class="row"><button class="big" data-close data-t="close"></button></div>`, (b, close) => {
     $$('[data-open]', b).forEach((x) => x.addEventListener('click', async () => {
       const s = readSaves().find((q) => q.id === x.dataset.open);
@@ -494,7 +500,7 @@ async function showSaves() {
       const c = await openSave(s);
       if (c) { close(); busy('busy_build', () => openEditor(c, s.id)); }
     }));
-    $$('[data-del]', b).forEach((x) => x.addEventListener('click', () => confirmBox(t('confirmDelete'), () => { writeSaves(readSaves().filter((q) => q.id !== x.dataset.del)); globe.setMade(Object.keys(madeIn())); showSaves(); })));
+    $$('[data-del]', b).forEach((x) => x.addEventListener('click', () => confirmBox(t('confirmDelete'), () => { writeSaves(readSaves().filter((q) => q.id !== x.dataset.del)); globe.setMade(madeIn()); showSaves(); })));
   });
 }
 
@@ -506,8 +512,9 @@ function show(name) {
   $('#editor').hidden = name !== 'editor';
   $('#race').hidden = name !== 'race';
   globe.setActive(name === 'home');
+  if (name !== 'home') citySearch.suspend();
   if (name === 'home') {
-    if (_madeDirty) { _madeDirty = false; globe.setMade(Object.keys(madeIn())); }
+    if (_madeDirty) { _madeDirty = false; globe.setMade(madeIn()); }
     fillCard();
   }
   editor.active = name === 'editor';
@@ -522,7 +529,7 @@ function show(name) {
 
 // ---- home: the globe -------------------------------------------------------------------------
 
-let pickedCity = null, hitAt = 0;
+let pickedCity = null;
 // One's own circuits in the chosen city, to open again (those with a road first, then the newest), and then
 // the button below makes a new one. Before, a city one had built in only ever offered an empty new circuit.
 function fillCard() {
@@ -548,45 +555,22 @@ globe.onPick = (c) => {
   const card = $('#city-card');
   $('.cc-flag', card).textContent = flagOf(c.cc);
   $('.cc-name', card).textContent = c.name;
+  $('.cc-area', card).textContent = cityArea(c);
   $('.cc-lms', card).textContent = c.lm.map((id) => LM_ICON[id] || '🏛️').join('');
   fillCard();
   card.hidden = false;
   $('#home').classList.add('picked');           // (the hint how to pick one has done its work)
-  $('#city-results').innerHTML = '';
+  citySearch.clear();
 };
 $('#btn-build').addEventListener('click', () => {
   if (!pickedCity) return;
-  const c = newCircuit(pickedCity.id);
+  const c = newCircuit(pickedCity);
   // (a new circuit starts with the rules last chosen, its weather and time of day its own)
   try { const last = JSON.parse(keep.get('cm-rules') || 'null'); if (last) c.rules = sanitizeRules({ ...last, weather: c.rules.weather, time: c.rules.time }); } catch { /* none kept */ }
   c.name = cleanRoomName(`${pickedCity.name} GP`) || '';
   busy('busy_build', () => { openEditor(c, null); hint('hint_draw'); });
 });
-$('#city-search').addEventListener('input', (e) => {
-  const q = e.target.value.trim().toLowerCase();
-  const box = $('#city-results');
-  hitAt = 0;
-  if (!q) { box.innerHTML = ''; return; }
-  const fold = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  const hits = CITIES.filter((c) => fold(c.name).includes(fold(q)) || c.id.includes(fold(q))).slice(0, 8);
-  box.innerHTML = hits.map((c, i) => `<button data-c="${c.id}" class="${i ? '' : 'on'}">${flagOf(c.cc)} ${esc(c.name)}</button>`).join('') || `<p>${esc(t('noCity'))}</p>`;
-  $$('button', box).forEach((b) => b.addEventListener('click', () => { globe.onPick(CITY[b.dataset.c]); e.target.value = ''; e.target.blur(); }));
-});
-// (the keyboard in the search: up and down through what was found, Enter takes it, Esc clears)
-$('#city-search').addEventListener('keydown', (e) => {
-  if (e.isComposing || e.keyCode === 229) return;
-  const list = $$('#city-results button');
-  if (e.key === 'Escape') { e.target.value = ''; $('#city-results').innerHTML = ''; e.target.blur(); return; }
-  if (!list.length) return;
-  if (e.key === 'Enter') { e.preventDefault(); list[hitAt].click(); return; }
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  e.preventDefault();
-  // (the list grows upwards from the box where the box is at the foot of the screen)
-  const up = getComputedStyle($('#city-results')).flexDirection === 'column-reverse', step = (e.key === 'ArrowDown') !== up ? 1 : -1;
-  hitAt = (hitAt + step + list.length) % list.length;
-  list.forEach((b, i) => b.classList.toggle('on', i === hitAt));
-  list[hitAt].scrollIntoView({ block: 'nearest' });
-});
+const citySearch = attachCitySearch(globe, modal);
 $('#btn-saves').addEventListener('click', showSaves);
 $('#btn-team').addEventListener('click', () => askProfile());
 // (in a room already – its host can be at the globe, by the city button – it is that room's dialog)
@@ -832,7 +816,7 @@ function fillEditorUi(light = false) {
   const c = current?.circuit;
   if (!c) return;
   roadButtons();
-  const city = CITY[c.city];
+  const city = cityOf(c);
   const nameEl = $('#ed-name');
   if (nameEl.value !== c.name) nameEl.value = c.name;
   const cityTxt = `${flagOf(city.cc)} ${city.name}`;
@@ -1265,7 +1249,7 @@ function renderRooms(box, data) {
   if (!rooms.length) { box.innerHTML = `<p>${esc(t('noRooms'))}</p>`; return; }
   // (everything here was written by other people: shown as text, and the name is cleaned again)
   box.innerHTML = rooms.map((r) => {
-    const city = CITY[r.city], n = Math.max(1, r.players | 0), max = Math.max(2, r.max | 0), full = n >= max || data.full;
+    const city = cityOf(r), n = Math.max(1, r.players | 0), max = Math.max(2, r.max | 0), full = n >= max || data.full;
     return `<button class="room-item" data-code="${r.code}"${r.locked ? ' data-locked="1"' : ''}${full ? ' disabled' : ''}>
       <span class="rn">${city ? flagOf(city.cc) + ' ' : ''}${esc(cleanRoomName(r.name) || r.code)}<small>${city ? esc(city.name) : ''}${r.live ? `${city ? ' · ' : ''}🏁 ${esc(t('racingNow'))}` : ''}</small></span>
       <span class="rp">${r.locked ? '🔒 ' : ''}${n}/${max}</span></button>`;
@@ -1292,7 +1276,10 @@ function askRoom() {
     <p class="note" id="cr-hint"></p>
     <input class="text-in" id="cr-pass" data-enter maxlength="20" autocomplete="off" data-tp="password" hidden>
     ${here ? '' : `<h3 data-t="pickCircuit"></h3><select class="text-in" id="cr-circuit">
-      ${saves.map((q) => `<option value="s:${esc(q.id)}">${CITY[q.city] ? flagOf(CITY[q.city].cc) + ' ' : ''}${esc(q.name || t('untitled'))}</option>`).join('')}
+      ${saves.map((q) => {
+        const city = cityOf(q);
+        return `<option value="s:${esc(q.id)}">${city ? flagOf(city.cc) + ' ' : ''}${esc(q.name || t('untitled'))}</option>`;
+      }).join('')}
       ${TEMPLATE_ORDER.map((id) => `<option value="t:${id}">${TEMPLATES[id].icon} ${esc(t('tpl_' + id))} (${esc(t('examples'))})</option>`).join('')}</select>`}
     <p class="err" id="cr-err"></p>
     <div class="row"><button class="big go" id="cr-ok" data-t="createRoom"></button><button class="big" data-close data-t="cancel"></button></div>`, (b, close) => {
@@ -1325,8 +1312,8 @@ async function openForRoom(pick) {
     return true;
   }
   const tpl = TEMPLATES[pick.slice(2)] ? pick.slice(2) : TEMPLATE_ORDER[0];
-  const city = pickedCity || CITY[readSaves()[0]?.city] || CITIES[(Math.random() * CITIES.length) | 0];
-  const c = newCircuit(city.id);
+  const city = pickedCity || cityOf(readSaves()[0]) || CITIES[(Math.random() * CITIES.length) | 0];
+  const c = newCircuit(city);
   c.name = cleanRoomName(`${city.name} GP`) || '';
   await busy('busy_build', () => { openEditor(c, null); editor.applyTemplate(tpl); setTool('move'); });
   return true;
@@ -1713,6 +1700,7 @@ renderer.setAnimationLoop((now) => {
 
 onLang(() => {
   $('#lang-name').textContent = LANGS.find((l) => l[0] === getLang())?.[1] || '';
+  if (pickedCity) $('.cc-area').textContent = cityArea(pickedCity);
   if (screen === 'editor') fillEditorUi();
 });
 

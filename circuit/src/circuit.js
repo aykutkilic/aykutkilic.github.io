@@ -4,6 +4,7 @@
 //
 // {
 //   v: 1, name, city,                     the city's id (cities.js)
+//   place?: { name, cc, lat, lon, region }, for a pin outside the featured set
 //   track: { pts: [[x, y]...], width, reverse, pitSide, hills: [[u, h]],
 //            open?,                       open: the road is still being laid, its ends not joined (no track yet)
 //            smooth? },                   1..3: how much of the hand's wobble the road loses (track.js: smoothed)
@@ -20,10 +21,11 @@
 //   rules,                                rules.js
 //   seed,
 // }
-import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=2d76ceb.12270111';
-import { CITY, BIOMES } from './cities.js?v=2d76ceb.12270111';
-import { makeRules, sanitizeRules } from './rules.js?v=2d76ceb.12270111';
-import { cleanRoomName, cleanPlayerName } from './names.js?v=2d76ceb.12270111';
+import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=9d8f270.12271950';
+import { BIOMES } from './cities.js?v=9d8f270.12271950';
+import { cityOf, cityFields } from './places.js?v=9d8f270.12271950';
+import { makeRules, sanitizeRules } from './rules.js?v=9d8f270.12271950';
+import { cleanRoomName, cleanPlayerName } from './names.js?v=9d8f270.12271950';
 
 export const GRID = 60;               // ground cells per side
 export const CELL = PLOT / GRID;      // 15 m
@@ -296,14 +298,14 @@ export function footprint(p) {
   return (PROPS[p.t]?.r || 3) * (p.s || 1);
 }
 
-export function newCircuit(cityId = 'istanbul', opts = {}) {
-  const city = CITY[cityId] || CITY.istanbul;
+export function newCircuit(where = 'istanbul', opts = {}) {
+  const city = cityOf(typeof where === 'string' ? { city: where } : { city: where?.id, place: where }) || cityOf({ city: 'istanbul' });
   const seed = opts.seed ?? Math.floor(Math.random() * 1e9);
   const g = cityGround(city);
   return {
     v: 1,
     name: opts.name || '',
-    city: city.id,
+    ...cityFields(city),
     track: { pts: opts.pts || [], width: 14, reverse: false, pitSide: 'in', hills: [] },
     ground: encodeGround(g),
     props: cityProps(city, g, seed),
@@ -325,7 +327,7 @@ const LM_OK = /^lm:[a-zA-Z]{2,20}$/;
 
 export function sanitizeCircuit(c) {
   c = c && typeof c === 'object' ? c : {};
-  const city = CITY[c.city] ? c.city : 'istanbul';
+  const city = cityOf(c) || cityOf({ city: 'istanbul' });
   const t = c.track && typeof c.track === 'object' ? c.track : {};
   const pts = (Array.isArray(t.pts) ? t.pts : []).slice(0, 400)
     .filter((p) => Array.isArray(p) && Number.isFinite(+p[0]) && Number.isFinite(+p[1]))
@@ -338,11 +340,11 @@ export function sanitizeCircuit(c) {
   const us = (a, extra) => (Array.isArray(a) ? a : []).slice(0, 40).filter((z) => z && Number.isFinite(+z.u)).map((z) => ({ u: r3(fin(z.u, 0, 1)), ...extra(z) }));
   const sp = c.sponsor && typeof c.sponsor === 'object' ? c.sponsor : {};
   let ground = typeof c.ground === 'string' ? c.ground.slice(0, 20000) : '';
-  if (!ground) ground = encodeGround(cityGround(CITY[city]));
+  if (!ground) ground = encodeGround(cityGround(city));
   return {
     v: 1,
     name: cleanRoomName(str(c.name, 40)),
-    city,
+    ...cityFields(city),
     track: {
       pts,
       width: fin(t.width, 10, 22, 14),

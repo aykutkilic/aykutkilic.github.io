@@ -1,28 +1,28 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=2d76ceb.12270111';
-import { boatsOffRoad } from './circuit.js?v=2d76ceb.12270111';
-import { landOf } from './terrain.js?v=2d76ceb.12270111';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=2d76ceb.12270111';
-import { RaceStats } from './stats.js?v=2d76ceb.12270111';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R, Fleet } from './car.js?v=2d76ceb.12270111';
-import { PitCrew } from './pitcrew.js?v=2d76ceb.12270111';
-import { Particles, SkidMarks } from './fx.js?v=2d76ceb.12270111';
-import { Mirrors } from './mirror.js?v=2d76ceb.12270111';
-import { PEAK_SLIP } from './vehicle.js?v=2d76ceb.12270111';
+import { THREE } from './gfx.js?v=9d8f270.12271950';
+import { boatsOffRoad } from './circuit.js?v=9d8f270.12271950';
+import { landOf } from './terrain.js?v=9d8f270.12271950';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=9d8f270.12271950';
+import { RaceStats } from './stats.js?v=9d8f270.12271950';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R, Fleet } from './car.js?v=9d8f270.12271950';
+import { PitCrew } from './pitcrew.js?v=9d8f270.12271950';
+import { Particles, SkidMarks } from './fx.js?v=9d8f270.12271950';
+import { Mirrors } from './mirror.js?v=9d8f270.12271950';
+import { PEAK_SLIP } from './vehicle.js?v=9d8f270.12271950';
 const WX_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' };
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=2d76ceb.12270111';
-import { racingLine, speedProfile } from './line.js?v=2d76ceb.12270111';
-import { t, applyDom } from './i18n.js?v=2d76ceb.12270111';
-import { unpackCar } from './net.js?v=2d76ceb.12270111';
+import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=9d8f270.12271950';
+import { racingLine, speedProfile } from './line.js?v=9d8f270.12271950';
+import { t, applyDom } from './i18n.js?v=9d8f270.12271950';
+import { unpackCar } from './net.js?v=9d8f270.12271950';
 // what of a car keepTrack keeps
 const TRACKED = ['x', 'y', 'h', 'yaw', 'v', 'vl', 'yr', 'steer', 'prog', 'lap', 'i', 'lat', 'lapStart', 'best', 'spin', 'respawn', 'ghost'];
-import { CAR } from './vehicle.js?v=2d76ceb.12270111';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock, setMuted, isMuted } from './audio.js?v=2d76ceb.12270111';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=2d76ceb.12270111';
-import { safetyCarModel } from './safetycar.js?v=2d76ceb.12270111';
+import { CAR } from './vehicle.js?v=9d8f270.12271950';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock, setMuted, isMuted } from './audio.js?v=9d8f270.12271950';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=9d8f270.12271950';
+import { safetyCarModel } from './safetycar.js?v=9d8f270.12271950';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names

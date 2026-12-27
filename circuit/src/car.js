@@ -15,8 +15,8 @@
 // each car where its pieces are. The body sits on the wheels on springs
 // (chassis): it rolls, dives, squats and rides the kerbs while the wheels stay
 // on the road.
-import { THREE, drawLogo } from './gfx.js?v=2d76ceb.12270111';
-import { carbon, rim, rimBlur } from './textures.js?v=2d76ceb.12270111';
+import { THREE, drawLogo } from './gfx.js?v=9d8f270.12271950';
+import { carbon, rim, rimBlur } from './textures.js?v=9d8f270.12271950';
 
 export const WHEEL_R = 0.36;
 

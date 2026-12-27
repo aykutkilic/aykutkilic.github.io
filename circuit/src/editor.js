@@ -4,13 +4,14 @@
 // The editor changes the circuit object and asks the world to rebuild only
 // what changed; every finished change goes on the undo list and is reported
 // through onChange (autosave, the room's guests).
-import { THREE, basic, mat } from './gfx.js?v=2d76ceb.12270111';
-import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, PITS, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=2d76ceb.12270111';
-import { decodeGround, encodeGround, paint, groundAt, cityGround, GRID, CELL, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=2d76ceb.12270111';
-import { propModel } from './props.js?v=2d76ceb.12270111';
-import { TEMPLATES } from './templates.js?v=2d76ceb.12270111';
-import { CITY, BIOMES } from './cities.js?v=2d76ceb.12270111';
-import { speedMarks, straightZones } from './line.js?v=2d76ceb.12270111';
+import { THREE, basic, mat } from './gfx.js?v=9d8f270.12271950';
+import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, PITS, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=9d8f270.12271950';
+import { decodeGround, encodeGround, paint, groundAt, cityGround, GRID, CELL, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=9d8f270.12271950';
+import { propModel } from './props.js?v=9d8f270.12271950';
+import { TEMPLATES } from './templates.js?v=9d8f270.12271950';
+import { BIOMES } from './cities.js?v=9d8f270.12271950';
+import { cityOf } from './places.js?v=9d8f270.12271950';
+import { speedMarks, straightZones } from './line.js?v=9d8f270.12271950';
 
 // (drawn by dragging, and begun on top of things as well)
 const PENS = new Set(['draw', 'wall', 'pitlane', 'szone']);
@@ -866,7 +867,7 @@ export class Editor {
     if (!r || !place) { if (this.preview) this.preview.visible = false; return; }
     if (!this.preview || this.preview.userData.t !== place) {
       this.dropPreview();
-      const m = this.preview = propModel({ t: place, x: 0, y: 0, r: 0, s: 1 }, CITY[this.circuit.city]?.biome);
+      const m = this.preview = propModel({ t: place, x: 0, y: 0, r: 0, s: 1 }, cityOf(this.circuit)?.biome);
       m.traverse((o) => {
         if (!o.isMesh) return;
         o.raycast = () => {}; o.castShadow = false;
@@ -880,12 +881,12 @@ export class Editor {
     this.preview.position.set(x, this.world.propGround(at), y); this.preview.rotation.y = at.r;
   }
   // the ground as the city has it, with its sea or its river
-  ownGround() { if (this._own?.city !== this.circuit.city) this._own = { city: this.circuit.city, g: cityGround(CITY[this.circuit.city]) }; return this._own.g; }
+  ownGround() { if (this._own?.city !== this.circuit.city) this._own = { city: this.circuit.city, g: cityGround(cityOf(this.circuit)) }; return this._own.g; }
   // the ground a press there would paint (-1: none): the brush's own, or the city's where the eraser rubs paint out
   brushAt(p) {
     if (this.tool === 'erase') { const own = groundAt(this.ownGround(), p.x, p.y); return groundAt(decodeGround(this.circuit.ground), p.x, p.y) === own ? -1 : own; }
     if (!this.tool.startsWith('paint:')) return -1;
-    const k = GROUND[this.tool.slice(6)] ?? 0, own = new THREE.Color((BIOMES[CITY[this.circuit.city]?.biome] || BIOMES.temperate).ground).getHSL({}).h;
+    const k = GROUND[this.tool.slice(6)] ?? 0, own = new THREE.Color((BIOMES[cityOf(this.circuit)?.biome] || BIOMES.temperate).ground).getHSL({}).h;
     return k === GROUND.grass && own < 0.2 ? GROUND.lawn : k;      // (land that is yellow by itself: grass is painted on it)
   }
   // painting the ground: seen at once where the brush has been, built when it is lifted
@@ -942,7 +943,7 @@ export class Editor {
     }
     this.glows[kind] = null;
     if (!p || !this.circuit || !this.circuit.props.includes(p)) return;
-    let m = propModel(p, CITY[this.circuit.city]?.biome);
+    let m = propModel(p, cityOf(this.circuit)?.biome);
     m.position.y += this.world.propGround(p);
     const material = kind === 'sel' ? GLOW.sel : erase ? GLOW.erase : GLOW.hover;
     m.traverse((o) => {
@@ -1021,13 +1022,13 @@ export class Editor {
         if (!q) return;
         // (a click whose hand shakes a little moves nothing)
         if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5) return;
-        if (!moved) { moved = true; this.world.buildProps(hit); ghost = propModel(hit, CITY[c.city]?.biome); this.overlay.add(ghost); }
+        if (!moved) { moved = true; this.world.buildProps(hit); ghost = propModel(hit, cityOf(c)?.biome); this.overlay.add(ghost); }
         const dx = q.x - ox - hit.x, dy = q.y - oy - hit.y;
         hit.x = Math.round((hit.x + dx) * 10) / 10; hit.y = Math.round((hit.y + dy) * 10) / 10;
         if (hit.t === 'wall') {
           hit.x2 += dx; hit.y2 += dy;
           disposeGhost();
-          ghost = propModel(hit, CITY[c.city]?.biome);
+          ghost = propModel(hit, cityOf(c)?.biome);
           this.overlay.add(ghost);
         } else {
           if (FACE_ROAD.has(hit.t)) this.faceRoad(hit);
@@ -1134,7 +1135,7 @@ export class Editor {
       const prop = { t, x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, r: 0, s: 1 };
       this.faceRoad(prop);
       const before = this.snapshot();
-      const ghost = propModel(prop, CITY[c.city]?.biome);
+      const ghost = propModel(prop, cityOf(c)?.biome);
       this.overlay.add(ghost);
       return {
         move: (ev) => { const q = this.plotAt(ev); if (!q) return; prop.x = Math.round(q.x * 10) / 10; prop.y = Math.round(q.y * 10) / 10; this.faceRoad(prop); ghost.position.set(prop.x, 0, prop.y); ghost.rotation.y = prop.r; },

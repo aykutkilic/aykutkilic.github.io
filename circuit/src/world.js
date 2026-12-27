@@ -3,19 +3,20 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=2d76ceb.12270111';
-import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=2d76ceb.12270111';
-import { airOf } from './weather.js?v=2d76ceb.12270111';
-import { makeSky, setSky } from './sky.js?v=2d76ceb.12270111';
-import { crowdSpots, crowdMeshes } from './crowd.js?v=2d76ceb.12270111';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=2d76ceb.12270111';
-import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=2d76ceb.12270111';
-import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=2d76ceb.12270111';
-import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=2d76ceb.12270111';
-import { CITY, BIOMES } from './cities.js?v=2d76ceb.12270111';
-import { propModel } from './props.js?v=2d76ceb.12270111';
-import { zonesOf, barrierRuns, standsOf, STAND, groundUnder } from './sim.js?v=2d76ceb.12270111';
-import { racingLine, speedProfile } from './line.js?v=2d76ceb.12270111';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=9d8f270.12271950';
+import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=9d8f270.12271950';
+import { airOf } from './weather.js?v=9d8f270.12271950';
+import { makeSky, setSky } from './sky.js?v=9d8f270.12271950';
+import { crowdSpots, crowdMeshes } from './crowd.js?v=9d8f270.12271950';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=9d8f270.12271950';
+import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=9d8f270.12271950';
+import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=9d8f270.12271950';
+import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=9d8f270.12271950';
+import { BIOMES } from './cities.js?v=9d8f270.12271950';
+import { cityOf } from './places.js?v=9d8f270.12271950';
+import { propModel } from './props.js?v=9d8f270.12271950';
+import { zonesOf, barrierRuns, standsOf, STAND, groundUnder } from './sim.js?v=9d8f270.12271950';
+import { racingLine, speedProfile } from './line.js?v=9d8f270.12271950';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
@@ -209,7 +210,7 @@ export class World {
   // the race again) is not built again: each part remembers what it was made from (trackSig, propsSig).
   setCircuit(c) {
     this.circuit = c;
-    this.city = CITY[c.city];
+    this.city = cityOf(c);
     this.biome = BIOMES[this.city?.biome] || BIOMES.temperate;
     const S = this.sig;
     if (S.city !== c.city) { this.buildSky(); S.city = c.city; S.ground = S.track = S.props = S.weather = S.lampsTrack = null; }
