@@ -450,8 +450,9 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .dash-row .twear { width: 48px; }
 .dash-row .ficon { width: 18px; }
 .boost-box { margin-top: 5px; }
-.boost-box small { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; line-height: 1.1; }
-.dash-boost { width: 112px; height: 22px; border-radius: 50%; border-width: 3px; margin: 0 auto; padding: 0; cursor: pointer; touch-action: none; display: block; }
+/* (round ends whatever its width: half of the height, not 50 %, which draws a lens with pointed ends) */
+.dash-boost { position: relative; width: 144px; height: 34px; border-radius: 17px; border-width: 3px; margin: 0 auto; padding: 0; cursor: pointer; touch-action: none; display: block; background: #1b1f33d9; }
+.dash-boost small { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; letter-spacing: 2px; text-transform: uppercase; line-height: 1; color: #fff; text-shadow: 0 0 3px var(--ink), 0 2px 0 var(--ink); }
 .dash-boost.on { transform: translateY(2px); box-shadow: 0 0 10px #b06bff; }
 @media (max-height: 820px) { .dash { --k: .88; } }
 @media (max-height: 620px) { .dash { --k: .78; } }

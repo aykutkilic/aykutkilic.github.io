@@ -1,6 +1,6 @@
 // Offline: the game's own files, cached per release (scripts/build-site.mjs
 // stamps the version); network first for pages so a new release shows up.
-const VERSION = 'b1a16dc.12222210';
+const VERSION = '2d76ceb.12270111';
 const CACHE = 'circuit-' + VERSION;
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

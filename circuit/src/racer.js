@@ -1,28 +1,28 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=b1a16dc.12222210';
-import { boatsOffRoad } from './circuit.js?v=b1a16dc.12222210';
-import { landOf } from './terrain.js?v=b1a16dc.12222210';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=b1a16dc.12222210';
-import { RaceStats } from './stats.js?v=b1a16dc.12222210';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R, Fleet } from './car.js?v=b1a16dc.12222210';
-import { PitCrew } from './pitcrew.js?v=b1a16dc.12222210';
-import { Particles, SkidMarks } from './fx.js?v=b1a16dc.12222210';
-import { Mirrors } from './mirror.js?v=b1a16dc.12222210';
-import { PEAK_SLIP } from './vehicle.js?v=b1a16dc.12222210';
+import { THREE } from './gfx.js?v=2d76ceb.12270111';
+import { boatsOffRoad } from './circuit.js?v=2d76ceb.12270111';
+import { landOf } from './terrain.js?v=2d76ceb.12270111';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=2d76ceb.12270111';
+import { RaceStats } from './stats.js?v=2d76ceb.12270111';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R, Fleet } from './car.js?v=2d76ceb.12270111';
+import { PitCrew } from './pitcrew.js?v=2d76ceb.12270111';
+import { Particles, SkidMarks } from './fx.js?v=2d76ceb.12270111';
+import { Mirrors } from './mirror.js?v=2d76ceb.12270111';
+import { PEAK_SLIP } from './vehicle.js?v=2d76ceb.12270111';
 const WX_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' };
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=b1a16dc.12222210';
-import { racingLine, speedProfile } from './line.js?v=b1a16dc.12222210';
-import { t, applyDom } from './i18n.js?v=b1a16dc.12222210';
-import { unpackCar } from './net.js?v=b1a16dc.12222210';
+import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=2d76ceb.12270111';
+import { racingLine, speedProfile } from './line.js?v=2d76ceb.12270111';
+import { t, applyDom } from './i18n.js?v=2d76ceb.12270111';
+import { unpackCar } from './net.js?v=2d76ceb.12270111';
 // what of a car keepTrack keeps
 const TRACKED = ['x', 'y', 'h', 'yaw', 'v', 'vl', 'yr', 'steer', 'prog', 'lap', 'i', 'lat', 'lapStart', 'best', 'spin', 'respawn', 'ghost'];
-import { CAR } from './vehicle.js?v=b1a16dc.12222210';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock, setMuted, isMuted } from './audio.js?v=b1a16dc.12222210';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=b1a16dc.12222210';
-import { safetyCarModel } from './safetycar.js?v=b1a16dc.12222210';
+import { CAR } from './vehicle.js?v=2d76ceb.12270111';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock, setMuted, isMuted } from './audio.js?v=2d76ceb.12270111';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=2d76ceb.12270111';
+import { safetyCarModel } from './safetycar.js?v=2d76ceb.12270111';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -257,7 +257,7 @@ export class Racer {
           <div class="dash-in">
             <div class="revs">${'<i></i>'.repeat(10)}</div><b class="gear">N</b><b class="spd">0</b><small data-t="kmh"></small>
             <div class="dash-row"><div class="tyre"><span class="tdot"></span><span class="twear"><i></i></span></div><div class="fuel"><span class="ficon">⛽</span><span class="twear fbar"><i></i></span></div></div>
-            <div class="boost-box"><button class="energy dash-boost" data-tt="boost"><i></i></button><small data-t="boost"></small></div>
+            <div class="boost-box"><button class="energy dash-boost" data-tt="boost" data-key="Space"><i></i><small data-t="boost"></small></button></div>
           </div>
         </div>
         <p class="keys-help" data-t="controlsHelp" hidden></p>
@@ -471,6 +471,10 @@ export class Racer {
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => { el.hidden = true; }, ms);
   }
+
+  // A message about something to press names its key, for whoever drives with keys and works the modes by hand
+  // (S is the brake on a keyboard, and the help on the grid is long gone when the modes are enabled).
+  withKey(text, key) { return this.onKeys && !aidsOf(this.race.rules).modes ? `${text} · ${key}` : text; }
 
   // ---- input -------------------------------------------------------------------------
 
@@ -746,10 +750,10 @@ export class Racer {
       case 'weather': if (e.kind !== e.was) this.toast(WX_ICON[e.kind] + ' ' + t('wx_' + e.kind), 2400); break;
       // (race control, after the first lap: Overtake mode, and S mode with it)
       case 'otEnabled':
-        sfx.ready(); this.toast(t(this.race.rules.overtake === 'drs' ? 'drsEnabled' : 'otEnabled'), 2200, 'ot');
-        if (activeAero(this.race.rules)) { clearTimeout(this.smTimer); this.smTimer = setTimeout(() => { if (this.race && this.race.otOn) { sfx.ready(); this.toast(t('smEnabled'), 2200, 'sm'); } }, 2300); }
+        sfx.ready(); this.toast(this.race.rules.overtake === 'drs' ? t('drsEnabled') : this.withKey(t('otEnabled'), 'E'), 2200, 'ot');
+        if (activeAero(this.race.rules)) { clearTimeout(this.smTimer); this.smTimer = setTimeout(() => { if (this.race && this.race.otOn) { sfx.ready(); this.toast(this.withKey(t('smEnabled'), 'Q'), 2200, 'sm'); } }, 2300); }
         break;
-      case 'otReady': if (mine) { sfx.ready(); this.toast(t('overtakeReady'), 1400, 'ot'); } break;
+      case 'otReady': if (mine) { sfx.ready(); this.toast(this.withKey(t('overtakeReady'), 'E'), 1400, 'ot'); } break;
       case 'drs': if (mine) { sfx.ready(); this.toast(t('drsOpen'), 1200, 'drs'); } break;
       case 'lap':
         if (mine) {

@@ -12,14 +12,14 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=b1a16dc.12222210';
-import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=b1a16dc.12222210';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=b1a16dc.12222210';
-import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=b1a16dc.12222210';
-import { CITY } from './cities.js?v=b1a16dc.12222210';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=b1a16dc.12222210';
-import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=b1a16dc.12222210';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=b1a16dc.12222210';
+import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=2d76ceb.12270111';
+import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=2d76ceb.12270111';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=2d76ceb.12270111';
+import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=2d76ceb.12270111';
+import { CITY } from './cities.js?v=2d76ceb.12270111';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=2d76ceb.12270111';
+import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=2d76ceb.12270111';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=2d76ceb.12270111';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
@@ -714,11 +714,13 @@ function aeroOf(car) {
 }
 // Straight mode and corner mode (the 2026 cars): in a zone (sZonesOf: the child's own, or line.js:
 // straightZones) the wings lie flat while the car is driven straight and hard on a dry road, and are up again
-// the moment the brake is touched, the zone ends, the car turns or slides, or the race is neutralised. Like
+// the moment the brake is touched, the zone ends, the road bends, the car goes on turning or slides, or the race
+// is neutralised. Pulling out to pass and back in is no corner: they stay flat through it. Like
 // Overtake mode it is not for the first lap: race control enables the two together (race.otOn). With the help
 // that works the modes (rules.js: aids.modes) and for the computer's drivers they lie flat by themselves; a
 // driver without it asks for it (inp.sm: once to lay them flat, again to raise them), and car.smReady says
 // when asking will do something. car.aero: 0 corner mode … 1 straight mode (a fifth of a second to lie down).
+const LANE_T = 1.2;                 // s of turning one way that is still a change of lane
 function wings(race, car, inp, dt, manual = false) {
   const A = race.air, zone = race.straights || (race.straights = sZonesOf(race.circuit, race.T));
   // (how hard it is turning, m/s², smoothed: the yaw of a car over a bump is no corner)
@@ -730,10 +732,16 @@ function wings(race, car, inp, dt, manual = false) {
   car.smKey = manual && !!inp.sm;
   const may = race.phase === 'race' && race.otOn && !race.sc.state && zone[car.i] && !car.pit.state && car.respawn <= 0 && !car.air && !(car.spin > 0)
     && (car.surface === 'road' || car.surface === 'kerb') && (inp.brk || 0) < 0.2 && Math.max(A.wet, A.snow) < 0.3;
-  // (they open with the car settled, and once open stay so through a lift or a twitch)
-  // (and they are up at once when the wheel is turned in earnest, before the car has answered it)
+  // (they open with the car settled, and once open stay so through a lift, a twitch or a change of lane. A key
+  // or a thumb button is all of the wheel or none, so how far it is turned says nothing: what counts is how long
+  // the car is turned one way, LANE_T, and whether the road itself asks for a corner)
   const settled = car.v > 18 && side < 8 && turn < 0.3 && Math.abs(car.vl || 0) < 2;
-  const stay = car.v > 14 && Math.max(side, now) < 15 && turn < 0.5 && Math.abs(car.vl || 0) < 4;
+  // (turning more than the road does: following a long gentle bend is driving straight on)
+  const bend = race.T.k[car.i] * car.v * car.v, over = (car.yr || 0) * car.v - bend;
+  const way = turn >= 0.5 ? Math.sign(inp.steer) : Math.abs(over) >= 15 ? Math.sign(over) : 0;
+  car.turnT = way && way === car.turnWay ? (car.turnT || 0) + dt : 0;
+  car.turnWay = way;
+  const stay = car.v > 14 && Math.abs(bend) < 15 && car.turnT < LANE_T && Math.abs(car.vl || 0) < Math.max(4, car.v * 0.12);
   let open;
   if (manual) open = may && (was ? stay && !press : press && settled);
   else open = may && (was ? stay : !(car.aeroT > 0) && settled && (inp.thr || 0) > 0.3);

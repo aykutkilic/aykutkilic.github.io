@@ -1,7 +1,20 @@
 {
   "app": "Circuit Maker",
-  "upTo": "4b5ffa20a4835a9745c9997c9c8fbd1ff65ea522",
+  "upTo": "0ed843cc07a94cf1147888b8035b948460a82b1b",
   "entries": [
+    {
+      "date": "2026-12-27",
+      "at": "2026-12-27T01:11:28.695Z",
+      "commit": "0ed843cc07a94cf1147888b8035b948460a82b1b",
+      "features": [],
+      "changes": [
+        "S mode now stays on while you change lanes to pull out and pass, including on fast, gently bending straights.",
+        "The Boost button now has round ends and shows its name inside it.",
+        "If you drive with keys and switch modes by hand, on-screen messages now name the key to press for Overtake and S mode."
+      ],
+      "improvements": [],
+      "fixes": []
+    },
     {
       "date": "2026-12-22",
       "at": "2026-12-22T22:10:44.848Z",

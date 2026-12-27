@@ -13,7 +13,7 @@
 // code or invite link. And a room never waits for the Lobby – one that cannot
 // reach it is simply not in the list.
 
-import { cloudUrl, cloudEndpoint } from './cloud.js?v=b1a16dc.12222210';
+import { cloudUrl, cloudEndpoint } from './cloud.js?v=2d76ceb.12270111';
 
 const PING_MS = 25000;  // keeps the socket – and the listing – alive (answered without waking the Lobby)
 const SEND_GAP = 2000;  // ms between two updates of a room's line (each wakes the Lobby)
