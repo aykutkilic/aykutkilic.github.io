@@ -309,9 +309,26 @@ export function drive(car, ctl, env, dt) {
       // front forces back into the car's axes
       const fFx = fxF * cd - fyF * sd, fFy = fxF * sd + fyF * cd;
       fx += fFx + fxR; fy += fFy + fyR; mz += a * fFy - b * fyR + escM;
+      // Split-grip braking: the side on asphalt can brake harder than
+      // the wheels on grass. ABS limits the imbalance, ESC counters it.
+      if (fb && env.muL !== env.muR && !air) {
+        const bias = (env.muL - env.muR) / Math.max(.1, env.muL + env.muR);
+        const braking = Math.max(0, -dir * (fxF + fxR));
+        const load = Math.min(1, fb / Math.max(1, capF + capR));
+        mz += dir * bias * braking * load * CAR.track * .5 * (env.esc ? .12 : env.abs ? .45 : .8);
+      }
       if (escM) fx -= (Math.abs(escM) / (CAR.track * 0.5)) * dir;
       const ax = fx * invM, ay = fy * invM;
-      vx += (ax + r * vy) * h; vy += (ay - r * vx) * h; r += mz * invI * h;
+      if (Math.abs(r) > 1.5) {
+        // In a spin rotate the velocity vector exactly into the new body
+        // frame. A yaw change alone must never accelerate a sliding car.
+        r += mz * invI * h;
+        const cos = Math.cos(r * h), sin = Math.sin(r * h);
+        const x = vx + ax * h, y = vy + ay * h;
+        vx = x * cos + y * sin; vy = y * cos - x * sin;
+      } else {
+        vx += (ax + r * vy) * h; vy += (ay - r * vx) * h; r += mz * invI * h;
+      }
       axF += (ax - axF) * filt; ayF += (ay - ayF) * filt;
       sF = slipF; sR = slipR;
     }
@@ -328,21 +345,15 @@ export function drive(car, ctl, env, dt) {
 }
 
 // ---- hitting things ------------------------------------------------------------------------------
-// The car is three circles in a row (nose, middle, tail): a hit off its centre turns it. A contact
-// is an impulse along the normal (with a little bounce: barriers and bodywork give) and one along
-// the surface (friction: scraping a wall slows and turns the car). Impulses only ever take energy out.
-
-export const BODY = [[1.75, 0.95], [0, 0.95], [-1.75, 0.95]]; // [m ahead of the centre, radius]
-export function bodyCircles(car) {
-  const c = Math.cos(car.yaw), s = Math.sin(car.yaw);
-  return BODY.map(([o, r]) => [car.x + c * o, car.y + s * o, r]);
+// Hard impacts dissipate more energy in deforming bodywork. At scraping
+// speeds keep some spring, without a perpetual bounce at walking pace.
+function restitution(speed, spring) {
+  return spring * Math.min(1, speed / 3) / (1 + speed / 18);
 }
-const worldVel = (car) => { const c = Math.cos(car.yaw), s = Math.sin(car.yaw); return [c * car.v - s * (car.vl || 0), s * car.v + c * (car.vl || 0)]; };
-function setWorldVel(car, wx, wy) { const c = Math.cos(car.yaw), s = Math.sin(car.yaw); car.v = c * wx + s * wy; car.vl = -s * wx + c * wy; }
 
 let _ciJ = 0, _ciJt = 0;
 function solveImpulse(vn, vt, kn, kt, knt, bounce, friction) {
-  const want = -(1 + bounce) * vn, det = kn * kt - knt * knt;
+  const want = -(1 + restitution(-vn, bounce)) * vn, det = kn * kt - knt * knt;
   let j = det > 1e-12 ? (want * kt + vt * knt) / det : want / kn;
   let jt = det > 1e-12 ? (-vt * kn - want * knt) / det : 0;
   if (j <= 0 || Math.abs(jt) > friction * j) {
@@ -356,7 +367,7 @@ function solveImpulse(vn, vt, kn, kt, knt, bounce, friction) {
 
 // the car against something that doesn't move: contact at (px, py), normal (nx, ny) pointing at the car.
 // Returns the speed it hit with (m/s into the wall), 0 if it was moving away.
-export function hitWall(car, px, py, nx, ny, bounce = 0.15, friction = 0.35) {
+export function hitWall(car, px, py, nx, ny, bounce = 0.18, friction = 0.22) {
   const c = Math.cos(car.yaw), s = Math.sin(car.yaw), vl = car.vl || 0;
   let wx = c * car.v - s * vl, wy = s * car.v + c * vl;
   const rx = px - car.x, ry = py - car.y, w = car.yr || 0;
@@ -375,7 +386,7 @@ export function hitWall(car, px, py, nx, ny, bounce = 0.15, friction = 0.35) {
 
 // two cars touching at (px, py), normal (nx, ny) from A to B. Each car that is `mine` takes its half
 // of the exchange (a friend's car takes its own on its own screen). Returns the closing speed.
-export function hitCars(A, B, px, py, nx, ny, mineA = true, mineB = true, bounce = 0.2, friction = 0.3) {
+export function hitCars(A, B, px, py, nx, ny, mineA = true, mineB = true, bounce = 0.24, friction = 0.16) {
   const ca = Math.cos(A.yaw), sa = Math.sin(A.yaw), vla = A.vl || 0;
   const cb = Math.cos(B.yaw), sb = Math.sin(B.yaw), vlb = B.vl || 0;
   let ax = ca * A.v - sa * vla, ay = sa * A.v + ca * vla;

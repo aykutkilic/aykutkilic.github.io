@@ -1,7 +1,7 @@
 // A featured city needs only its old id. A further pin travels with its
 // circuit so opening a link, a save or a room never needs the search index.
-import { CITY } from './cities.js?v=c0d5d55.12272135';
-import { cleanRoomName, isBlocked } from './names.js?v=c0d5d55.12272135';
+import { CITY } from './cities.js?v=a75e12b.12272204';
+import { cleanRoomName, isBlocked } from './names.js?v=a75e12b.12272204';
 
 const looks = {
   'geo-2758401': ['temperate', 'river', ['canalHouses', 'spires']], // Breda

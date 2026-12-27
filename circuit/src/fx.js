@@ -1,8 +1,8 @@
 // Particles for the race: tyre smoke under hard braking and slides, dust off
 // the grass and sand, spray behind cars in the rain. Soft points that grow and
 // fade; one draw call for all of them.
-import { THREE } from './gfx.js?v=c0d5d55.12272135';
-import { puff } from './textures.js?v=c0d5d55.12272135';
+import { THREE } from './gfx.js?v=a75e12b.12272204';
+import { puff } from './textures.js?v=a75e12b.12272204';
 
 export class Particles {
   constructor(max = 900) {
@@ -10,6 +10,7 @@ export class Particles {
     this.n = 0;
     const g = new THREE.BufferGeometry();
     this.pos = new Float32Array(max * 3); this.col = new Float32Array(max * 3);
+    this.gravity = new Float32Array(max);
     this.size = new Float32Array(max); this.alpha = new Float32Array(max);
     this.vel = new Float32Array(max * 3); this.life = new Float32Array(max); this.max0 = new Float32Array(max);
     this.grow = new Float32Array(max); this.a0 = new Float32Array(max);
@@ -42,9 +43,10 @@ export class Particles {
     this.c = new THREE.Color();
   }
 
-  spawn(x, y, z, vx, vy, vz, size, grow, life, color, alpha) {
+  spawn(x, y, z, vx, vy, vz, size, grow, life, color, alpha, gravity = 0) {
     if (this.n >= this.max) return;
     const i = this.n++, k = i * 3;
+    this.gravity[i] = gravity;
     this.pos[k] = x; this.pos[k + 1] = y; this.pos[k + 2] = z;
     this.vel[k] = vx; this.vel[k + 1] = vy; this.vel[k + 2] = vz;
     this.c.set(color);
@@ -61,7 +63,9 @@ export class Particles {
       this.life[i] -= dt;
       if (this.life[i] <= 0) { this.kill(i); continue; }
       const k = i * 3;
-      this.vel[k] *= drag; this.vel[k + 2] *= drag; this.vel[k + 1] = this.vel[k + 1] * drag + dt * 0.4;
+      this.vel[k] *= drag; this.vel[k + 2] *= drag; this.vel[k + 1] = this.gravity[i]
+        ? this.vel[k + 1] - this.gravity[i] * dt
+        : this.vel[k + 1] * drag + dt * 0.4;
       this.pos[k] += this.vel[k] * dt; this.pos[k + 1] += this.vel[k + 1] * dt; this.pos[k + 2] += this.vel[k + 2] * dt;
       this.size[i] += this.grow[i] * dt;
       const f = this.life[i] / this.max0[i];
@@ -89,6 +93,7 @@ export class Particles {
     this.pos[i3] = this.pos[j3]; this.pos[i3 + 1] = this.pos[j3 + 1]; this.pos[i3 + 2] = this.pos[j3 + 2];
     this.col[i3] = this.col[j3]; this.col[i3 + 1] = this.col[j3 + 1]; this.col[i3 + 2] = this.col[j3 + 2];
     this.vel[i3] = this.vel[j3]; this.vel[i3 + 1] = this.vel[j3 + 1]; this.vel[i3 + 2] = this.vel[j3 + 2];
+    this.gravity[i] = this.gravity[j];
     this.size[i] = this.size[j]; this.alpha[i] = this.alpha[j];
     this.life[i] = this.life[j]; this.max0[i] = this.max0[j];
     this.grow[i] = this.grow[j]; this.a0[i] = this.a0[j];

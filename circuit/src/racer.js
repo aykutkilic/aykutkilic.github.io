@@ -1,28 +1,28 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=c0d5d55.12272135';
-import { boatsOffRoad } from './circuit.js?v=c0d5d55.12272135';
-import { landOf } from './terrain.js?v=c0d5d55.12272135';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=c0d5d55.12272135';
-import { RaceStats } from './stats.js?v=c0d5d55.12272135';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R, Fleet } from './car.js?v=c0d5d55.12272135';
-import { PitCrew } from './pitcrew.js?v=c0d5d55.12272135';
-import { Particles, SkidMarks } from './fx.js?v=c0d5d55.12272135';
-import { Mirrors } from './mirror.js?v=c0d5d55.12272135';
-import { PEAK_SLIP } from './vehicle.js?v=c0d5d55.12272135';
+import { THREE } from './gfx.js?v=a75e12b.12272204';
+import { boatsOffRoad } from './circuit.js?v=a75e12b.12272204';
+import { landOf } from './terrain.js?v=a75e12b.12272204';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=a75e12b.12272204';
+import { RaceStats } from './stats.js?v=a75e12b.12272204';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R, Fleet } from './car.js?v=a75e12b.12272204';
+import { PitCrew } from './pitcrew.js?v=a75e12b.12272204';
+import { Particles, SkidMarks } from './fx.js?v=a75e12b.12272204';
+import { Mirrors } from './mirror.js?v=a75e12b.12272204';
+import { PEAK_SLIP } from './vehicle.js?v=a75e12b.12272204';
 const WX_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' };
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=c0d5d55.12272135';
-import { racingLine, speedProfile } from './line.js?v=c0d5d55.12272135';
-import { t, applyDom } from './i18n.js?v=c0d5d55.12272135';
-import { unpackCar } from './net.js?v=c0d5d55.12272135';
+import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=a75e12b.12272204';
+import { racingLine, speedProfile } from './line.js?v=a75e12b.12272204';
+import { t, applyDom } from './i18n.js?v=a75e12b.12272204';
+import { unpackCar } from './net.js?v=a75e12b.12272204';
 // what of a car keepTrack keeps
 const TRACKED = ['x', 'y', 'h', 'yaw', 'v', 'vl', 'yr', 'steer', 'prog', 'lap', 'i', 'lat', 'lapStart', 'best', 'spin', 'respawn', 'ghost'];
-import { CAR } from './vehicle.js?v=c0d5d55.12272135';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock, setMuted, isMuted } from './audio.js?v=c0d5d55.12272135';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=c0d5d55.12272135';
-import { safetyCarModel } from './safetycar.js?v=c0d5d55.12272135';
+import { CAR } from './vehicle.js?v=a75e12b.12272204';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock, setMuted, isMuted } from './audio.js?v=a75e12b.12272204';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=a75e12b.12272204';
+import { safetyCarModel } from './safetycar.js?v=a75e12b.12272204';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -105,6 +105,8 @@ export class Racer {
     // (every car of the race drawn together: car.js)
     this.fleet = new Fleet(this.world.layers.cars, { shadows: true });
     this.fx.clear();
+    this.kick = null;
+    this.reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.skid.clear(); this.skid.mesh.visible = true;
     this.towerReset();
     // the timing: checkpoints round the lap, sectors, top speeds (each screen keeps its own)
@@ -741,14 +743,26 @@ export class Racer {
       case 'go': this.setLights(0); sfx.go(); this.toast(t('go'), 900, 'go'); setTimeout(() => { this.hud.querySelector('.lights').hidden = true; }, 900); setTimeout(() => { this.keysHelp.hidden = true; }, 3500); break;
       case 'splash': if (mine) { sfx.splash(); this.toast(t('splash') + ' 💦', 1200); } break;
       case 'bonk': case 'bump': {
-        if (mine || e.other === this.me.id) sfx.bump(e.power);
+        if (mine || e.other === this.me.id) {
+          sfx.bump(e.power);
+          if (!this.reduceMotion && e.power > 7 && Number.isFinite(e.x) && Number.isFinite(e.y)) {
+            const dx = e.x - this.me.x, dz = e.y - this.me.y;
+            const scale = Math.min(.16, (e.power - 7) * .005) / Math.max(.8, Math.hypot(dx, dz));
+            this.kick = { x: dx * scale, z: dz * scale, t: 0 };
+          }
+        }
         // a hard hit: sparks, and bits of bodywork
         const car = this.race.cars.find((c) => c.id === e.car);
         if (car && e.power > 9 && Number.isFinite(e.x)) {
-          const n = Math.min(26, Math.round(e.power * 0.7)), r = () => Math.random() - 0.5, vx = Math.cos(car.yaw) * car.v, vy = Math.sin(car.yaw) * car.v;
+          const n = Math.min(26, Math.round(e.power * .7)), r = () => Math.random() - .5;
+          const vx = Math.cos(car.yaw) * car.v - Math.sin(car.yaw) * car.vl;
+          const vy = Math.sin(car.yaw) * car.v + Math.cos(car.yaw) * car.vl;
           for (let k = 0; k < n; k++) {
             const bit = k % 4 === 0;
-            this.fx.spawn(e.x + r(), car.h + 0.3 + Math.random() * 0.5, e.y + r(), vx * 0.5 + r() * 14, 2 + Math.random() * 6, vy * 0.5 + r() * 14, bit ? 0.35 : 0.16, bit ? 0 : -0.1, bit ? 1.1 : 0.45, bit ? (car.color || '#222') : k % 2 ? '#ffd23f' : '#ff8a2a', bit ? 0.95 : 1);
+            const color = bit ? (car.color || '#222') : k % 2 ? '#ffd23f' : '#ff8a2a';
+            this.fx.spawn(e.x + r(), car.h + .35 + Math.random() * .3, e.y + r(),
+              vx * .5 + r() * 14, 1.5 + Math.random() * 2.5, vy * .5 + r() * 14,
+              bit ? .35 : .16, bit ? 0 : -.1, bit ? .75 : .38, color, bit ? .95 : 1, 9.81);
           }
         }
         break;
@@ -1100,7 +1114,18 @@ export class Racer {
     const fov = (this.camMode === 2 ? 66 : 60) + clamp((Math.abs(this.me.v) - 40) * 0.2, 0, 10) + (this.me.boosting ? 4 : 0);
     if (Math.abs(cam.fov - fov) > 0.2) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 3); cam.updateProjectionMatrix(); }
     const shake = this.me.surface === 'grass' || this.me.surface === 'sand' || this.me.surface === 'kerb' ? Math.min(0.15, Math.abs(this.me.v) / 300) : 0;
-    if (shake) cam.position.y += (Math.random() - 0.5) * shake;
+    if (shake && !this.reduceMotion) cam.position.y += (Math.random() - 0.5) * shake;
+    if (this.kick && !this.paused) {
+      const k = this.kick;
+      k.t += dt;
+      if (k.t >= .32) this.kick = null;
+      else if (this.camMode !== 2 && !this.world.renderer.xr.isPresenting) {
+        // Short, damped displacement toward the contact. Never rotate the horizon.
+        const pulse = Math.cos(32 * k.t) * Math.exp(-10 * k.t);
+        cam.position.x += k.x * pulse;
+        cam.position.z += k.z * pulse;
+      }
+    }
   }
 
   // ---- timing: every car's best sectors and top speed, and how the gaps went ---------------------

@@ -12,18 +12,19 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=c0d5d55.12272135';
-import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=c0d5d55.12272135';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=c0d5d55.12272135';
-import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=c0d5d55.12272135';
-import { cityOf } from './places.js?v=c0d5d55.12272135';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, bodyCircles, downForce, steerReach, gripAccel } from './vehicle.js?v=c0d5d55.12272135';
-import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=c0d5d55.12272135';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=c0d5d55.12272135';
+import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=a75e12b.12272204';
+import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=a75e12b.12272204';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=a75e12b.12272204';
+import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=a75e12b.12272204';
+import { cityOf } from './places.js?v=a75e12b.12272204';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, downForce, steerReach, gripAccel } from './vehicle.js?v=a75e12b.12272204';
+import { carContact, obstacleContact, wallShape, propShape, HALF_SPINE, RADIUS } from './contact.js?v=a75e12b.12272204';
+import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=a75e12b.12272204';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=a75e12b.12272204';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
-export const CAR_R = 2.7;           // m from a car's centre to its nose or tail
+export const CAR_R = HALF_SPINE + RADIUS;           // m from a car's centre to its nose or tail
 export const ZONE_LEN = 380;        // m an Overtake / DRS zone lasts
 export const LIGHTS = 4.2;          // s from the first red light to the last
 const GRAV = G;
@@ -233,8 +234,8 @@ export function buildColliders(circuit, T, terrain = null, ground = null) {
     }
   }
   // (padded by a car's length: a car is looked up by its centre)
-  for (const c of circles) add(c[0] - c[2] - 4, c[1] - c[2] - 4, c[0] + c[2] + 4, c[1] + c[2] + 4, { c });
-  for (const w of walls) add(Math.min(w[0], w[2]) - 4, Math.min(w[1], w[3]) - 4, Math.max(w[0], w[2]) + 4, Math.max(w[1], w[3]) + 4, { w });
+  for (const c of circles) add(c[0] - c[2] - 4, c[1] - c[2] - 4, c[0] + c[2] + 4, c[1] + c[2] + 4, propShape(c));
+  for (const w of walls) add(Math.min(w[0], w[2]) - 4, Math.min(w[1], w[3]) - 4, Math.max(w[0], w[2]) + 4, Math.max(w[1], w[3]) + 4, wallShape(w));
   return {
     circles, walls,
     near(x, y) {
@@ -455,7 +456,14 @@ export function step(race, inputs, dt = DT) {
   const humanAids = aidsOf(race.rules);
   for (let i = 0; i < cars.length; i++) {
     const car = cars[i];
-    if (!car.local) continue;
+    if (!car.local) {
+      // Remote snapshots are already advanced by the network clock.
+      // Estimate one tick of travel without moving the remote car.
+      const c = Math.cos(car.yaw), s = Math.sin(car.yaw);
+      car.travelX = (c * car.v - s * car.vl) * dt;
+      car.travelY = (s * car.v + c * car.vl) * dt;
+      continue;
+    }
     let inp = inputs.get(car.id) || NO_INPUT;
     const robot = !car.human || car.finished || car.bot, aids = robot ? AI_AIDS : humanAids;
     pitWall(race, car, robot || !!aids.pit);
@@ -467,7 +475,9 @@ export function step(race, inputs, dt = DT) {
       car.rpm += (CAR.idle + (CAR.launch - CAR.idle) * car.thr - car.rpm) * Math.min(1, dt * 8);
       continue;
     }
+    const x = car.x, y = car.y;
     moveCar(race, car, inp, dt, aids);
+    car.travelX = car.x - x; car.travelY = car.y - y;
   }
   bumpCars(race);
   if (racing) raceLogic(race, dt);
@@ -763,12 +773,23 @@ function profileOf(race, car, k = 1, muVal = -1) {
   return P;
 }
 
+// Deformation follows impact energy, with a dead band for light taps.
+const impactDamage = (speed) => Math.min(.55, (Math.max(0, speed - 6) / 65) ** 2);
+
+// Full and High help catch a violent rotation after the impulse. Leave
+// linear momentum and the player's steering alone, even in Fun.
+function catchSpin(race, car) {
+  if (!car.local || !car.human || car.air || !aidsOf(race.rules).keep) return;
+  car.yr = clamp(car.yr, -2.4, 2.4);
+}
+
 // a hit of `hit` m/s against something solid: the noise, the damage, the marshals
-function crash(race, car, hit) {
+function crash(race, car, hit, x = car.x, y = car.y) {
+  if (hit > 4) catchSpin(race, car);
   if (hit > 6 && race.t - car.lastHit > 0.5) {
     car.lastHit = race.t;
-    race.events.push({ type: 'bonk', car: car.id, power: hit, x: car.x, y: car.y });
-    if (race.rules.damage) car.damage = Math.min(1, car.damage + hit / 110);
+    race.events.push({ type: 'bonk', car: car.id, power: hit, x, y });
+    if (race.rules.damage) car.damage = Math.min(1, car.damage + impactDamage(hit));
     if (hit > 18) addYellow(race, car.i);
     if (hit > 40) incident(race, 'vsc');
   }
@@ -847,6 +868,7 @@ function moveCar(race, car, inp, dt, aids) {
   // the car moves (vehicle.js)
   const px = car.x, py = car.y;
   _ctl.delta = delta; _ctl.thr = car.thr; _ctl.brk = reverse ? 0 : car.brk; _ctl.reverse = reverse;
+  _env.muL = gL; _env.muR = gR;
   _env.mu = mu; _env.crr = (rL + rR) * 0.5; _env.crrL = rL; _env.crrR = rR;
   _env.gn = car.air ? 0 : car.gn; _env.slopeX = GRAV * Math.sin(car.pitch || 0); _env.slopeY = GRAV * Math.sin(car.roll || 0);
   _env.dragK = dragK; _env.downK = downK;
@@ -914,12 +936,19 @@ function moveCar(race, car, inp, dt, aids) {
   } else if (car.spin > 0) car.spin -= dt;
 
   // stuck (behind a building, facing a wall): back on the road
-  if (race.phase === 'race' && speed < 2 && inp.thr > 0.3) { car.stuck += dt; if (car.stuck > 2.5) { car.stuck = 0; car.respawn = 0.6; car.ghost = 2.5; incident(race, 'vsc'); } } else car.stuck = 0;
+  if (race.phase === 'race' && speed < 2 && inp.thr > 0.3) {
+    car.stuck += dt;
+    const quick = car.human && aids.keep && race.t - car.lastHit < 3 && car.lastHit > 0;
+    if (car.stuck > (quick ? 1.15 : 2.5)) {
+      car.stuck = 0; car.respawn = quick ? .35 : .6; car.ghost = 2.5;
+      if (!quick) incident(race, 'vsc');
+    }
+  } else car.stuck = 0;
   // going the wrong way
   const fwd = Math.cos(car.yaw) * T.tx[q.i] + Math.sin(car.yaw) * T.ty[q.i];
   if (fwd < -0.4 && car.v > 5) car.wrong += dt; else car.wrong = Math.max(0, car.wrong - dt * 2);
 
-  collideWorld(race, car);
+  collideWorld(race, car, px, py);
 }
 
 // ---- up and down: the ground, gravity, downforce, flying and landing ---------------------------------
@@ -1056,60 +1085,25 @@ export function attitude(race, car) {
   car.roll = (car.roll || 0) + (Math.atan2(hr - hl, AXLE) - (car.roll || 0)) * k;
 }
 
-// Buildings, walls and barriers: the car's three circles against each; the deepest contact pushes
-// the car out and gives it the impulse (off its centre, so a glancing hit turns it along the wall).
-function collideWorld(race, car) {
+// Static obstacles take none of the impulse or position correction.
+function collideWorld(race, car, oldX, oldY) {
   if (car.ghost > 0) return;
   const list = race.col.near(car.x, car.y);
   if (!list.length) return;
-  let cYaw = Math.cos(car.yaw), sYaw = Math.sin(car.yaw);
-  const cr = 0.95;
-  let c0x = car.x + cYaw * 1.75, c0y = car.y + sYaw * 1.75;
-  let c1x = car.x, c1y = car.y;
-  let c2x = car.x - cYaw * 1.75, c2y = car.y - sYaw * 1.75;
-  for (let m = 0; m < list.length; m++) {
-    const it = list[m];
-    let best = 0, bx = 0, by = 0, bnx = 0, bny = 0;
-    const isCircle = !!it.c;
-    let wx0 = 0, wy0 = 0, wex = 0, wey = 0, wInvLen = 1, ccx = 0, ccy = 0, reach = 0;
-    if (isCircle) { ccx = it.c[0]; ccy = it.c[1]; reach = it.c[2] + cr; }
-    else {
-      const w = it.w;
-      wx0 = w[0]; wy0 = w[1]; wex = w[2] - wx0; wey = w[3] - wy0;
-      wInvLen = 1 / (wex * wex + wey * wey || 1);
-      reach = cr + 0.6;
-    }
-    const reach2 = reach * reach;
-    for (let k = 0; k < 3; k++) {
-      const cx = k === 0 ? c0x : k === 1 ? c1x : c2x;
-      const cy = k === 0 ? c0y : k === 1 ? c1y : c2y;
-      let ox, oy;
-      if (isCircle) { ox = ccx; oy = ccy; }
-      else {
-        let t = ((cx - wx0) * wex + (cy - wy0) * wey) * wInvLen;
-        if (t < 0) t = 0; else if (t > 1) t = 1;
-        ox = wx0 + wex * t; oy = wy0 + wey * t;
-      }
-      const dx = cx - ox, dy = cy - oy, d2 = dx * dx + dy * dy;
-      if (d2 >= reach2 || d2 < 1e-12) continue;
-      const d = Math.sqrt(d2), pen = reach - d;
-      if (pen > best) { best = pen; bnx = dx / d; bny = dy / d; bx = cx - bnx * cr; by = cy - bny * cr; }
-    }
-    if (!best) continue;
-    car.x += bnx * best; car.y += bny * best;
-    crash(race, car, hitWall(car, bx + bnx * best, by + bny * best, bnx, bny));
-    cYaw = Math.cos(car.yaw); sYaw = Math.sin(car.yaw);
-    c0x = car.x + cYaw * 1.75; c0y = car.y + sYaw * 1.75;
-    c1x = car.x; c1y = car.y;
-    c2x = car.x - cYaw * 1.75; c2y = car.y - sYaw * 1.75;
+  const ax = Math.cos(car.yaw), ay = Math.sin(car.yaw);
+  for (const obstacle of list) {
+    const hit = obstacleContact(car, obstacle, oldX, oldY, ax, ay);
+    if (!hit) continue;
+    const { x, y, nx, ny, depth } = hit;
+    car.x -= nx * depth; car.y -= ny * depth;
+    crash(race, car, hitWall(car, x, y, -nx, -ny), x, y);
   }
 }
 
-// Car against car: the nearest pair of their circles; both are pushed apart and exchange an impulse
-// at the point they touch (equal masses; a little bounce; friction between bodywork).
-function bumpCars(race) {
+// Each screen resolves only the cars it owns.
+export function bumpCars(race) {
   if (race.rules.collisions === 'ghost') return;
-  const cars = race.cars, lim2 = (2 * CAR_R) * (2 * CAR_R), rr = 1.9, rr2 = rr * rr, cr = 0.95;
+  const cars = race.cars, lim2 = (2 * CAR_R) ** 2;
   for (let a = 0; a < cars.length; a++) {
     const A = cars[a];
     if (A.ghost > 0 || A.respawn > 0 || A.pit.state) continue;
@@ -1120,27 +1114,27 @@ function bumpCars(race) {
       if (Math.abs(A.h - B.h) > 3) continue; // one on a bridge, one under it
       const ddx = B.x - A.x, ddy = B.y - A.y;
       if (ddx * ddx + ddy * ddy > lim2) continue;
-      let pen = 0, nx = 0, ny = 0, px = 0, py = 0;
-      const ca = Math.cos(A.yaw) * 1.75, sa = Math.sin(A.yaw) * 1.75;
-      const cb = Math.cos(B.yaw) * 1.75, sb = Math.sin(B.yaw) * 1.75;
-      for (let ia = -1; ia <= 1; ia++) {
-        const ax = A.x + ca * ia, ay = A.y + sa * ia;
-        for (let ib = -1; ib <= 1; ib++) {
-          const bx = B.x + cb * ib, by = B.y + sb * ib;
-          const dx = bx - ax, dy = by - ay, d2 = dx * dx + dy * dy;
-          if (d2 >= rr2 || d2 < 1e-12) continue;
-          const d = Math.sqrt(d2), p = rr - d;
-          if (p > pen) { pen = p; nx = dx / d; ny = dy / d; px = ax + nx * (cr - pen * 0.5); py = ay + ny * (cr - pen * 0.5); }
-        }
-      }
-      if (!pen) continue;
+      const hit = carContact(A, B);
+      if (!hit) continue;
+      const { nx, ny, depth: pen, x: px, y: py } = hit;
       // (each car is pushed half the way out: a friend's car takes its half on its own screen)
       const ka = A.local ? 0.5 : 0, kb = B.local ? 0.5 : 0;
       A.x -= nx * pen * ka; A.y -= ny * pen * ka;
       B.x += nx * pen * kb; B.y += ny * pen * kb;
       const rel = hitCars(A, B, px, py, nx, ny, A.local, B.local);
-      if (rel > 4 && race.t - (A.lastBump || 0) > 0.4) { A.lastBump = race.t; race.events.push({ type: 'bump', car: A.id, other: B.id, power: rel, x: px, y: py }); }
-      if (race.rules.damage && rel > 8) { if (A.local) A.damage = Math.min(1, A.damage + rel / 150); if (B.local) B.damage = Math.min(1, B.damage + rel / 150); }
+      if (rel <= 4) continue;
+      catchSpin(race, A); catchSpin(race, B);
+      // Cool down each pair separately. A chain reaction may involve
+      // multiple cars, while one sustained rub should count only once.
+      const times = A.bumpTimes ??= new Map();
+      if (race.t - (times.get(B.id) ?? -Infinity) < .35) continue;
+      times.set(B.id, race.t);
+      race.events.push({ type: 'bump', car: A.id, other: B.id, power: rel, x: px, y: py });
+      if (race.rules.damage) {
+        const loss = impactDamage(rel * .65);
+        if (A.local) A.damage = Math.min(1, A.damage + loss);
+        if (B.local) B.damage = Math.min(1, B.damage + loss);
+      }
     }
   }
 }
@@ -1151,6 +1145,7 @@ function placeOnTrack(race, car) {
   const f = wrap(T, q.i + 3);
   const p = pointAt(T, f, 0);
   car.x = p.x; car.y = p.y; car.h = p.h; car.yaw = Math.atan2(p.ty, p.tx); car.air = false; car.vh = 0;
+  car.stuck = car.wrong = car.axF = car.ayF = car.slipF = car.slipR = 0;
   car.v = 14; car.vl = 0; car.yr = 0; car.gear = 0; car.gn = GRAV; car.spin = 0; car.steer = 0;
   car.lastDist = T.s[f]; car.i = f;
   race.events.push({ type: 'respawn', car: car.id });
@@ -1168,7 +1163,7 @@ function pitDrive(race, car, dt) {
   // own box in front of its garage for the stop (track.js: pitBays)
   const into = ahead(T, pr.entry, car.i) + (car.fracI || 0) * STEP, len = ahead(T, pr.entry, pr.exit);
   const bays = pitBays(T), box = bays.length ? bays[st.box % bays.length].into : ahead(T, pr.entry, pr.centre);
-  let speed = T.pit.speed, lat;
+  let speed = T.pit.speed, lat, freeTravel = Infinity;
   const ramp = PITS.ramp;
   if (into < ramp) lat = T.width * 0.2 + (off - T.width * 0.2) * (into / ramp);
   else if (into > len - ramp) lat = off - (off - T.width * 0.2) * ((into - (len - ramp)) / ramp);
@@ -1184,7 +1179,14 @@ function pitDrive(race, car, dt) {
     // (two that came in together: the one with the lower number is the one ahead; nearer than two lengths
     // nose to nose, it drops back)
     const gap = along(o) - into, first = gap > 0 || (gap === 0 && (o.number || 0) < (car.number || 0));
-    if (first && gap < 40 && Math.abs(Math.abs(o.lat) - Math.abs(lat)) < 2.6) speed = Math.min(speed, gap > 10 ? Math.sqrt(Math.max(0, o.v) ** 2 + 10 * (gap - 10)) : Math.max(0, Math.max(0, o.v) - (10 - gap) * 2.5));
+    if (!first || gap >= 40 || Math.abs(Math.abs(o.lat) - Math.abs(lat)) >= 2.6) continue;
+    // Adjacent garages are 12 m apart. The normal 10 m queue gap
+    // stops a car before it can turn out alongside the next garage.
+    // A speed target alone cannot prevent overlap during brake lag.
+    freeTravel = Math.min(freeTravel, Math.max(0, gap - 6));
+    const clearance = st.state === 'out' && o.pit.state === 'stop' ? 6 : 10;
+    const room = gap - clearance, aheadSpeed = Math.max(0, o.v);
+    speed = Math.min(speed, room > 0 ? Math.sqrt(aheadSpeed ** 2 + 10 * room) : Math.max(0, aheadSpeed + 2.5 * room));
   }
   if (st.state === 'in') {
     // (its crew is told what is coming; the box may still be taken by the car it shares it with: it waits
@@ -1214,8 +1216,16 @@ function pitDrive(race, car, dt) {
       if (o === car) return false;
       // (one about to turn in off the road counts too, and one still on the way in; not those in the working lane)
       if (!o.pit.state) return o.pit.want && ahead(T, o.i, pr.entry) < 30;
-      if (o.pit.state === 'stop' || Math.abs(o.lat) > off + 3) return false;
-      const g = along(o) - into; return g < 10 && (g > -8 || -g - 8 < Math.max(0, o.v) * 1.3);
+      // A car leaving another box has already committed to the fast lane,
+      // even while its wheels are still in the working lane.
+      if (o.pit.state === 'stop' || (o.pit.state === 'in' && Math.abs(o.lat) > off + 3)) return false;
+      const gap = along(o) - into;
+      // Look through the merge. A car just released behind us can cover
+      // eleven metres in 1.3 seconds even when its current speed is zero.
+      const horizon = 1.3, speed = Math.max(0, o.v);
+      const travel = speed * horizon + (o.pit.state === 'out'
+        ? Math.min(.5 * 13 * horizon ** 2, Math.max(0, T.pit.speed - speed) * horizon) : 0);
+      return gap < 10 && gap > -8 - travel;
     });
     if (st.t > work && !st.hold) {
       car.tyre.c = car.tyre.next || car.tyre.c; car.tyre.wear = 0; car.damage = 0; st.stops++;
@@ -1229,6 +1239,7 @@ function pitDrive(race, car, dt) {
   if (st.state === 'out' && into >= len - 2) { st.state = ''; st.want = false; }
   // (on the brakes into its box: it stands still while the crew works; and away no harder than its tyres can)
   car.v += Math.min(13 * dt, (speed - car.v) * Math.min(1, dt * (st.state === 'stop' ? 12 : 3)));
+  if (car.v * dt > freeTravel) car.v = freeTravel / dt;
   const f = car.i + (car.v * dt) / STEP + (car.fracI || 0);
   car.fracI = f - Math.floor(f);
   const ni = wrap(T, Math.floor(f));

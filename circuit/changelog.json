@@ -1,7 +1,21 @@
 {
   "app": "Circuit Maker",
-  "upTo": "518cc803d27397754e57573e7e134643d40be6cf",
+  "upTo": "d42b00b0df440466a5bdd58425fb9fb330702012",
   "entries": [
+    {
+      "date": "2026-12-27",
+      "at": "2026-12-27T22:04:23.854Z",
+      "commit": "d42b00b0df440466a5bdd58425fb9fb330702012",
+      "features": [],
+      "changes": [],
+      "improvements": [
+        "Cars slide past each other more smoothly when you rub wheels. Hard hits kick up debris and give the chase camera a quick shake.",
+        "High and Full driving help make it easier to recover from a crash. Braking with two wheels on grass can pull the car to one side."
+      ],
+      "fixes": [
+        "Cars leaving the pits give each other more room, even when sharing garages."
+      ]
+    },
     {
       "date": "2026-12-27",
       "at": "2026-12-27T21:34:57.608Z",

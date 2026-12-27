@@ -3,21 +3,21 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=c0d5d55.12272135';
-import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=c0d5d55.12272135';
-import { airOf } from './weather.js?v=c0d5d55.12272135';
-import { WATER_FILM } from './ultra.js?v=c0d5d55.12272135';
-import { makeSky, setSky } from './sky.js?v=c0d5d55.12272135';
-import { crowdSpots, crowdMeshes } from './crowd.js?v=c0d5d55.12272135';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=c0d5d55.12272135';
-import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=c0d5d55.12272135';
-import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=c0d5d55.12272135';
-import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=c0d5d55.12272135';
-import { BIOMES } from './cities.js?v=c0d5d55.12272135';
-import { cityOf } from './places.js?v=c0d5d55.12272135';
-import { propModel } from './props.js?v=c0d5d55.12272135';
-import { zonesOf, barrierRuns, standsOf, STAND, groundUnder } from './sim.js?v=c0d5d55.12272135';
-import { racingLine, speedProfile } from './line.js?v=c0d5d55.12272135';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=a75e12b.12272204';
+import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=a75e12b.12272204';
+import { airOf } from './weather.js?v=a75e12b.12272204';
+import { WATER_FILM } from './ultra.js?v=a75e12b.12272204';
+import { makeSky, setSky } from './sky.js?v=a75e12b.12272204';
+import { crowdSpots, crowdMeshes } from './crowd.js?v=a75e12b.12272204';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=a75e12b.12272204';
+import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=a75e12b.12272204';
+import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=a75e12b.12272204';
+import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=a75e12b.12272204';
+import { BIOMES } from './cities.js?v=a75e12b.12272204';
+import { cityOf } from './places.js?v=a75e12b.12272204';
+import { propModel } from './props.js?v=a75e12b.12272204';
+import { zonesOf, barrierRuns, standsOf, STAND, groundUnder } from './sim.js?v=a75e12b.12272204';
+import { racingLine, speedProfile } from './line.js?v=a75e12b.12272204';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;

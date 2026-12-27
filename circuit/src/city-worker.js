@@ -1,5 +1,5 @@
 // Keep both decompression and searches off the globe's render thread.
-import { cityIndex } from './city-index.js?v=c0d5d55.12272135';
+import { cityIndex } from './city-index.js?v=a75e12b.12272204';
 
 async function load() {
   const url = new URL('../vendor/cities.json.gz', import.meta.url);
