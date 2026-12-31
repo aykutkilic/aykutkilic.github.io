@@ -1,6 +1,8 @@
 // Circuit packs: some circuits in one small file (or one link) to send to a friend. Pure: no DOM (Node tests it).
 //
-// A pack is JSON { v: 1, circuits } → gzip → with a password: AES-256-GCM → behind a head of five bytes:
+// A pack is JSON { v: 1, name?, circuits, dirs? } → gzip → with a password: AES-256-GCM → behind a head of five bytes:
+// (name: the pack's own; dirs: for each circuit the packs in the pack that it is in, folders.js. The first version of
+// the game with packs passes over both and still opens the circuits.)
 //   'CMP', the format's version, 0 (open) or 1 (a password: 16 bytes of salt and 12 of nonce come next)
 // In a link that is base64url after #p=. The file is text: a few lines that say what it is and how to open it, then
 // the same base64url between two marks. (Text, and named .txt, since a browser hands only a few kinds of file to
@@ -11,7 +13,9 @@
 // Nothing in a pack is ever run, and it says nothing about where its circuits go (no ids, no dates).
 // Without a password a pack is not secret, and nobody can tell who made it: the checksum only finds damage.
 // With one, whoever does not have it can neither read the pack nor change it.
-import { sanitizeCircuit, buildable, deflate, inflate, b64url, unb64url } from './circuit.js?v=f5eabec.12311148';
+import { sanitizeCircuit, buildable, deflate, inflate, b64url, unb64url } from './circuit.js?v=7411b98.12311324';
+import { cleanRoomName } from './names.js?v=7411b98.12311324';
+import { cleanDir } from './folders.js?v=7411b98.12311324';
 
 export const MAX_CIRCUITS = 100;
 export const MAX_FILE = 4e6;          // characters of a file
@@ -38,9 +42,9 @@ const join = (...parts) => {
   return out;
 };
 
-export async function makePack(circuits, pass = '') {
+export async function makePack(circuits, pass = '', { name = '', dirs = [] } = {}) {
   if (!circuits.length) throw new PackError('bad');
-  const json = new TextEncoder().encode(JSON.stringify({ v: 1, circuits: circuits.map(sanitizeCircuit) }));
+  const json = new TextEncoder().encode(JSON.stringify({ v: 1, ...(name && { name }), circuits: circuits.map(sanitizeCircuit), ...(dirs.some((d) => d?.length) && { dirs: circuits.map((_, k) => dirs[k] || []) }) }));
   if (circuits.length > MAX_CIRCUITS || json.length > MAX_JSON) throw new PackError('big');
   const z = await deflate(json, 'gzip');
   let pack;
@@ -57,7 +61,8 @@ export async function makePack(circuits, pass = '') {
 const isPack = (b) => b.length > 5 && HEAD.every((v, i) => b[i] === v);
 export const isLocked = (b) => isPack(b) && b[4] === 1;
 
-// → { circuits, left }: the circuits, cleaned; left: how many were left out, for no device could build them
+// → { name, circuits, dirs, left }: the circuits, cleaned, and where in the pack each one is ([]: right in it); left:
+// how many were left out, for no device could build them
 export async function openPack(b, pass = '') {
   if (!isPack(b)) throw new PackError('bad');
   if (b[3] !== VERSION || b[4] > 1) throw new PackError('new');
@@ -69,13 +74,18 @@ export async function openPack(b, pass = '') {
     try { z = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: z.subarray(SALT, SALT + NONCE), additionalData: b.subarray(0, 5) }, key, z.subarray(SALT + NONCE))); }
     catch { throw new PackError('pass'); }
   }
-  let list;
-  try { list = JSON.parse(new TextDecoder().decode(await inflate(z, MAX_JSON, 'gzip')))?.circuits; }
+  let doc;
+  try { doc = JSON.parse(new TextDecoder().decode(await inflate(z, MAX_JSON, 'gzip'))); }
   catch (e) { throw new PackError(e.message === 'too big' ? 'big' : 'bad'); }
+  const list = doc?.circuits;
   if (!Array.isArray(list) || !list.length) throw new PackError('bad');
   if (list.length > MAX_CIRCUITS) throw new PackError('big');
-  const circuits = list.filter((c) => c && typeof c === 'object' && !Array.isArray(c)).map(sanitizeCircuit).filter(buildable);
-  return { circuits, left: list.length - circuits.length };
+  const circuits = [], dirs = [];
+  list.forEach((x, k) => {
+    const c = x && typeof x === 'object' && !Array.isArray(x) && sanitizeCircuit(x);
+    if (c && buildable(c)) { circuits.push(c); dirs.push(cleanDir(Array.isArray(doc.dirs) ? doc.dirs[k] : [])); }
+  });
+  return { name: cleanDir([doc.name])[0] || '', circuits, dirs, left: list.length - circuits.length };
 }
 
 // ---- as text: a link's end, or a file ------------------------------------------
@@ -93,7 +103,13 @@ export function fromFile(text) {
   return fromCode(text.slice(a + BEGIN.length, z).replace(/\s+/g, ''));
 }
 // A name for the file, of letters and digits only (a circuit's name may have / : ? in it).
-export function fileName(circuits) {
-  const name = circuits.length === 1 ? Array.from(circuits[0].name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '')).slice(0, 28).join('') : String(circuits.length);
-  return (circuits.length === 1 ? 'circuit' : 'circuits') + (name ? '-' + name : '') + '.txt';
+export function fileName(circuits, pack = '') {
+  const one = circuits.length === 1 && !pack, of = pack || (one ? circuits[0].name : String(circuits.length));
+  const name = Array.from(of.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '')).slice(0, 28).join('');
+  return (one ? 'circuit' : 'circuits') + (name ? '-' + name : '') + '.txt';
+}
+// And back: what to call a pack that says no name itself (circuits-24.txt says none either).
+export function nameFromFile(file) {
+  const s = String(file).slice(0, 120).replace(/\.txt$/i, '').replace(/\s*\(\d+\)$/, '').replace(/^circuits?(?=-|$)/i, '').replace(/[-_\s]+/g, ' ').trim();
+  return /^[\d ]*$/.test(s) ? '' : cleanRoomName(s);
 }

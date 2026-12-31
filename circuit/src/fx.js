@@ -1,8 +1,8 @@
 // Particles for the race: tyre smoke under hard braking and slides, dust off
 // the grass and sand, spray behind cars in the rain. Soft points that grow and
 // fade; one draw call for all of them.
-import { THREE } from './gfx.js?v=f5eabec.12311148';
-import { puff } from './textures.js?v=f5eabec.12311148';
+import { THREE } from './gfx.js?v=7411b98.12311324';
+import { puff } from './textures.js?v=7411b98.12311324';
 
 export class Particles {
   constructor(max = 900) {

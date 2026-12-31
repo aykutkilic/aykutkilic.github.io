@@ -1,7 +1,24 @@
 {
   "app": "Circuit Maker",
-  "upTo": "cc9629d39c237fa37c72db02332605b85540ecd0",
+  "upTo": "2abe7c7be013055b2b8c8b3c12cd78b6b46c0fd6",
   "entries": [
+    {
+      "date": "2026-12-31",
+      "at": "2026-12-31T13:24:46.793Z",
+      "commit": "2abe7c7be013055b2b8c8b3c12cd78b6b46c0fd6",
+      "features": [
+        "You can now organise My circuits into packs, which hold circuits and other packs up to four levels deep, and rename, move or delete them.",
+        "You can share a whole pack, and whoever opens it gets a pack with the same name and the same packs inside."
+      ],
+      "changes": [
+        "Circuits in a pack are sorted by name.",
+        "The list for creating a room now shows circuits by pack."
+      ],
+      "improvements": [
+        "The share dialog now warns in red when a password is too short, and the send buttons take you to it instead of doing nothing."
+      ],
+      "fixes": []
+    },
     {
       "date": "2026-12-31",
       "at": "2026-12-31T11:48:35.335Z",

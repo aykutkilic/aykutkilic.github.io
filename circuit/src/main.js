@@ -1,31 +1,32 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=f5eabec.12311148';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=f5eabec.12311148';
-import { Globe } from './globe.js?v=f5eabec.12311148';
-import { World } from './world.js?v=f5eabec.12311148';
-import { Post } from './post.js?v=f5eabec.12311148';
-import { Editor } from './editor.js?v=f5eabec.12311148';
-import { Racer } from './racer.js?v=f5eabec.12311148';
-import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=f5eabec.12311148';
-import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=f5eabec.12311148';
-import { XR } from './xr.js?v=f5eabec.12311148';
-import { CITIES, flagOf } from './cities.js?v=f5eabec.12311148';
-import { cityOf } from './places.js?v=f5eabec.12311148';
-import { attachCitySearch, cityArea } from './city-search.js?v=f5eabec.12311148';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, buildable, SHAPES, LOGO_ICONS } from './circuit.js?v=f5eabec.12311148';
-import { makePack, openPack, isLocked, canLock, packCode, fromCode, packFile, fromFile, fileName, PackError, MAX_FILE, PASS_MIN, PASS_MAX } from './pack.js?v=f5eabec.12311148';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=f5eabec.12311148';
-import { PIECES, build, fitToPlot, centreline } from './track.js?v=f5eabec.12311148';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=f5eabec.12311148';
+import { THREE, drawLogo } from './gfx.js?v=7411b98.12311324';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=7411b98.12311324';
+import { Globe } from './globe.js?v=7411b98.12311324';
+import { World } from './world.js?v=7411b98.12311324';
+import { Post } from './post.js?v=7411b98.12311324';
+import { Editor } from './editor.js?v=7411b98.12311324';
+import { Racer } from './racer.js?v=7411b98.12311324';
+import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=7411b98.12311324';
+import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=7411b98.12311324';
+import { XR } from './xr.js?v=7411b98.12311324';
+import { CITIES, flagOf } from './cities.js?v=7411b98.12311324';
+import { cityOf } from './places.js?v=7411b98.12311324';
+import { attachCitySearch, cityArea } from './city-search.js?v=7411b98.12311324';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, buildable, SHAPES, LOGO_ICONS } from './circuit.js?v=7411b98.12311324';
+import { makePack, openPack, isLocked, canLock, packCode, fromCode, packFile, fromFile, fileName, nameFromFile, PackError, MAX_FILE, PASS_MIN, PASS_MAX } from './pack.js?v=7411b98.12311324';
+import { DEPTH, MAX_PACKS, keyOf, dirOf, nameOf, inside, inDir, packsOf, look, allIn, canMove, carried } from './folders.js?v=7411b98.12311324';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=7411b98.12311324';
+import { PIECES, build, fitToPlot, centreline } from './track.js?v=7411b98.12311324';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=7411b98.12311324';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=f5eabec.12311148';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=f5eabec.12311148';
-import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=f5eabec.12311148';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=f5eabec.12311148';
-import { initAppInfo } from './appinfo.js?v=f5eabec.12311148';
-import { LogoPad } from './logo.js?v=f5eabec.12311148';
-import { allSaves, changeSaves, newestOf } from './store.js?v=f5eabec.12311148';
+import { PROP_ICONS } from './props.js?v=7411b98.12311324';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=7411b98.12311324';
+import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=7411b98.12311324';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=7411b98.12311324';
+import { initAppInfo } from './appinfo.js?v=7411b98.12311324';
+import { LogoPad } from './logo.js?v=7411b98.12311324';
+import { allSaves, changeSaves, newestOf } from './store.js?v=7411b98.12311324';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -261,8 +262,9 @@ function modal(html, onOpen) {
   }, true);
   racer.blocked = () => !m.hidden;               // (nor do the game's own keys work under it)
 }
-function confirmBox(text, yes) {
+function confirmBox(text, yes, no = () => {}) {
   modal(`<h2>${esc(text)}</h2><div class="row"><button class="big go" data-yes data-t="yes"></button><button class="big" data-close data-t="no"></button></div>`, (b, close) => {
+    $('[data-close]', b).addEventListener('click', no);
     $('[data-yes]', b).addEventListener('click', () => { close(); yes(); });
   });
 }
@@ -382,13 +384,13 @@ async function storeSaves() {
 function savesCame() {
   syncMade();
   if (screen === 'home') fillCard();
-  if (!$modal.hidden && $('#modal .saves')) showSaves();
+  if (!$modal.hidden && $('#sv-list')) showSaves();
 }
 const syncMade = () => { if (screen === 'home') { _madeDirty = false; globe.setMade(madeIn()); } else _madeDirty = true; };
 let current = null;   // { id, circuit }
 const newId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-// A save: { id, name, city, place?, updated, road, code } (code: the circuit as its share code; where the browser
+// A save: { id, name, city, place?, dir?, updated, road, code } (dir: the pack it is in, folders.js; code: the circuit as its share code; where the browser
 // cannot pack one, json: the circuit as it is). road: it has a road in it.
 const packSave = async (c) => { try { return { code: await encodeCircuit(c) }; } catch { return { json: JSON.stringify(sanitizeCircuit(c)) }; } };
 const openSave = async (s) => { try { return s.code ? await decodeCircuit(s.code) : sanitizeCircuit(JSON.parse(s.json)); } catch { return null; } };
@@ -456,12 +458,13 @@ function saveHead() {
     }
     return null;
   }
-  return { id: current.id, name: c.name, city: c.city, ...(c.place && { place: c.place }), updated: Date.now(), road };
+  return inDir({ id: current.id, name: c.name, city: c.city, ...(c.place && { place: c.place }), updated: Date.now(), road }, dirOf(readSaves().find((q) => q.id === current.id)));
 }
 // Into the list, at the top. Says so when the list is full and a circuit with a road has to make room.
 let askedToKeep = false;
 async function putSave(entry) {
-  const before = readSaves();
+  const before = readSaves(), was = before.find((s) => s.id === entry.id);
+  if (was) entry = inDir(entry, dirOf(was));      // (it stays in its pack, also if it was moved a moment ago)
   const list = trimSaves([entry, ...before.filter((s) => s.id !== entry.id)]);
   const stored = writeSaves(list);
   const lost = before.find((s) => s.road && s.id !== entry.id && !list.some((q) => q.id === s.id));
@@ -493,8 +496,30 @@ function saveNow() {
 let saveTimer = null;
 const autosave = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => saveCurrent(true), 800); };
 
-// One's circuits as a list: tap one to open it, tick some to send them together.
-const picked = new Set();     // (the ids ticked: kept here, since the list is drawn again when the saves come late)
+// The packs made by hand or seen before, so that one with nothing in it stays (folders.js).
+const readPacks = () => { try { return packsOf([], JSON.parse(keep.get('cm-packs') || '[]')); } catch { return []; } };
+let _packs = readPacks();
+addEventListener('storage', (e) => { if (e.key === 'cm-packs') _packs = readPacks(); });
+function allPacks() {
+  const all = packsOf(readSaves(), _packs);
+  if (JSON.stringify(all) !== JSON.stringify(_packs)) { _packs = all; keep.set('cm-packs', JSON.stringify(all)); }
+  return all;
+}
+// Circuits and packs into other places: what each one's place becomes (null: it goes away).
+function refile(ofSave, ofPack) {
+  const out = readSaves().map((s) => { const d = dirOf(s), to = ofSave(s, d); return to && (keyOf(to) === keyOf(d) ? s : inDir(s, to)); }).filter(Boolean);
+  _packs = _packs.map(ofPack).filter(Boolean);
+  keep.set('cm-packs', JSON.stringify(_packs));
+  const stored = writeSaves(out);
+  syncMade();
+  if (screen === 'home') fillCard();
+  return stored;
+}
+
+// One's circuits as a list, with packs in it that open like folders: tap a circuit to open it, tick some (packs
+// too) to send or move them together.
+let inPack = [];              // (the pack that is looked into; []: the list itself)
+const picked = new Set();     // (what is ticked here, a circuit's id or a pack's key: kept, since the list is drawn again when the saves come late)
 const cityLine = (doc, more = '') => { const city = cityOf(doc); return `${city ? flagOf(city.cc) + ' ' : ''}${esc(city?.name || '')}${more ? ` · ${more}` : ''}`; };
 const ROAD_PIC = '<canvas class="road-pic" width="120" height="84"></canvas>';
 // the roads beside the names, one after the other (each has to be unpacked), for as long as the list is there
@@ -505,41 +530,112 @@ async function drawRoads(b, circuitOf) {
     if (doc && doc.track.pts.length > 1) drawRoad(c.getContext('2d'), centreline(doc.track.pts, doc.track.open, 6).xy, doc.track.open);
   }
 }
+const packPath = (dir) => dir.map(esc).join(' › ');
 async function showSaves() {
   await savesReady;
-  const list = readSaves();
-  for (const id of picked) if (!list.some((s) => s.id === id)) picked.delete(id);
-  modal(`<h2>📂 <span data-t="myCircuits"></span>${list.length ? ` <small class="count">${list.length} / ${MAX_SAVES}</small>` : ''}</h2>
-    ${list.length > 1 ? '<label class="pick all"><input type="checkbox" id="sv-all"> <span data-t="selectAll"></span></label>' : ''}
-    <div class="saves">${list.length ? list.map((s) => `<div class="save-item"><label class="pick"><input type="checkbox" data-pick="${esc(s.id)}" data-tt="select"${picked.has(s.id) ? ' checked' : ''}></label>
+  const saves = readSaves(), packs = allPacks();
+  while (inPack.length && !packs.some((p) => keyOf(p) === keyOf(inPack))) inPack = inPack.slice(0, -1);
+  const dir = inPack, here = look(saves, packs, dir), inIt = allIn(saves, packs, dir), rows = here.packs.length + here.saves.length;
+  const keys = new Set([...here.packs.map(keyOf), ...here.saves.map((s) => s.id)]);
+  for (const k of picked) if (!keys.has(k)) picked.delete(k);
+  const tick = (k) => `<label class="pick"><input type="checkbox" data-pick="${esc(k)}" data-tt="select"${picked.has(k) ? ' checked' : ''}></label>`;
+  modal(`${dir.length ? `<nav class="crumbs">${dir.map((_, n) => `<button data-up="${n}">${n ? '📦 ' + esc(dir[n - 1]) : `📂 <span data-t="myCircuits"></span>`}</button>`).join('<span>›</span>')}</nav>` : ''}
+    <h2 class="sv-head">${dir.length ? `📦 <span>${esc(nameOf(dir))}</span>` : '📂 <span data-t="myCircuits"></span>'}${saves.length ? ` <small class="count">${dir.length ? inIt.length : `${saves.length} / ${MAX_SAVES}`}</small>` : ''}${dir.length ? '<button class="icon" id="sv-name" data-tt="renamePack">✏️</button>' : ''}</h2>
+    <div class="row sv-top">${rows > 1 ? '<span class="pick all"><label><input type="checkbox" id="sv-all"> <span data-t="selectAll"></span></label></span>' : ''}
+      ${dir.length < DEPTH ? '<button class="chip" id="sv-new">➕ <span data-t="newPack"></span></button>' : ''}</div>
+    <div class="saves" id="sv-list">${here.packs.map((p) => {
+      const k = esc(keyOf(p)), n = allIn(saves, packs, p).length;
+      return `<div class="save-item pack">${tick(keyOf(p))}
+      <button class="nm" data-into="${k}"><span class="pack-pic">📦</span><span>${esc(nameOf(p))}<small>${esc(t('packCircuits', { n }))}</small></span></button>
+      ${n ? `<button class="icon" data-sharepack="${k}" data-tt="sharePack">📤</button>` : ''}<button class="icon" data-delpack="${k}" data-tt="delete">🗑️</button></div>`;
+    }).join('')}${here.saves.map((s) => `<div class="save-item">${tick(s.id)}
       <button class="nm" data-open="${esc(s.id)}">${ROAD_PIC.replace('class', `data-of="${esc(s.id)}" class`)}<span>${esc(s.name || t('untitled'))}<small>${cityLine(s, new Date(s.updated).toLocaleDateString(getLang()))}</small></span></button>
-      <button class="icon" data-share="${esc(s.id)}" data-tt="share">📤</button><button class="icon" data-del="${esc(s.id)}" data-tt="delete">🗑️</button></div>`).join('') : `<p data-t="noCircuits"></p>`}</div>
-    <div class="row"><button class="big go" id="sv-share"></button><button class="big" id="sv-pack">📦 <span data-t="openPack"></span></button><button class="big" data-close data-t="close"></button></div>`, (b, close) => {
+      <button class="icon" data-share="${esc(s.id)}" data-tt="share">📤</button><button class="icon" data-del="${esc(s.id)}" data-tt="delete">🗑️</button></div>`).join('')}${rows ? '' : `<p>${esc(dir.length ? t('packEmpty', { a: t('move') }) : t('noCircuits'))}</p>`}</div>
+    <div class="row"><button class="big go" id="sv-share"></button><button class="big" id="sv-move">📁 <span data-t="move"></span></button>${dir.length ? '' : '<button class="big" id="sv-pack">📦 <span data-t="openPack"></span></button>'}<button class="big" data-close data-t="close"></button></div>`, (b, close) => {
     const find = (id) => readSaves().find((q) => q.id === id);
-    const share = async (ids) => {
-      const cs = (await Promise.all(ids.map((id) => { const s = find(id); return s && openSave(s); }))).filter(Boolean);
-      if (cs.length) showShare(cs);
+    const share = async (list, name = '', from = dir) => {
+      const got = (await Promise.all(list.map(async (s) => ({ c: await openSave(s), dir: dirOf(s).slice(from.length) })))).filter((x) => x.c);
+      if (got.length) showShare(got, name, list.length - got.length);
     };
+    const sharePack = (p) => share(allIn(saves, packs, p), nameOf(p), p);
+    const pickedPacks = () => here.packs.filter((p) => picked.has(keyOf(p)));
+    const pickedSaves = () => [...pickedPacks().flatMap((p) => allIn(saves, packs, p)), ...here.saves.filter((s) => picked.has(s.id))];
     const paint = () => {
-      const x = $('#sv-share', b);
-      x.hidden = !picked.size;
-      x.textContent = `📤 ${t('share')} (${picked.size})`;
-      if ($('#sv-all', b)) { $('#sv-all', b).checked = picked.size === list.length; $('#sv-all', b).indeterminate = picked.size > 0 && picked.size < list.length; }
+      const x = $('#sv-share', b), n = pickedSaves().length, all = $('#sv-all', b);
+      x.hidden = !(picked.size ? n : dir.length && inIt.length);
+      x.textContent = picked.size ? `📤 ${t('share')} (${n})` : `📤 ${t('sharePack')}`;
+      $('#sv-move', b).hidden = !picked.size;
+      if (all) { all.checked = picked.size === rows; all.indeterminate = picked.size > 0 && picked.size < rows; }
     };
+    const into = (d) => { inPack = d; picked.clear(); showSaves(); };
+    const packAt = (k) => packs.find((p) => keyOf(p) === k);
     $$('[data-pick]', b).forEach((x) => x.addEventListener('change', () => { if (x.checked) picked.add(x.dataset.pick); else picked.delete(x.dataset.pick); paint(); }));
     $('#sv-all', b)?.addEventListener('change', (e) => { picked.clear(); $$('[data-pick]', b).forEach((x) => { x.checked = e.target.checked; if (x.checked) picked.add(x.dataset.pick); }); paint(); });
-    $('#sv-share', b).addEventListener('click', () => share(list.map((s) => s.id).filter((id) => picked.has(id))));
-    $('#sv-pack', b).addEventListener('click', pickPack);
-    $$('[data-share]', b).forEach((x) => x.addEventListener('click', () => share([x.dataset.share])));
+    // (one pack ticked and nothing else is that pack; some of what is in a pack goes under the pack's name)
+    $('#sv-share', b).addEventListener('click', () => {
+      const p = pickedPacks();
+      if (!picked.size) sharePack(dir); else if (p.length === 1 && picked.size === 1) sharePack(p[0]); else { const l = pickedSaves(); share(l, l.length > 1 ? nameOf(dir) : ''); }
+    });
+    $('#sv-move', b).addEventListener('click', () => showMove(pickedPacks(), here.saves.filter((s) => picked.has(s.id)).map((s) => s.id)));
+    $('#sv-new', b)?.addEventListener('click', () => askPack('newPack', '', dir, (d) => { _packs = packsOf([], [..._packs, d]); keep.set('cm-packs', JSON.stringify(_packs)); into(d); }));
+    $('#sv-name', b)?.addEventListener('click', () => askPack('renamePack', nameOf(dir), dir.slice(0, -1), (d) => { inPack = d; refile((s, x) => carried(x, dir, d), (x) => carried(x, dir, d)); showSaves(); }));
+    $('#sv-pack', b)?.addEventListener('click', pickPack);
+    $$('[data-up]', b).forEach((x) => x.addEventListener('click', () => into(dir.slice(0, +x.dataset.up))));
+    $$('[data-into]', b).forEach((x) => x.addEventListener('click', () => into(packAt(x.dataset.into))));
+    $$('[data-share]', b).forEach((x) => x.addEventListener('click', () => { const s = find(x.dataset.share); if (s) share([s]); }));
+    $$('[data-sharepack]', b).forEach((x) => x.addEventListener('click', () => sharePack(packAt(x.dataset.sharepack))));
     $$('[data-open]', b).forEach((x) => x.addEventListener('click', async () => {
       const s = find(x.dataset.open);
       if (!s) return;
       const c = await openSave(s);
       if (c) { close(); busy('busy_build', () => openEditor(c, s.id)); }
     }));
-    $$('[data-del]', b).forEach((x) => x.addEventListener('click', () => confirmBox(t('confirmDelete'), () => { writeSaves(readSaves().filter((q) => q.id !== x.dataset.del)); globe.setMade(madeIn()); showSaves(); })));
+    $$('[data-del]', b).forEach((x) => x.addEventListener('click', () => confirmBox(t('confirmDelete'), () => { refile((s, d) => (s.id === x.dataset.del ? null : d), (d) => d); showSaves(); }, showSaves)));
+    $$('[data-delpack]', b).forEach((x) => x.addEventListener('click', () => {
+      const p = packAt(x.dataset.delpack), gone = (d) => (inside(d, p) ? null : d);
+      confirmBox(t('confirmDeletePack', { name: nameOf(p), n: allIn(readSaves(), packs, p).length }), () => { refile((s, d) => gone(d), gone); showSaves(); }, showSaves);
+    }));
     paint();
     drawRoads(b, (id) => { const s = find(id); return s && openSave(s); });
+  });
+}
+// A pack's name: a new one in dir, or another name for one there.
+function askPack(title, name, dir, then) {
+  modal(`<h2>📦 <span data-t="${title}"></span></h2>
+    <input class="text-in" id="fo-name" data-enter maxlength="28" autocomplete="off" value="${esc(name)}" data-tp="packName">
+    <p class="err" id="fo-err" role="status"></p>
+    <div class="row"><button class="big go" id="fo-ok" data-t="ok"></button><button class="big" id="fo-no" data-t="cancel"></button></div>`, (b) => {
+    const x = $('#fo-name', b), err = (k) => { $('#fo-err', b).textContent = t(k); x.focus(); };
+    $('#fo-no', b).addEventListener('click', showSaves);
+    $('#fo-ok', b).addEventListener('click', () => {
+      const n = cleanRoomName(x.value), d = [...dir, n], packs = allPacks();
+      if (!n) return err('nameBad');
+      if (n === name) return showSaves();
+      if (packs.some((p) => keyOf(p) === keyOf(d))) return err('packExists');
+      if (!name && packs.length >= MAX_PACKS) return err('packsFull');
+      then(d);
+    });
+    x.focus(); x.select();
+  });
+}
+// Where to: any pack, a new one, or out of all of them. (A pack does not go into itself.)
+function showMove(movedPacks, ids) {
+  const packs = allPacks(), from = inPack;
+  const go = (to) => {
+    const all = new Set(ids), of = (d) => { const p = movedPacks.find((q) => inside(d, q)); return p ? carried(d, p, [...to, nameOf(p)]) : d; };
+    const n = ids.length + movedPacks.reduce((k, p) => k + allIn(readSaves(), packs, p).length, 0);
+    refile((s, d) => (all.has(s.id) ? to : of(d)), of);
+    picked.clear();
+    showSaves();
+    toast(t('packMoved', { n }) + ' 📦');
+  };
+  const row = (d) => `<button class="save-item move-to" data-to="${esc(keyOf(d))}" style="margin-left:${d.length * 18}px"${keyOf(d) === keyOf(from) || !canMove(packs, movedPacks, d) ? ' disabled' : ''}>${d.length ? `📦 <span>${esc(nameOf(d))}</span>` : '📂 <span data-t="myCircuits"></span>'}</button>`;
+  modal(`<h2>📁 <span data-t="moveTo"></span></h2>
+    <div class="saves">${[[], ...packs].map(row).join('')}</div>
+    <div class="row">${from.length < DEPTH && canMove(packs, movedPacks, [...from, '']) ? '<button class="big go" id="mv-new">➕ <span data-t="newPack"></span></button>' : ''}<button class="big" id="mv-no" data-t="cancel"></button></div>`, (b) => {
+    $$('[data-to]', b).forEach((x) => x.addEventListener('click', () => go(JSON.parse(x.dataset.to))));
+    $('#mv-new', b)?.addEventListener('click', () => askPack('newPack', '', from, (d) => { _packs = packsOf([], [..._packs, d]); go(d); }));
+    $('#mv-no', b).addEventListener('click', showSaves);
   });
 }
 
@@ -552,43 +648,50 @@ const packWhy = (e) => t({ new: 'packNew', pass: 'passwordWrong' }[e?.why] || 'p
 
 // One circuit or some: as a link or a file, by whatever the device can send with (WhatsApp, Messages, mail…).
 // Both are made before a button is pressed: a browser opens its share sheet only straight from the press.
-function showShare(circuits) {
-  const good = circuits.filter(buildable), n = good.length;
+// (of: [{ c: a circuit, dir: where in the pack }]; name: the pack's, '' for loose ones; lost: could not be read)
+function showShare(of, name = '', lost = 0) {
+  const fit = of.filter((x) => buildable(x.c)), good = fit.map((x) => x.c), dirs = fit.map((x) => x.dir), n = good.length;
   if (!n) { toast(t('packBig'), 4000); return; }
-  const title = n === 1 ? good[0].name || t('untitled') : `${t('appName')} (${n})`;
+  const one = n === 1 && !name, title = name || (one ? good[0].name || t('untitled') : `${t('appName')} (${n})`);
+  lost += of.length - n;
+  const link = `<div id="sh-links"><h3>🔗 <span data-t="link"></span></h3>
+    <div class="row invite" id="sh-link">${navigator.share ? '<button class="chip" id="sh-send">📤 <span data-t="sendLink"></span></button>' : ''}<button class="chip" id="sh-copy">🔗 <span data-t="copyLink"></span></button></div></div>
+    <p class="note" id="sh-long" data-t="packLong" hidden></p>`;
   modal(`<h2>📤 <span data-t="share"></span></h2>
+    ${name ? `<p class="sh-pack">📦 <b>${esc(name)}</b> <small>${esc(t('packCircuits', { n }))}</small></p>` : ''}
     <p class="note">${good.slice(0, 6).map((c) => esc(c.name || t('untitled'))).join(', ')}${n > 6 ? ` +${n - 6}` : ''}</p>
-    ${n < circuits.length ? `<p class="err">${esc(t('packLeft', { n: circuits.length - n }))}</p>` : ''}
-    <h3>🔗 <span data-t="link"></span></h3>
-    <div class="row invite" id="sh-link">${navigator.share ? '<button class="chip" id="sh-send">📤 <span data-t="sendLink"></span></button>' : ''}<button class="chip" id="sh-copy">🔗 <span data-t="copyLink"></span></button></div>
-    <p class="note" id="sh-long" data-t="packLong" hidden></p>
+    ${lost ? `<p class="err">${esc(t('packLeft', { n: lost }))}</p>` : ''}
+    ${one ? link : ''}
     <h3>📦 <span data-t="file"></span></h3>
     <div class="row invite"><button class="chip" id="sh-file" hidden>📤 <span data-t="sendFile"></span></button><button class="chip" id="sh-save">💾 <span data-t="saveFile"></span></button></div>
+    ${one ? '' : link}
     ${canLock() ? `<h3>🔒 <span data-t="packPass"></span></h3>
     <input class="text-in" id="sh-pass" type="text" maxlength="${PASS_MAX}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-tp="password">` : ''}
     <p class="note" id="sh-note" role="status"></p>
     <div class="row"><button class="big" data-close data-t="close"></button></div>`, (b) => {
     const pass = $('#sh-pass', b), btns = $$('.invite button', b), note = $('#sh-note', b);
     let job = 0, timer = 0, made = null;
+    const say = (text, bad = false) => { note.textContent = text; note.className = bad ? 'err' : 'note'; };
     // (while a password is being typed nothing can be sent: what went out would not have it yet)
     const make = async () => {
       const id = ++job, p = pass ? pass.value : '';
       made = null;
       btns.forEach((x) => { x.disabled = true; });
-      if (p && p.length < PASS_MIN) { note.textContent = t('packPassShort', { n: PASS_MIN }); return; }
+      // (too short: the buttons can be pressed, to be told why nothing is sent)
+      if (p && p.length < PASS_MIN) { say(t('packPassShort', { n: PASS_MIN }), true); btns.forEach((x) => { x.disabled = false; x.classList.add('off'); }); return; }
       try {
-        const pack = await makePack(good, p);
-        const code = n === 1 && !p ? 'c=' + await encodeCircuit(good[0]) : 'p=' + packCode(pack);
+        const pack = await makePack(good, p, { name, dirs });
+        const code = one && !p ? 'c=' + await encodeCircuit(good[0]) : 'p=' + packCode(pack);
         if (id !== job || !note.isConnected) return;
         const text = packFile(pack, `${t('packFileNote', { a: t('myCircuits'), b: t('openPack') })}\n${gameUrl()}`);
-        made = { url: n === 1 || code.length <= LINK_MAX ? `${gameUrl()}#${code}` : '', file: new File([text], fileName(good), { type: 'text/plain' }) };
-        note.textContent = t(p ? 'packLockedNote' : 'packOpenNote');
-        $('#sh-link', b).hidden = !made.url; $('#sh-long', b).hidden = !!made.url;
+        made = { url: one || code.length <= LINK_MAX ? `${gameUrl()}#${code}` : '', file: new File([text], fileName(good, name), { type: 'text/plain' }) };
+        say(t(p ? 'packLockedNote' : 'packOpenNote'));
+        $('#sh-links', b).hidden = !made.url; $('#sh-long', b).hidden = !!made.url;
         let can = false;
         try { can = !!navigator.canShare?.({ files: [made.file] }); } catch { /* it cannot */ }
         $('#sh-file', b).hidden = !can;
-        btns.forEach((x) => { x.disabled = false; });
-      } catch (e) { console.warn(e); if (id === job) note.textContent = t('packBig'); }
+        btns.forEach((x) => { x.disabled = false; x.classList.remove('off'); });
+      } catch (e) { console.warn(e); if (id === job) say(t('packBig'), true); }
     };
     pass?.addEventListener('input', () => { job++; made = null; btns.forEach((x) => { x.disabled = true; }); clearTimeout(timer); timer = setTimeout(make, 350); });
     const send = (data, otherwise) => navigator.share(data).catch((e) => { if (e.name !== 'AbortError') otherwise(); });
@@ -599,10 +702,11 @@ function showShare(circuits) {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     };
-    $('#sh-send', b)?.addEventListener('click', () => made && send({ title, url: made.url }, copy));
-    $('#sh-copy', b).addEventListener('click', () => made && copy());
-    $('#sh-file', b).addEventListener('click', () => made && send({ files: [made.file] }, save));
-    $('#sh-save', b).addEventListener('click', () => made && save());
+    const press = (id, f) => $(id, b)?.addEventListener('click', () => { if (made) f(); else if (pass) { pass.focus(); note.scrollIntoView({ block: 'nearest' }); } });
+    press('#sh-send', () => send({ title, url: made.url }, copy));
+    press('#sh-copy', copy);
+    press('#sh-file', () => send({ files: [made.file] }, save));
+    press('#sh-save', save);
     make();
   });
 }
@@ -613,16 +717,16 @@ const pickPack = () => packInput.click();
 // (or dropped on the page; whatever else is dropped does not take the page away from the game)
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f && screen !== 'race') takeFile(f); });
-const takeFile = (f) => takePack(async () => { if (f.size > MAX_FILE) throw new PackError('big'); return fromFile(await f.text()); });
+const takeFile = (f) => takePack(async () => { if (f.size > MAX_FILE) throw new PackError('big'); return fromFile(await f.text()); }, nameFromFile(f.name));
 
 // What a friend sent. It is shown first: nothing goes into the list until it is asked for.
-async function takePack(read) {
+async function takePack(read, called = '') {
   try {
     const bytes = await read();
-    if (isLocked(bytes)) askPackPass(bytes); else showPack(await openPack(bytes));
+    if (isLocked(bytes)) askPackPass(bytes, called); else showPack(await openPack(bytes), called);
   } catch (e) { console.warn(e); toast(packWhy(e), 5000); }
 }
-function askPackPass(bytes) {
+function askPackPass(bytes, called) {
   modal(`<h2>🔒 <span data-t="packAsk"></span></h2>
     <input class="text-in" id="pk-pass" data-enter type="text" maxlength="${PASS_MAX}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-tp="password">
     <p class="err" id="pk-err"></p>
@@ -630,7 +734,7 @@ function askPackPass(bytes) {
     const go = $('#pk-ok', b), pass = $('#pk-pass', b), err = $('#pk-err', b);
     go.addEventListener('click', async () => {
       go.disabled = true; err.textContent = '';
-      try { const got = await openPack(bytes, pass.value); if (go.isConnected) showPack(got); }
+      try { const got = await openPack(bytes, pass.value); if (go.isConnected) showPack(got, called); }
       catch (e) { err.textContent = packWhy(e.why === 'locked' ? { why: 'pass' } : e); pass.focus(); }
       go.disabled = false;
     });
@@ -638,8 +742,9 @@ function askPackPass(bytes) {
   });
 }
 // The circuits in it, to choose from. One's own are never touched: each that is added is a new circuit in the
-// list, and only as many go in as there is room for (nothing is pushed out to make some).
-async function showPack({ circuits, left }) {
+// list, and only as many go in as there is room for (nothing is pushed out to make some). They go into a pack of
+// the name it came with, or another; into one's own of that name if there is one.
+async function showPack({ name = '', circuits, dirs = [], left }, called = '') {
   await savesReady;
   if (!circuits.length) { toast(t('packBad'), 5000); return; }
   const codes = (await Promise.all(circuits.map(packSave)));
@@ -647,10 +752,15 @@ async function showPack({ circuits, left }) {
   const room = () => Math.max(0, MAX_SAVES - readSaves().length);
   let free = room();
   const on = new Set(circuits.map((_, k) => k).filter((k) => !have[k] && free-- > 0));
+  // (one circuit by itself needs no pack)
+  const alone = circuits.length === 1 && !name && !dirs[0]?.length, groups = packsOf(dirs.map((dir) => ({ dir })));
+  const row = (c, k) => `<label class="save-item pick"><input type="checkbox" data-k="${k}"${on.has(k) ? ' checked' : ''}>
+      <span class="nm">${ROAD_PIC.replace('class', `data-of="${k}" class`)}<span>${esc(c.name || t('untitled'))}<small>${cityLine(c, have[k] ? esc(t('packHave')) : '')}</small></span></span></label>`;
+  const rowsIn = (d) => circuits.map((c, k) => (keyOf(dirs[k] || []) === keyOf(d) ? row(c, k) : '')).join('');
   modal(`<h2>📦 <span data-t="packFor"></span></h2><p class="note" data-t="packChoose"></p>
+    ${alone ? '' : `<h3 data-t="packName"></h3><input class="text-in" id="pk-name" data-enter maxlength="28" autocomplete="off" value="${esc(name || called)}" data-tp="noPack"><p class="err" id="pk-bad" role="status"></p>`}
     ${left ? `<p class="err">${esc(t('packLeft', { n: left }))}</p>` : ''}
-    <div class="saves">${circuits.map((c, k) => `<label class="save-item pick"><input type="checkbox" data-k="${k}"${on.has(k) ? ' checked' : ''}>
-      <span class="nm">${ROAD_PIC.replace('class', `data-of="${k}" class`)}<span>${esc(c.name || t('untitled'))}<small>${cityLine(c, have[k] ? esc(t('packHave')) : '')}</small></span></span></label>`).join('')}</div>
+    <div class="saves">${rowsIn([])}${groups.map((d) => { const r = rowsIn(d); return r && `<h3 class="in-pack">📦 ${packPath(d)}</h3>${r}`; }).join('')}</div>
     <p class="err" id="pk-room" role="status"></p>
     <div class="row"><button class="big go" id="pk-add"></button><button class="big" data-close data-t="cancel"></button></div>`, (b) => {
     const add = $('#pk-add', b);
@@ -663,14 +773,18 @@ async function showPack({ circuits, left }) {
     $$('[data-k]', b).forEach((x) => x.addEventListener('change', () => { if (x.checked) on.add(+x.dataset.k); else on.delete(+x.dataset.k); paint(); }));
     add.addEventListener('click', () => {
       if (!on.size || on.size > room()) { paint(); return; }
+      const typed = alone ? '' : $('#pk-name', b).value.trim(), into = cleanRoomName(typed);
+      if (typed && !into) { $('#pk-bad', b).textContent = t('nameBad'); $('#pk-name', b).focus(); return; }
+      const base = into ? [into] : [];
       const at = Date.now(), k = [...on].sort((p, q) => p - q);
       // (its place in the list, its name and its city are taken from the circuit itself, as for one's own)
       writeSaves([...k.map((i, j) => {
         const c = circuits[i];
-        return { id: newId(), name: c.name, city: c.city, ...(c.place && { place: c.place }), updated: at - j, road: c.track.pts.length >= 2, ...codes[i] };
+        return inDir({ id: newId(), name: c.name, city: c.city, ...(c.place && { place: c.place }), updated: at - j, road: c.track.pts.length >= 2, ...codes[i] }, [...base, ...(dirs[i] || [])].slice(0, DEPTH));
       }), ...readSaves()]);
       syncMade();
       if (screen === 'home') fillCard();
+      inPack = base; picked.clear();
       showSaves();
       toast(t('packAdded', { n: k.length }) + ' 📦');
     });
@@ -1211,7 +1325,7 @@ function showRules(go = null) {
   });
 }
 
-function shareCircuit() { showShare([sanitizeCircuit(current.circuit)]); }
+function shareCircuit() { showShare([{ c: sanitizeCircuit(current.circuit), dir: [] }]); }
 
 // ---- racing -------------------------------------------------------------------------------------
 
@@ -1457,7 +1571,7 @@ function askRoom() {
   if (room) return showLobby();
   // (in the editor with a circuit of one's own: the room opens with that one)
   const here = screen === 'editor' && current && !editor.readOnly;
-  const saves = here ? [] : readSaves().filter((q) => q.road).slice(0, 40);
+  const saves = here ? [] : readSaves().filter((q) => q.road);
   let access = ['public', 'password', 'private'].includes(keep.get('cm-room-access')) ? keep.get('cm-room-access') : 'public';
   modal(`<h2>➕ <span data-t="createRoom"></span></h2>
     <h3 data-t="roomName"></h3>
@@ -1467,9 +1581,9 @@ function askRoom() {
     <p class="note" id="cr-hint"></p>
     <input class="text-in" id="cr-pass" data-enter maxlength="20" autocomplete="off" data-tp="password" hidden>
     ${here ? '' : `<h3 data-t="pickCircuit"></h3><select class="text-in" id="cr-circuit">
-      ${saves.map((q) => {
-        const city = cityOf(q);
-        return `<option value="s:${esc(q.id)}">${city ? flagOf(city.cc) + ' ' : ''}${esc(q.name || t('untitled'))}</option>`;
+      ${[[], ...allPacks()].map((d) => {
+        const rows = look(saves, [], d).saves.map((q) => { const city = cityOf(q); return `<option value="s:${esc(q.id)}">${city ? flagOf(city.cc) + ' ' : ''}${esc(q.name || t('untitled'))}</option>`; }).join('');
+        return d.length && rows ? `<optgroup label="📦 ${packPath(d)}">${rows}</optgroup>` : rows;
       }).join('')}
       ${TEMPLATE_ORDER.map((id) => `<option value="t:${id}">${TEMPLATES[id].icon} ${esc(t('tpl_' + id))} (${esc(t('examples'))})</option>`).join('')}</select>`}
     <p class="err" id="cr-err"></p>
