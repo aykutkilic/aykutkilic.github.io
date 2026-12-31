@@ -1,7 +1,23 @@
 {
   "app": "Circuit Maker",
-  "upTo": "2abe7c7be013055b2b8c8b3c12cd78b6b46c0fd6",
+  "upTo": "ec0733792b0e73110ea8e9f06fcf7f1870a5aae5",
   "entries": [
+    {
+      "date": "2026-12-31",
+      "at": "2026-12-31T14:30:33.328Z",
+      "commit": "ec0733792b0e73110ea8e9f06fcf7f1870a5aae5",
+      "features": [],
+      "changes": [
+        "Night circuits are now properly lit, with floodlights on taller masts lighting the road, cars, barriers, grass and crowd.",
+        "Distant lamps now shine, their beams thicken in fog and rain, and wet roads show long streaks of light.",
+        "At night, tail lights glow, brakes turn red hot, tower rooms are lit or dark, and the town glows on the horizon.",
+        "The driving line is now dimmer after dark."
+      ],
+      "improvements": [],
+      "fixes": [
+        "Fixed coloured blobs appearing on the road at night in Safari."
+      ]
+    },
     {
       "date": "2026-12-31",
       "at": "2026-12-31T13:24:46.793Z",

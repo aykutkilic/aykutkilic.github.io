@@ -1,8 +1,9 @@
 // The globe on the home screen: a cartoon Earth with pins for featured, selected and saved cities.
 // Drag to spin it, pinch or scroll to zoom, tap a pin (or its label).
-import { THREE } from './gfx.js?v=7411b98.12311324';
-import { LAND } from './land.js?v=7411b98.12311324';
-import { CITIES, flagOf } from './cities.js?v=7411b98.12311324';
+import { THREE } from './gfx.js?v=86109f1.12311430';
+import { whiteOf } from './textures.js?v=86109f1.12311430';
+import { LAND } from './land.js?v=86109f1.12311430';
+import { CITIES, flagOf } from './cities.js?v=86109f1.12311430';
 
 const R = 100;
 const HEAD = 5.5;                   // how high a pin's head stands
@@ -16,9 +17,7 @@ function glowTexture() {
   const g = c.getContext('2d'), grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.35, 'rgba(255,255,255,0.45)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  return whiteOf(c);
 }
 
 function earthTexture() {
@@ -78,8 +77,7 @@ function cloudTexture() {
       }
     }
   }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
+  const t = whiteOf(c);
   t.wrapS = THREE.RepeatWrapping;
   return t;
 }

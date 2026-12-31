@@ -3,21 +3,22 @@
 // the plot. The editor and the race both look at it; the editor asks for
 // partial rebuilds (just the road, just the ground, just the props) as the
 // child builds.
-import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=7411b98.12311324';
-import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=7411b98.12311324';
-import { airOf } from './weather.js?v=7411b98.12311324';
-import { WATER_FILM } from './ultra.js?v=7411b98.12311324';
-import { makeSky, setSky } from './sky.js?v=7411b98.12311324';
-import { crowdSpots, crowdMeshes } from './crowd.js?v=7411b98.12311324';
-import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=7411b98.12311324';
-import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=7411b98.12311324';
-import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=7411b98.12311324';
-import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=7411b98.12311324';
-import { BIOMES } from './cities.js?v=7411b98.12311324';
-import { cityOf } from './places.js?v=7411b98.12311324';
-import { propModel } from './props.js?v=7411b98.12311324';
-import { zonesOf, barrierRuns, standsOf, STAND, groundUnder } from './sim.js?v=7411b98.12311324';
-import { racingLine, speedProfile } from './line.js?v=7411b98.12311324';
+import { THREE, mat, basic, box, cyl, sphere, group, canvasTex, textTex, logoTex, bannerTex, mergeByMaterial, setOutlines, setWindowGlow } from './gfx.js?v=86109f1.12311430';
+import { skyOf, lookOf, nightOf, flashed } from './atmosphere.js?v=86109f1.12311430';
+import { airOf } from './weather.js?v=86109f1.12311430';
+import { WATER_FILM } from './ultra.js?v=86109f1.12311430';
+import { makeSky, setSky } from './sky.js?v=86109f1.12311430';
+import { crowdSpots, crowdMeshes } from './crowd.js?v=86109f1.12311430';
+import { asphalt, concrete, groundDetail, waterNormal, barrier, fence, puff, streak } from './textures.js?v=86109f1.12311430';
+import { pointAt, wrap, gridSlot, pitRange, pitBays, PITS, ahead, nearest, bankLift, surfaceH, isSpan, PLOT, HALF, STEP, SHOULDER, RAIL, PARAPET } from './track.js?v=86109f1.12311430';
+import { landOf, groundH, waterAt, overLake, deckOf, CELL as LAND, WATER_DROP } from './terrain.js?v=86109f1.12311430';
+import { decodeGround, GRID, GROUND, groundAt, footprint } from './circuit.js?v=86109f1.12311430';
+import { BIOMES } from './cities.js?v=86109f1.12311430';
+import { setLamps, lightScene, buildMasts, hazeOn, lampFrom, MAST } from './night.js?v=86109f1.12311430';
+import { cityOf } from './places.js?v=86109f1.12311430';
+import { propModel } from './props.js?v=86109f1.12311430';
+import { zonesOf, barrierRuns, standsOf, STAND, groundUnder } from './sim.js?v=86109f1.12311430';
+import { racingLine, speedProfile } from './line.js?v=86109f1.12311430';
 
 const MERGE = new Set(['tree', 'palm', 'pine', 'cypress', 'acacia', 'bush', 'house', 'block', 'skyscraper', 'tyres', 'wall', 'fountain', 'statue']);
 const ROAD_Y = 0.12;
@@ -140,6 +141,7 @@ export class World {
   constructor(renderer) {
     this.renderer = renderer;
     this.scene = new THREE.Scene();
+    lightScene(this.scene);
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.3, 5000);
     this.camera.position.set(0, 500, 500);
     this.camera.lookAt(0, 0, 0);
@@ -229,7 +231,7 @@ export class World {
     }
     if (S.props !== pSig) this.buildProps();
     const needLamps = skyOf(c.rules.weather, c.rules.time, {}).lamps > 0;
-    if (S.weather !== wSig || (needLamps && S.lampsTrack !== S.track)) {
+    if (S.weather !== wSig || (needLamps && (S.lampsTrack !== S.track || S.lampsStands !== this.standSig))) {
       this.setWeather(c.rules.weather, c.rules.time);
     }
   }
@@ -297,6 +299,7 @@ export class World {
       if (lid !== this.envLid || this.scene.environment !== this.envs[lid].texture) { this.envLid = lid; this.scene.environment = this.envs[lid].texture; }
     }
     this.scene.environmentIntensity = W.env;
+    if (this.masts) hazeOn(this.masts, W.lamps, W.mist, W.rain, W.wet);
   }
   // the sky (without the sun's disc, the moon and the stars) as reflections, for a look (cached)
   skyEnv(look, cacheKey = null) {
@@ -1470,7 +1473,7 @@ export class World {
   setWeather(w, time = this.time || 'day') {
     this.weather = w; this.time = time;
     this.sig.weather = `${w}|${time}`;
-    this.sig.lampsTrack = this.sig.track;
+    this.sig.lampsTrack = this.sig.track; this.sig.lampsStands = this.standSig;
     this._lastAir = null;
     this.clear('fx');
     const changing = w === 'changing', k = nightOf(time);
@@ -1508,54 +1511,41 @@ export class World {
     this.applyLook(0);
     if (this.chevMat) this.chevMat.emissiveIntensity = 0.6 * A.lamps;
     if (this.brakeMat) this.brakeMat.emissiveIntensity = 0.5 * A.lamps;
-    if (A.lamps > 0) {
-      // Floodlights instanced into 4 draw calls instead of 250–460 separate meshes
-      const T = this.T;
-      const headMat = new THREE.MeshBasicMaterial({ color: '#fff4d6', toneMapped: false });
-      const poolMat = new THREE.MeshBasicMaterial({ map: puff(), color: '#ffdca0', transparent: true, opacity: 0.75 * A.lamps, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
-      const lampList = [], poolList = [];
-      if (T) for (let i = 0; i < T.n; i += 8) {
-        const out = T.k[i] > 0 ? -1 : 1, half = T.width / 2 + 4;
-        const x = T.x[i] + T.nx[i] * out * half, z = T.y[i] + T.ny[i] * out * half, ry = -Math.atan2(T.ty[i], T.tx[i]);
-        lampList.push(x, T.h[i], z, ry);
-        poolList.push(T.x[i] + T.nx[i] * out * 2, T.h[i] + ROAD_Y + 0.08, T.y[i] + T.ny[i] * out * 2, 36);
+    this.buildLamps(A);
+  }
+  // The floodlights: a mast every 32 m on the outside of the road, the pits' own and the tribunes'. What they light is
+  // one picture for every material (night.js); the masts, their shine, the light in the air and in a wet road are five draws.
+  buildLamps(A) {
+    const T = this.T, lamps = [], masts = [];
+    this.masts = null;
+    if (!T || !(A.lamps > 0)) { setLamps([], 0); return; }
+    for (let i = 0; i < T.n; i += 8) {
+      const out = T.k[i] > 0 ? -1 : 1, half = T.width / 2 + 4, ry = -Math.atan2(T.ty[i], T.tx[i]) + (out > 0 ? Math.PI : 0);
+      const at = (lat) => [T.x[i] + T.nx[i] * out * lat, T.y[i] + T.ny[i] * out * lat], [x, z] = at(half), [hx, hz] = at(half - MAST.reach), [ax, az] = at(1);
+      masts.push({ x, y: T.h[i], z, ry });
+      lamps.push({ x: hx, z: hz, top: T.h[i] + MAST.top, ax, az, r: 31, e: 1.15 });
+    }
+    for (const b of this.pitBays || []) lamps.push({ x: b.x, z: b.y, top: b.h + 6, ax: b.x, az: b.y, r: 13, e: 0.35 });
+    // over each tribune, from its front edge: the people are seen, and a line of light runs along the roof
+    const strips = [];
+    for (const s of this.stands || []) for (let k = 0; k < s.idx.length; k++) {
+      const i = s.idx[k], high = s.base[k] + STAND.wall + s.rows * STAND.rise, at = (lat) => [T.x[i] + T.nx[i] * s.side * lat, T.y[i] + T.ny[i] * s.side * lat];
+      if (k % 3 === 1 || s.idx.length < 3) {
+        const [x, z] = at(s.lat - 3), [ax, az] = at(s.lat + s.rows * STAND.depth * 0.5);
+        lamps.push({ x, z, top: high + 5.5, ax, az, r: 15, e: 0.6 });
       }
-      for (const b of this.pitBays || []) poolList.push(b.x, b.h + ROAD_Y - 0.012, b.y, 22);
-      const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos3 = new THREE.Vector3(), scl3 = new THREE.Vector3(1, 1, 1);
-      if (lampList.length) {
-        const cnt = lampList.length / 4;
-        const poleGeo = new THREE.CylinderGeometry(0.15, 0.22, 10, 6).translate(0, 5, 0);
-        const boxGeo = new THREE.BoxGeometry(1.6, 0.25, 0.7).translate(0, 10.125, 0);
-        const headGeo = new THREE.BoxGeometry(1.4, 0.06, 0.55).translate(0, 9.98, 0);
-        const poleIm = new THREE.InstancedMesh(poleGeo, mat('#5b6068'), cnt);
-        const boxIm = new THREE.InstancedMesh(boxGeo, mat('#3a3e44'), cnt);
-        const headIm = new THREE.InstancedMesh(headGeo, headMat, cnt);
-        for (let idx = 0; idx < cnt; idx++) {
-          pos3.set(lampList[idx * 4], lampList[idx * 4 + 1], lampList[idx * 4 + 2]);
-          q4.setFromAxisAngle(up, lampList[idx * 4 + 3]);
-          m4.compose(pos3, q4, scl3);
-          poleIm.setMatrixAt(idx, m4); boxIm.setMatrixAt(idx, m4); headIm.setMatrixAt(idx, m4);
-        }
-        poleIm.userData.own = boxIm.userData.own = headIm.userData.own = true;
-        headIm.userData.ownMat = true;
-        poleIm.computeBoundingSphere(); boxIm.computeBoundingSphere(); headIm.computeBoundingSphere();
-        this.layers.fx.add(poleIm, boxIm, headIm);
-      }
-      if (poolList.length) {
-        const cnt = poolList.length / 4;
-        const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-        const poolIm = new THREE.InstancedMesh(poolGeo, poolMat, cnt);
-        q4.identity();
-        for (let idx = 0; idx < cnt; idx++) {
-          const sz = poolList[idx * 4 + 3];
-          pos3.set(poolList[idx * 4], poolList[idx * 4 + 1], poolList[idx * 4 + 2]);
-          scl3.set(sz, 1, sz);
-          poolIm.setMatrixAt(idx, m4.compose(pos3, q4, scl3));
-        }
-        poolIm.userData.own = true; poolIm.userData.ownMat = true;
-        poolIm.computeBoundingSphere();
-        this.layers.fx.add(poolIm);
-      }
+      if (s.roof && k) { const [x, z] = at(s.lat + STAND.depth * 1.2 - 0.12); strips.push(x, high + 4.9, z, -Math.atan2(T.ty[i], T.tx[i])); }
+    }
+    setLamps(lamps, A.lamps * 2.7);
+    this.masts = buildMasts(masts);
+    this.masts.userData.beamMesh.visible = this.quality.shadows > 0;
+    hazeOn(this.masts, A.lamps, A.mist, A.rain, A.wet);
+    this.layers.fx.add(this.masts);
+    if (strips.length) {
+      const n = strips.length / 4, line = new THREE.InstancedMesh(new THREE.BoxGeometry(3.4, 0.12, 0.08), basic('#fff0d2', { toneMapped: false }), n), m = new THREE.Object3D();
+      for (let k = 0; k < n; k++) { m.position.set(strips[k * 4], strips[k * 4 + 1], strips[k * 4 + 2]); m.rotation.y = strips[k * 4 + 3]; m.updateMatrix(); line.setMatrixAt(k, m.matrix); }
+      line.userData.own = true; line.computeBoundingSphere();
+      this.layers.fx.add(line);
     }
   }
   setTime(time) { this.setWeather(this.weather || 'sun', time); }
@@ -1649,6 +1639,7 @@ export class World {
   setQuality(q) {
     const crowd = this.quality.crowd;
     this.quality = { ...this.quality, ...q };
+    if (this.masts) this.masts.userData.beamMesh.visible = this.quality.shadows > 0;
     this.updateDetail();
     this.applyShadows();
     // (a race that steps down a level sheds spectators too)
@@ -1715,6 +1706,8 @@ export class World {
       if (this.flashT > 0) { this.flashT -= dt; const u = 0.42 - this.flashT; f = u < 0.07 ? 1 : u < 0.16 ? 0.15 : u < 0.23 ? 0.8 : Math.max(0, 1 - (u - 0.23) / 0.19) * 0.5; }
       if (f !== this.flash) { this.flash = f; this.applyLook(f); }
     }
+    // (on the table in a headset the plot is small and somewhere else; the lamps' light goes with it)
+    if (this.onTable) lampFrom.copy(this.layers.ground.matrixWorld).invert(); else lampFrom.identity();
     this.groundU.time.value = this.t;
     this.waterU.time.value = this.t;
     if (this.crowd && this.air) this.crowd.userData.update(this.t, this.focus, this.air.rain > 0.25, this.air.lamps);

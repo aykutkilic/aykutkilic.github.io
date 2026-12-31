@@ -13,9 +13,9 @@
 // Nothing in a pack is ever run, and it says nothing about where its circuits go (no ids, no dates).
 // Without a password a pack is not secret, and nobody can tell who made it: the checksum only finds damage.
 // With one, whoever does not have it can neither read the pack nor change it.
-import { sanitizeCircuit, buildable, deflate, inflate, b64url, unb64url } from './circuit.js?v=7411b98.12311324';
-import { cleanRoomName } from './names.js?v=7411b98.12311324';
-import { cleanDir } from './folders.js?v=7411b98.12311324';
+import { sanitizeCircuit, buildable, deflate, inflate, b64url, unb64url } from './circuit.js?v=86109f1.12311430';
+import { cleanRoomName } from './names.js?v=86109f1.12311430';
+import { cleanDir } from './folders.js?v=86109f1.12311430';
 
 export const MAX_CIRCUITS = 100;
 export const MAX_FILE = 4e6;          // characters of a file

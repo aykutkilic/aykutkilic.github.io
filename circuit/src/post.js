@@ -9,8 +9,8 @@
 // (The passes and their shaders after nanoprix's client/realism.js, less its tilt-shift, its
 // automatic exposure and its mist; lengths here are metres. Its picture keeps lights brighter than
 // white, which this game's see-through things, painted to be blended on the screen, do not suit.)
-import { INDIRECT, MASK_VERTEX, MASK_FRAGMENT } from './ultra.js?v=7411b98.12311324';
-import { THREE } from './gfx.js?v=7411b98.12311324';
+import { INDIRECT, MASK_VERTEX, MASK_FRAGMENT } from './ultra.js?v=86109f1.12311430';
+import { THREE } from './gfx.js?v=86109f1.12311430';
 
 const QUAD_VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const AO_FS = `
@@ -164,7 +164,7 @@ export class Post {
     });
     this.composite.defines = { ULTRA: 1 };
     // Share existing uniforms, never clone render-target textures.
-    this.composite.uniforms = { ...this.final.uniforms, proj: { value: new THREE.Vector2() }, wet: { value: 0 }, tRoad: { value: null } };
+    this.composite.uniforms = { ...this.final.uniforms, proj: { value: new THREE.Vector2() }, wet: { value: 0 }, floodlit: { value: 0 }, tRoad: { value: null } };
     this.ribbon = new THREE.Mesh(undefined, new THREE.ShaderMaterial({
       vertexShader: MASK_VERTEX, fragmentShader: MASK_FRAGMENT, side: THREE.DoubleSide,
       uniforms: { depthMap: { value: null }, pixel: { value: new THREE.Vector2() }, wet: { value: 0 } },
@@ -173,7 +173,7 @@ export class Post {
   roadMask(camera, road, wet) {
     const F = this.composite.uniforms, pe = camera.projectionMatrix.elements;
     F.proj.value.set(pe[0], pe[5]);
-    F.wet.value = road ? wet : 0;
+    F.wet.value = road ? wet : 0; F.floodlit.value = this.floodlit || 0;
     if (F.wet.value <= .02) return;
     this.mask ??= new THREE.WebGLRenderTarget(this.w, this.h, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     const M = this.ribbon.material.uniforms;

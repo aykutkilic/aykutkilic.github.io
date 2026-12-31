@@ -1,10 +1,10 @@
 // The ordinary things on the plot – trees, houses, the hotel, grandstands –
 // as cartoon models. propModel(p, biome) gives a group for one prop; the
 // world merges the static ones so a phone draws them in a few calls.
-import { THREE, box, cyl, cone, sphere, dome, torus, group, mat, outlineAll } from './gfx.js?v=7411b98.12311324';
-import { landmark } from './landmarks.js?v=7411b98.12311324';
-import { BIOMES } from './cities.js?v=7411b98.12311324';
-import { floraModel } from './flora.js?v=7411b98.12311324';
+import { THREE, box, cyl, cone, sphere, dome, torus, group, mat, facade, outlineAll } from './gfx.js?v=86109f1.12311430';
+import { landmark } from './landmarks.js?v=86109f1.12311430';
+import { BIOMES } from './cities.js?v=86109f1.12311430';
+import { floraModel } from './flora.js?v=86109f1.12311430';
 
 const pickBy = (arr, k) => arr[Math.abs(Math.floor(k * 997)) % arr.length];
 
@@ -27,7 +27,7 @@ function flats(seed) {
 function skyscraper(seed) {
   const c = pickBy(['#7fa6d9', '#6f8fbf', '#9cc0e8', '#5f7fa8', '#8fb8c9'], seed);
   const h = 50 + Math.floor(seed * 31) % 5 * 12;
-  const g = group(box(18, h, 18, c), box(12, 10, 12, c, 0, h, 0));
+  const g = group(box(18, h, 18, facade(c)), box(12, 10, 12, facade(c), 0, h, 0));
   for (let y = 5; y < h; y += 5) g.add(box(18.3, 0.6, 18.3, '#e6f3ff', 0, y, 0));
   g.add(cyl(0.3, 0.3, 10, '#d0d6de', 4, 0, h + 10, 0), sphere(0.8, '#ff4040', 0, h + 20, 0, 6));
   return g;
@@ -37,7 +37,7 @@ function skyscraper(seed) {
 function hotel() {
   const g = group();
   for (const x of [-20, 20]) {
-    g.add(box(18, 34, 40, '#f4f7fb', x, 0, 0));
+    g.add(box(18, 34, 40, facade('#f4f7fb'), x, 0, 0));
     for (let y = 4; y < 33; y += 4) g.add(box(18.3, 1.2, 40.3, '#7fc8ff', x, y, 0));
   }
   // the bridge between the towers and the wavy, glowing roof

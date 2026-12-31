@@ -2,7 +2,7 @@
 // roughness), grass grain, water ripples, carbon fibre, barriers, the catch
 // fence, clouds and smoke. All drawn on canvases at start-up – nothing to
 // download. Each is made once and shared.
-import { THREE } from './gfx.js?v=7411b98.12311324';
+import { THREE } from './gfx.js?v=86109f1.12311430';
 
 const cache = new Map();
 const once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key); };
@@ -169,14 +169,26 @@ export function cloud(seed = 0) {
   });
 }
 
+// A soft white shape, worked out number by number and not drawn on a canvas: Safari gives the thin parts of a canvas
+// back in every colour there is (as 4, 255, 4 for white), and stretched over the road that was a carpet of confetti.
+function white(N, alpha) {
+  const d = new Uint8Array(N * N * 4).fill(255);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) d[(y * N + x) * 4 + 3] = Math.round(255 * Math.max(0, Math.min(1, alpha((x + 0.5) / N, (y + 0.5) / N))));
+  const t = new THREE.DataTexture(d, N, N);
+  t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.userData.shared = true; t.needsUpdate = true;
+  return t;
+}
+// the same for a picture drawn on a canvas in white alone: how solid it is at each point is kept, the colour is said again
+export function whiteOf(c) {
+  const W = c.width, H = c.height, src = c.getContext('2d').getImageData(0, 0, W, H).data, d = new Uint8Array(W * H * 4).fill(255);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) d[(y * W + x) * 4 + 3] = src[((H - 1 - y) * W + x) * 4 + 3];   // (a canvas is stored from the top down)
+  const t = new THREE.DataTexture(d, W, H);
+  t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  return t;
+}
 export function puff() {
-  return once('puff', () => {
-    const N = 64, c = canvas(N), g = c.getContext('2d');
-    const gr = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
-    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, N, N);
-    return tex(c, { repeat: false });
-  });
+  return once('puff', () => white(64, (x, y) => { const r = Math.hypot(x - 0.5, y - 0.5) * 2; return r < 0.45 ? 1 - (r / 0.45) * 0.5 : 0.5 * (1 - (r - 0.45) / 0.55); }));
 }
 
 // a wheel rim with spokes (for the wheel's face)
@@ -221,11 +233,5 @@ export function rimBlur() {
 
 // a falling raindrop, for the rain's points
 export function streak() {
-  return once('streak', () => {
-    const c = canvas(32, 32), g = c.getContext('2d');
-    const gr = g.createLinearGradient(0, 0, 0, 32);
-    gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = gr; g.fillRect(15, 0, 2, 32);
-    return tex(c, { repeat: false });
-  });
+  return once('streak', () => white(32, (x, y) => (Math.abs(x - 0.5) < 1 / 32 ? 0.9 * (1 - Math.abs(y - 0.5) * 2) : 0)));
 }

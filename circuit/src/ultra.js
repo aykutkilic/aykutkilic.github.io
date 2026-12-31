@@ -49,7 +49,7 @@ export const MASK_FRAGMENT = `
 export const INDIRECT = `
   uniform sampler2D tRoad;
   uniform vec2 proj;
-  uniform float wet;
+  uniform float wet, floodlit;
   vec3 viewAt(vec2 uv) {
     return vec3((uv*2.-1.)/proj,-1.)*dist(uv);
   }
@@ -90,6 +90,8 @@ export const INDIRECT = `
         }
         vec2 edge = min(uv,1.-uv);
         float fade = smoothstep(0.,.06,min(edge.x,edge.y))*(1.-smoothstep(26.,48.,t));
+        // (the floodlights' own panels are left out: what a wet road makes of them, night.js draws)
+        fade *= 1.-floodlit*smoothstep(7.,10.,dot(q-p,n));
         vec3 hit = lin(texture2D(tMap,uv).rgb);
         return mix(color,hit,fade*wet*mask.a*(.32+.52*grazing));
       }

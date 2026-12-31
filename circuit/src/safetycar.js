@@ -1,6 +1,7 @@
 // The safety car: a silver sports coupé with a light bar, made in code. It
 // faces +x like the race cars; the racer puts it on the track while it is out.
-import { THREE, canvasTex } from './gfx.js?v=7411b98.12311324';
+import { THREE, canvasTex } from './gfx.js?v=86109f1.12311430';
+import { puff } from './textures.js?v=86109f1.12311430';
 
 const L = 4.6, W = 1.95;
 // its side, from the front bumper (x = +L/2) to the back
@@ -70,12 +71,7 @@ export function safetyCarModel() {
   bar.position.set(-0.55, 1.42, 0);
   group.add(bar);
   // a glow over the light bar, seen from afar (additive sprite avoids dynamic PointLight shader recompilation)
-  const glowTex = canvasTex(64, 64, (g, w, h) => {
-    const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-    gr.addColorStop(0, 'rgba(255,210,75,0.85)'); gr.addColorStop(0.4, 'rgba(255,179,0,0.35)'); gr.addColorStop(1, 'rgba(255,179,0,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  });
-  const glowMat = new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.85, toneMapped: false });
+  const glowMat = new THREE.SpriteMaterial({ map: puff(), color: '#ffc02e', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.85, toneMapped: false });
   const glow = new THREE.Sprite(glowMat);
   glow.position.set(-0.55, 1.7, 0);
   glow.scale.set(2.6, 2.6, 1);

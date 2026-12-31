@@ -1,28 +1,29 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=7411b98.12311324';
-import { boatsOffRoad } from './circuit.js?v=7411b98.12311324';
-import { landOf } from './terrain.js?v=7411b98.12311324';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=7411b98.12311324';
-import { RaceStats } from './stats.js?v=7411b98.12311324';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R, Fleet } from './car.js?v=7411b98.12311324';
-import { PitCrew } from './pitcrew.js?v=7411b98.12311324';
-import { Particles, SkidMarks } from './fx.js?v=7411b98.12311324';
-import { Mirrors } from './mirror.js?v=7411b98.12311324';
-import { PEAK_SLIP } from './vehicle.js?v=7411b98.12311324';
+import { THREE } from './gfx.js?v=86109f1.12311430';
+import { boatsOffRoad } from './circuit.js?v=86109f1.12311430';
+import { landOf } from './terrain.js?v=86109f1.12311430';
+import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=86109f1.12311430';
+import { RaceStats } from './stats.js?v=86109f1.12311430';
+import { whiteOf } from './textures.js?v=86109f1.12311430';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R, Fleet } from './car.js?v=86109f1.12311430';
+import { PitCrew } from './pitcrew.js?v=86109f1.12311430';
+import { Particles, SkidMarks } from './fx.js?v=86109f1.12311430';
+import { Mirrors } from './mirror.js?v=86109f1.12311430';
+import { PEAK_SLIP } from './vehicle.js?v=86109f1.12311430';
 const WX_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' };
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=7411b98.12311324';
-import { racingLine, speedProfile } from './line.js?v=7411b98.12311324';
-import { t, applyDom } from './i18n.js?v=7411b98.12311324';
-import { unpackCar } from './net.js?v=7411b98.12311324';
+import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=86109f1.12311430';
+import { racingLine, speedProfile } from './line.js?v=86109f1.12311430';
+import { t, applyDom } from './i18n.js?v=86109f1.12311430';
+import { unpackCar } from './net.js?v=86109f1.12311430';
 // what of a car keepTrack keeps
 const TRACKED = ['x', 'y', 'h', 'yaw', 'v', 'vl', 'yr', 'steer', 'prog', 'lap', 'i', 'lat', 'lapStart', 'best', 'spin', 'respawn', 'ghost'];
-import { CAR } from './vehicle.js?v=7411b98.12311324';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock, setMuted, isMuted } from './audio.js?v=7411b98.12311324';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=7411b98.12311324';
-import { safetyCarModel } from './safetycar.js?v=7411b98.12311324';
+import { CAR } from './vehicle.js?v=86109f1.12311430';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock, setMuted, isMuted } from './audio.js?v=86109f1.12311430';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=86109f1.12311430';
+import { safetyCarModel } from './safetycar.js?v=86109f1.12311430';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
@@ -63,8 +64,8 @@ export class Racer {
       x.fillStyle = '#fff'; x.fillRect(0, 0, 14, 128); x.fillRect(114, 0, 14, 128);
       x.strokeStyle = '#fff'; x.lineWidth = 26; x.lineJoin = 'miter'; x.lineCap = 'butt';
       x.beginPath(); x.moveTo(14, 104); x.lineTo(64, 40); x.lineTo(114, 104); x.stroke();
-      const tex = new THREE.CanvasTexture(c);
-      tex.wrapS = THREE.ClampToEdgeWrapping; tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
+      const tex = whiteOf(c);
+      tex.wrapS = THREE.ClampToEdgeWrapping; tex.wrapT = THREE.RepeatWrapping;
       tex.anisotropy = world.renderer.capabilities.getMaxAnisotropy();
       this.lineMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
       this.lineMesh.frustumCulled = false; this.lineMesh.renderOrder = 2; this.lineMesh.visible = false;
@@ -196,6 +197,7 @@ export class Racer {
     const on = show > 0 && me.human && !me.finished && !me.pit.state && race.phase !== 'done' && this.camMode !== 3;
     this.lineMesh.visible = on;
     if (!on) return;
+    this.lineMesh.material.color.setScalar(1 - 0.42 * (this.world.air ? this.world.air.lamps : 0));      // (it has a light of its own: after dark less will do)
     const T = race.T, n = T.n, e = this.lineEdges, geo = this.lineMesh.geometry.attributes, pos = geo.position, col = geo.color, uv = geo.uv;
     // Coarsely quantize mu (0.05 steps) to prevent mid-frame speedProfile rebuilds as tyres wear slightly
     const dmg = me.damage || 0, rawMu = tyreMu(race, me) * (aidsOf(race.rules).pace || 0.94);
@@ -650,6 +652,7 @@ export class Racer {
       this.mirrors.render(this.world.renderer, this.world.scene, this.me, hide);
     }
     // the cars where they are now, those in sight of the camera (a headset's sees all round: all of them)
+    this.fleet.night = this.world.air ? this.world.air.lamps : 0;
     this.fleet.sync(this.world.renderer.xr.isPresenting ? null : this.world.camera);
     if (!this.paused) {
       this.emit(dt);

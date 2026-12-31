@@ -3,8 +3,8 @@
 // a moon by night; clouds from a little noise, lit from the side the sun is on, thin rims glowing against it
 // and their bellies dark, drawn closer into a lid as the weather closes in; the sun's disc; lightning.
 // (After nanoprix's client/realism.js: its sky shader and its noise, with this game's sun and moon.)
-import { THREE } from './gfx.js?v=7411b98.12311324';
-import { MOON_DIR, flashed } from './atmosphere.js?v=7411b98.12311324';
+import { THREE } from './gfx.js?v=86109f1.12311430';
+import { MOON_DIR, flashed } from './atmosphere.js?v=86109f1.12311430';
 
 function rand(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 // tileable fractal value noise, size × size, 0..1
@@ -96,14 +96,14 @@ const SKY_FS = `
   }
   varying vec3 vDir;
   void main() {
-    vec3 d = normalize(vDir);
+    vec3 d = normalize(vDir), townLight = vec3(0.);
     float up = max(d.y, 0.0), s = clamp(dot(d, uSun), 0.0, 1.0);
     float facing = clamp(.5 + .68 * dot(d.xz, uSun.xz), .0, 1.);
     float low = uSunset * (.19 + .81 * facing);
     float overcast = smoothstep(.33, .70, uCloud) * uSunset;
     float twilight = smoothstep(.41, .82, uNight);
     vec3 zen = mix(vec3(.024, .174, .50), vec3(.017, .081, .17), twilight);
-    zen = mix(zen, vec3(.004, .008, .021), uDark);
+    zen = mix(zen, vec3(.005, .011, .030), uDark);
     zen = mix(zen, vec3(.039, .092, .158), uSunset);
     vec3 c = mix(uHorizon, zen, pow(up, .38));
     // a strip of warm sky low down, in the golden hour and at sunset
@@ -161,9 +161,20 @@ const SKY_FS = `
       n = mix(n, vec3(0.020, 0.021, 0.026) * (0.7 + texture2D(uNoise, d.xz / (max(d.y, 0.0) + 0.22) * 0.06 + uTime * 0.003).r * 0.8), uCloud);
       c = mix(c, n, uDark);
     }
+    if (uDark > 0.0) {
+      // the town all round: its glow on the air, uneven, and its far lights along the edge of the sky
+      float az = atan(d.z, d.x), town = textureLod(uNoise, vec2(az * .159155 * 2., .37), 0.).r;
+      float air = (1. - uMist) * uDark;
+      c += vec3(.115, .066, .034) * (.35 + 1.1 * town * town) * exp(-up * 11.) * (1. + 1.2 * uCloud) * air;
+      vec2 q = vec2(az * 210., d.y * 330.), cell = floor(q), at = fract(q) - .5;
+      float k = fract(sin(dot(cell, vec2(41.3, 289.1))) * 43758.5453), high = .6 + 4.6 * town * town;
+      float lamp = (1. - smoothstep(.10, .34, length(at - (vec2(fract(k * 71.), fract(k * 137.)) - .5) * .4))) * step(.70, k) * step(.5, cell.y) * step(cell.y, high);
+      townLight = mix(vec3(1., .62, .27), vec3(.80, .88, 1.), step(.8, fract(k * 311.))) * lamp * (.35 + .5 * fract(k * 53.)) * (.85 + .15 * sin(uTime * (1. + 3. * k) + k * 90.)) * uDisc * air;
+    }
     c += vec3(0.55, 0.60, 0.75) * uFlash * (0.25 + 0.75 * smoothstep(0.0, 0.5, up));
     c = mix(c, uGround, uMist * (1.0 - 0.45 * smoothstep(0.05, 0.75, d.y)));
     c = mix(c, uGround, (1.0 - smoothstep(-.044, .018, d.y)));
+    c += townLight;
     gl_FragColor = vec4(c * uGain, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

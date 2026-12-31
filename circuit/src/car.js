@@ -15,8 +15,9 @@
 // each car where its pieces are. The body sits on the wheels on springs
 // (chassis): it rolls, dives, squats and rides the kerbs while the wheels stay
 // on the road.
-import { THREE, drawLogo } from './gfx.js?v=7411b98.12311324';
-import { carbon, rim, rimBlur } from './textures.js?v=7411b98.12311324';
+import { THREE, drawLogo } from './gfx.js?v=86109f1.12311430';
+import { haloMat, haloSheet } from './night.js?v=86109f1.12311430';
+import { carbon, rim, rimBlur } from './textures.js?v=86109f1.12311430';
 
 export const WHEEL_R = 0.36;
 
@@ -393,10 +394,10 @@ function wheelMat() {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.tRim = { value: rim() }; sh.uniforms.tRimBlur = { value: rimBlur() };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\n attribute float slot;\n attribute float iBlur;\n attribute vec3 iStripe;\n varying vec4 vWheelA;\n varying vec3 vWheelB;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vWheelA = vec4(iStripe, iBlur); vWheelB = vec3(uv, slot);');
+      .replace('#include <common>', '#include <common>\n attribute float slot;\n attribute float iBlur;\n attribute float iHeat;\n attribute vec3 iStripe;\n varying vec4 vWheelA;\n varying vec4 vWheelB;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vWheelA = vec4(iStripe, iBlur); vWheelB = vec4(uv, slot, iHeat);');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n uniform sampler2D tRim;\n uniform sampler2D tRimBlur;\n varying vec4 vWheelA;\n varying vec3 vWheelB;\n float cR, cM;')
+      .replace('#include <common>', '#include <common>\n uniform sampler2D tRim;\n uniform sampler2D tRimBlur;\n varying vec4 vWheelA;\n varying vec4 vWheelB;\n float cR, cM;')
       .replace('#include <color_fragment>', `cR = 0.88; cM = 0.0; {
         int s = int(vWheelB.z + 0.5);
         vec3 rimC = mix(texture2D(tRim, vWheelB.xy).rgb, texture2D(tRimBlur, vWheelB.xy).rgb, vWheelA.w);
@@ -405,7 +406,13 @@ function wheelMat() {
         else { diffuseColor.rgb = vWheelA.rgb; cR = 0.6; }
       }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = cR;')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = cM;');
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = cM;')
+      // (after dark: the brakes, red hot behind the rim)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (vWheelB.w > 0.01 && int(vWheelB.z + 0.5) == ${RIM}) {
+          float ring = length(vWheelB.xy - 0.5) * 2.0;
+          totalEmissiveRadiance += mix(vec3(1.0, 0.04, 0.005), vec3(1.0, 0.17, 0.025), vWheelB.w) * vWheelB.w * vWheelB.w * 0.75 * smoothstep(0.28, 0.42, ring) * (1.0 - smoothstep(0.74, 0.9, ring));
+        }`);
   };
   m.customProgramCacheKey = () => 'cm-car-wheel';
   return (_wheelMat = m);
@@ -488,7 +495,7 @@ export function carModel({ color = '#ff3b3b', number = 1, sponsor = null, helmet
   body.add(shadow);
   const n = Number.isInteger(number) ? number : 1;
   return {
-    group: g, body, chassis, head, wheels, flap, glow, shadow, light, helm: null, spinA: 0, blink: 0, blur: 0, lightOn: false, glowColor: '#4fd8ff',
+    group: g, body, chassis, head, wheels, flap, glow, shadow, light, helm: null, spinA: 0, blink: 0, blur: 0, heat: 0, lightOn: false, glowColor: '#4fd8ff',
     spec: { color, number: n, sponsor, helmet, accent: accentOf(color), livery: livery ?? ((n * 7 + 3) % 4) },
   };
 }
@@ -548,6 +555,7 @@ export class Fleet {
     parent.add(this.group);
     this.shadows = shadows;
     this.models = [];
+    this.night = 0;          // (0 day … 1: the tail lights shine then, and the brakes glow)
     this.cap = 0;
     this.meshes = null;
     // the numbers and the sponsor's logo (cell 0, top left), each in a cell of one picture
@@ -588,15 +596,16 @@ export class Fleet {
       body: mesh(geo(S.body, look), bodyMat(), cap, { cast: true }),
       head: mesh(geo(S.head, look), bodyMat(), cap, { cast: true }),
       flap: mesh(geo(S.flap, look), bodyMat(), cap, { cast: true }),
-      front: mesh(geo(S.wheel.front.all, [['iStripe', 3], ['iBlur', 1]]), wheelMat(), cap * 2, { cast: true }),
-      rear: mesh(geo(S.wheel.rear.all, [['iStripe', 3], ['iBlur', 1]]), wheelMat(), cap * 2, { cast: true }),
+      front: mesh(geo(S.wheel.front.all, [['iStripe', 3], ['iBlur', 1], ['iHeat', 1]]), wheelMat(), cap * 2, { cast: true }),
+      rear: mesh(geo(S.wheel.rear.all, [['iStripe', 3], ['iBlur', 1], ['iHeat', 1]]), wheelMat(), cap * 2, { cast: true }),
       decals: mesh(geo(S.decals, [['iCell', 2]]), this.decal, cap, { order: 1 }),
       light: mesh(S.lightGeo, lightMat(), cap, { colors: true }),
       glow: mesh(S.glowGeo, glowMat(), cap, { colors: true }),
       shadow: mesh(S.shadowGeo, shadowMat(), cap, { order: -1 }),
+      tail: mesh(haloSheet(), tailMat(), cap, { order: 4 }),
     };
     // (the plain ones share the shape's own geometry: not the fleet's to throw away)
-    for (const k of ['light', 'glow', 'shadow']) this.meshes[k].userData.own = false;
+    for (const k of ['light', 'glow', 'shadow', 'tail']) this.meshes[k].userData.own = false;
   }
   drop() {
     if (!this.meshes) return;
@@ -656,7 +665,8 @@ export class Fleet {
     _I.copy(this.group.matrixWorld).invert();
     for (_root = this.group; _root.parent;) _root = _root.parent;
     if (camera) { camera.updateMatrixWorld(); _PV.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _F.setFromProjectionMatrix(_PV); }
-    let nb = 0, nf = 0, nr = 0, ng = 0, ns = 0;
+    let nb = 0, nf = 0, nr = 0, ng = 0, ns = 0, nt = 0;
+    const night = this.night;
     const put = (mesh, i, o) => { _M.multiplyMatrices(_I, o.matrixWorld); _M.toArray(mesh.instanceMatrix.array, i * 16); };
     const look = (mesh, i, L) => {
       const a = mesh.geometry.attributes;
@@ -674,14 +684,15 @@ export class Fleet {
       put(M.head, i, m.head); look(M.head, i, L);
       put(M.flap, i, m.flap); look(M.flap, i, L);
       put(M.decals, i, m.chassis); M.decals.geometry.attributes.iCell.array.set(L.cell, i * 2);
-      put(M.light, i, m.light); M.light.setColorAt(i, _C.set(m.lightOn ? '#ff2a2a' : '#3a0d0d'));
+      put(M.light, i, m.light); M.light.setColorAt(i, m.lightOn ? _C.set('#ff2a2a') : _C.set('#3a0d0d').lerp(_TAIL, night * 0.55));
+      if (night > 0 && shown(m.light)) { put(M.tail, nt, m.light); nt++; }
       if (shown(m.glow)) { put(M.glow, ng, m.glow); M.glow.setColorAt(ng++, _C.set(m.glowColor)); }
       if (shown(m.shadow)) put(M.shadow, ns++, m.shadow);
       for (const w of m.wheels) {
         if (!shown(w.w)) continue;
         const mesh = w.front ? M.front : M.rear, j = w.front ? nf++ : nr++, a = mesh.geometry.attributes;
         put(mesh, j, w.w);
-        w.hub.material.color.toArray(a.iStripe.array, j * 3); a.iBlur.array[j] = m.blur;
+        w.hub.material.color.toArray(a.iStripe.array, j * 3); a.iBlur.array[j] = m.blur; a.iHeat.array[j] = m.heat * night * (w.front ? 1 : 0.7);
       }
     }
     const done = (mesh, n) => {
@@ -691,7 +702,8 @@ export class Fleet {
       for (const a of Object.values(mesh.geometry.attributes)) if (a.isInstancedBufferAttribute) a.needsUpdate = true;
     };
     for (const k of ['body', 'head', 'flap', 'decals', 'light']) done(M[k], nb);
-    done(M.front, nf); done(M.rear, nr); done(M.glow, ng); done(M.shadow, ns);
+    done(M.front, nf); done(M.rear, nr); done(M.glow, ng); done(M.shadow, ns); done(M.tail, nt);
+    M.tail.visible = nt > 0 || !this.warmed;
     // (nothing to draw: no draw at all)
     M.glow.visible = ng > 0;
     if (!this.warmed) { this.warmed = true; M.glow.visible = true; }   // (but made ready with the rest, the first time)
@@ -704,7 +716,9 @@ export class Fleet {
     this.models = [];
   }
 }
-let _lightMat = null, _glowMat = null;
+let _lightMat = null, _glowMat = null, _tailMat = null;
+const _TAIL = new THREE.Color('#ff2a2a');
+function tailMat() { return _tailMat || (_tailMat = haloMat('#ff1608', 0.85, 0.008)); }
 function lightMat() { return _lightMat || (_lightMat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false })); }
 function glowMat() { return _glowMat || (_glowMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, toneMapped: false, depthWrite: false })); }
 
@@ -796,6 +810,8 @@ export function updateCar(m, car, dt, interp = null) {
   }
   // the rain light blinks while charging under braking, and while boosting
   m.blink += dt;
+  // (the brakes warm up with how hard they work, and cool in a few seconds)
+  m.heat = clamp(m.heat + ((car.brk || 0) * Math.min(1, Math.abs(v) / 45) * 1.5 - m.heat * 0.42 - 0.03) * dt, 0, 1);
   m.lightOn = (boost || car.brk > 0.3) && Math.floor(m.blink * 6) % 2 === 0;
   // blinking while being put back on the road
   m.group.visible = !(car.ghost > 0 && Math.floor(car.ghost * 8) % 2 === 0 && car.respawn <= 0) && !(car.respawn > 0.6);

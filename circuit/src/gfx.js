@@ -1,7 +1,7 @@
 // The look: chunky shapes in physically based materials; thin outlines on the
 // things that matter (landmarks) while building, none while racing. Small helpers that
 // landmarks.js, props.js, world.js and car.js build everything from.
-import * as THREE from '../vendor/three.module.min.js?v=7411b98.12311324';
+import * as THREE from '../vendor/three.module.min.js?v=86109f1.12311430';
 
 export { THREE };
 
@@ -9,6 +9,7 @@ export { THREE };
 // reflections. Cached by colour and options so a city stays a few materials.
 const mats = new Map();
 export function mat(color, opts) {
+  if (color.isMaterial) return color;      // (a shape given its material, not a colour)
   let key = color;
   if (opts) { for (const k in opts) { key += JSON.stringify(opts); break; } }
   if (mats.has(key)) return mats.get(key);
@@ -20,8 +21,43 @@ export function mat(color, opts) {
 // here; of the two shades one stays dark at night, so a building's floors are not all lit alike.
 export const GLASS = { lit: ['#bfe4ff', '#a9d6ff'], dark: ['#bfe4fe', '#a9d6fe'] };
 let glow = 0;
+// After dark a wall of windows is rooms, each lit or not by itself: squares on the wall, by where they are in the
+// city (along the wall and up it, whichever way it faces). `glass`: a band of glass that shines already, and is
+// only divided into its rooms; otherwise a plain wall, dark but for its lit windows.
+const ROOMS = { value: 0 };
+const ROOM_FS = (glass) => `#include <emissivemap_fragment>
+  if (roomsOn > 0.0) {
+    vec3 rp = cameraPosition - vViewPosition * mat3(viewMatrix) / dot(viewMatrix[0].xyz, viewMatrix[0].xyz), rn = normal * mat3(viewMatrix);
+    if (abs(rn.y) < 0.5 * length(rn)) {
+      vec2 side = normalize(vec2(-rn.z, rn.x)), at = vec2(dot(rp.xz, side) / ${glass ? '2.7' : '2.3'}, rp.y / ${glass ? '4.5' : '2.5'}), id = floor(at), f = abs(fract(at) - 0.5), w = fwidth(at) + 1e-4;
+      float h = fract(sin(dot(vec4(id, floor(rn.xz / length(rn) * 3.7 + 0.5)), vec4(127.1, 311.7, 74.7, 19.3))) * 43758.5453), h2 = fract(h * 57.31);
+      vec3 room = mix(vec3(1.0, 0.62, 0.28), vec3(0.86, 0.92, 1.0), step(0.78, h2)) * (0.45 + 0.75 * fract(h * 13.7));
+      // (far off, where a window is less than a pixel, the wall has their mean light and does not flicker)
+      float far = smoothstep(0.35, 0.9, max(w.x, w.y));
+      ${glass
+    ? 'totalEmissiveRadiance *= mix(1.0, mix(0.12 + 0.35 * h2, 1.15, step(0.38, h)) * (1.0 - 0.6 * smoothstep(0.44 - w.x, 0.44 + w.x, f.x)), roomsOn * (1.0 - far));'
+    : `float pane = (1.0 - smoothstep(0.33 - w.x, 0.33 + w.x, f.x)) * (1.0 - smoothstep(0.27 - w.y, 0.27 + w.y, f.y));
+      totalEmissiveRadiance += mix(room * pane * step(0.64, h), vec3(0.085, 0.062, 0.038), far) * 0.8 * roomsOn;`}
+    }
+  }`;
+function rooms(m, glass) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.roomsOn = ROOMS;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float roomsOn;').replace('#include <emissivemap_fragment>', ROOM_FS(glass));
+  };
+  m.customProgramCacheKey = () => 'cm-rooms-' + glass;
+  return m;
+}
+// a building's wall with windows that are lit after dark
+const walls = new Set();
+export function facade(color) {
+  const m = mat(color, { roughness: 0.78 });
+  if (!walls.has(m)) { walls.add(m); rooms(m, false); }
+  return m;
+}
 export function setWindowGlow(k) {
-  glow = k;
+  if (!walls.has('glass')) { walls.add('glass'); for (const c of GLASS.lit) rooms(mat(c), true); }
+  glow = ROOMS.value = k;
   for (const c of GLASS.lit) { const m = mat(c); m.emissive.set('#ffcf7a'); m.emissiveIntensity = 1.2 * k; }
   // (the dark ones lose their daytime sky-blue too)
   for (const c of GLASS.dark) mat(c).color.set(c).lerp(new THREE.Color('#2b3a4d'), k * 0.8);
