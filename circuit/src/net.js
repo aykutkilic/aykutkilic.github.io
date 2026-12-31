@@ -56,15 +56,17 @@
 // The broker is only the matchmaker: it is needed while someone joins, and a phone drops it whenever the
 // game is not in front (the host has gone to WhatsApp to send the invite). So losing it never ends a
 // room: the players already in stay connected to each other, and the host goes back to it by itself.
-import { cleanPlayerName, cleanTeamName, cleanNumber, cleanRoomName } from './names.js?v=a75e12b.12272204';
-import { iceServers } from './cloud.js?v=a75e12b.12272204';
-import { LobbyLink } from './lobby.js?v=a75e12b.12272204';
-import { encodeCircuit, decodeCircuit } from './circuit.js?v=a75e12b.12272204';
-import { COMPOUNDS } from './rules.js?v=a75e12b.12272204';
-import { ClockSync } from './netclock.js?v=a75e12b.12272204';
+import { cleanPlayerName, cleanTeamName, cleanNumber, cleanRoomName } from './names.js?v=f5eabec.12311148';
+import { iceServers } from './cloud.js?v=f5eabec.12311148';
+import { LobbyLink } from './lobby.js?v=f5eabec.12311148';
+import { encodeCircuit, decodeCircuit, buildable } from './circuit.js?v=f5eabec.12311148';
+import { COMPOUNDS } from './rules.js?v=f5eabec.12311148';
+import { ClockSync } from './netclock.js?v=f5eabec.12311148';
 
 const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
 const PEERJS_SRI = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
+// (a room's host may be a stranger: a circuit made to hang the game is not taken)
+const hostsCircuit = async (code) => { const c = await decodeCircuit(code); if (!buildable(c)) throw new Error('too much for a device'); return c; };
 const PEER_PREFIX = 'circuitmaker-v1-';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const MAX_MEMBERS = 8;
@@ -869,7 +871,7 @@ export class Room {
             this.lateStart = same && racing && start && ['grid', 'lights', 'race'].includes(m.phase) ? { ...start, phase: m.phase } : null;
             if (start) this.startMsg = start;
             this.keepSaved();
-            const circuit = await decodeCircuit(m.circuit).catch(() => null);
+            const circuit = await hostsCircuit(m.circuit).catch(() => null);
             resolve(circuit);
             this.emit('members', this.members);
             return;
@@ -885,7 +887,7 @@ export class Room {
           this.lost = false; this.racing = racing;
           this.emit('net', 'found');
           if (was) this.emit('back');
-          const c = await decodeCircuit(m.circuit).catch(() => null);
+          const c = await hostsCircuit(m.circuit).catch(() => null);
           if (c) this.emit('circuit', c);
           return;
         }
@@ -917,7 +919,7 @@ export class Room {
     }
     if (fast) return;
     if (m.k === 'members') { const list = cleanMembers(m.list), before = new Set(this.members.map((x) => x.id)); this.members = list; const j = list.find((x) => !before.has(x.id)); this.emit('members', this.members, j ? { joined: j.name } : {}); }
-    if (m.k === 'circuit' && typeof m.code === 'string') { this.circuitCode = m.code; const c = await decodeCircuit(m.code).catch(() => null); if (c) this.emit('circuit', c); }
+    if (m.k === 'circuit' && typeof m.code === 'string') { this.circuitCode = m.code; const c = await hostsCircuit(m.code).catch(() => null); if (c) this.emit('circuit', c); }
     if (m.k === 'room' && ACCESS.includes(m.access)) { this.name = cleanRoomName(m.name) || this.name; this.access = m.access; this.pass = m.access === 'password' ? cleanPass(m.pass) : ''; this.emit('room'); }
     if (m.k === 'start') { this.racing = true; this.raceId = Number(m.seed) || 0; this.startMsg = { seed: m.seed, players: Array.isArray(m.players) ? m.players : [], aiNames: m.aiNames }; this.setEdit(m.edit); this.lost = false; this.carsAt = 0; this.emit('start', m); }
     if (m.k === 'lights') this.emit('lights');

@@ -21,11 +21,11 @@
 //   rules,                                rules.js
 //   seed,
 // }
-import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=a75e12b.12272204';
-import { BIOMES } from './cities.js?v=a75e12b.12272204';
-import { cityOf, cityFields } from './places.js?v=a75e12b.12272204';
-import { makeRules, sanitizeRules } from './rules.js?v=a75e12b.12272204';
-import { cleanRoomName, cleanPlayerName } from './names.js?v=a75e12b.12272204';
+import { PLOT, HALF, build, nearest, pointAt } from './track.js?v=f5eabec.12311148';
+import { BIOMES } from './cities.js?v=f5eabec.12311148';
+import { cityOf, cityFields } from './places.js?v=f5eabec.12311148';
+import { makeRules, sanitizeRules } from './rules.js?v=f5eabec.12311148';
+import { cleanRoomName, cleanPlayerName } from './names.js?v=f5eabec.12311148';
 
 export const GRID = 60;               // ground cells per side
 export const CELL = PLOT / GRID;      // 15 m
@@ -47,6 +47,8 @@ export const LANDMARK_R = 28; // footprint of a landmark ('lm:<id>')
 export const WATER_LM = new Set(['bridgeSusp', 'goldenGate', 'towerBridge', 'archBridge', 'yachts', 'junk']);
 
 export const SHAPES = ['circle', 'shield', 'star', 'square', 'diamond', 'hexagon', 'none'];
+// (the pictures the logo designer offers; from elsewhere no other is taken: free text here would go past the name filter)
+export const LOGO_ICONS = ['⭐', '🏁', '🚀', '⚡', '🔥', '🦁', '🐯', '🦅', '🐉', '🦄', '🐬', '🍕', '🍦', '🍩', '🌈', '☀️', '🌙', '❤️', '💎', '👑', '⚽', '🎈', '🦖', '🐱'];
 const ART_KINDS = ['pen', 'line', 'rect', 'ellipse', 'tri', 'star', 'heart']; // (as gfx.js draws them)
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -323,7 +325,8 @@ export function newCircuit(where = 'istanbul', opts = {}) {
 const str = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').slice(0, max) : '');
 const fin = (v, a, b, d = 0) => (Number.isFinite(+v) ? clamp(+v, a, b) : d);
 const color = (v, d) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : d);
-const LM_OK = /^lm:[a-zA-Z]{2,20}$/;
+// (a landmark's id is looked up in a plain object: 'constructor' and the like are in every one of those)
+const isLm = (t) => /^lm:[a-zA-Z]{2,20}$/.test(t) && !(t.slice(3) in {});
 
 export function sanitizeCircuit(c) {
   c = c && typeof c === 'object' ? c : {};
@@ -332,7 +335,7 @@ export function sanitizeCircuit(c) {
   const pts = (Array.isArray(t.pts) ? t.pts : []).slice(0, 400)
     .filter((p) => Array.isArray(p) && Number.isFinite(+p[0]) && Number.isFinite(+p[1]))
     .map((p) => [r1(clamp(+p[0], -HALF, HALF)), r1(clamp(+p[1], -HALF, HALF))]);
-  const props = (Array.isArray(c.props) ? c.props : []).slice(0, 900).filter((p) => p && typeof p.t === 'string' && (Object.hasOwn(PROPS, p.t) || LM_OK.test(p.t))).map((p) => {
+  const props = (Array.isArray(c.props) ? c.props : []).slice(0, 900).filter((p) => p && typeof p.t === 'string' && (Object.hasOwn(PROPS, p.t) || isLm(p.t))).map((p) => {
     const o = { t: p.t, x: r1(fin(p.x, -HALF, HALF)), y: r1(fin(p.y, -HALF, HALF)), r: r3(fin(p.r, -100, 100)), s: r3(fin(p.s, 0.3, 4, 1)) };
     if (p.t === 'wall') { o.x2 = r1(fin(p.x2, -HALF, HALF, o.x)); o.y2 = r1(fin(p.y2, -HALF, HALF, o.y)); }
     return o;
@@ -368,7 +371,7 @@ export function sanitizeCircuit(c) {
     sponsor: {
       shape: SHAPES.includes(sp.shape) ? sp.shape : 'circle',
       bg: color(sp.bg, '#ff3b3b'), fg: color(sp.fg, '#ffffff'),
-      text: cleanPlayerName(str(sp.text, 16)).slice(0, 10), icon: str(sp.icon, 8),
+      text: cleanPlayerName(str(sp.text, 16)).slice(0, 10), icon: LOGO_ICONS.includes(sp.icon) ? sp.icon : '',
       art: (Array.isArray(sp.art) ? sp.art : []).filter((a) => a && ART_KINDS.includes(a.k) && Array.isArray(a.p)).slice(0, 60).map((a) => {
         const n = a.k === 'pen' ? Math.min(400, a.p.length - (a.p.length % 2)) : 4;
         const p = a.p.slice(0, n).map((v) => r3(fin(v, -1.3, 1.3)));
@@ -411,33 +414,65 @@ export function retrack(c, Told, reach = 6) {
   return build(c.track, { pitU: c.pitU, startU: c.startU, pitLen: c.pitLen });
 }
 
-// ---- the share code: JSON → deflate → base64url -------------------------------
+// ---- the share code: JSON → deflate → base64url (several, or with a password: pack.js) ---
 
-const b64url = (bytes) => {
+export const b64url = (bytes) => {
   const parts = [];
   for (let i = 0; i < bytes.length; i += 8192) parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)));
   return btoa(parts.join('')).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 };
-const unb64url = (s) => {
+export const unb64url = (s) => {
   const b = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
   const out = new Uint8Array(b.length);
   for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
   return out;
 };
-async function pipe(bytes, stream) {
-  const res = new Response(new Blob([bytes]).stream().pipeThrough(stream));
+// Packed as 'deflate-raw' (a link, a save) or 'gzip' (a pack: it has a checksum).
+export async function deflate(bytes, format = 'deflate-raw') {
+  const res = new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream(format)));
   return new Uint8Array(await res.arrayBuffer());
+}
+// Unpacked, and never more than `max` bytes of it: a few kilobytes can be made to unpack to gigabytes. It goes in
+// a little at a time (what one piece gives comes out in one go: 2 kB give 2 MB at the most), and stops at the limit.
+export async function inflate(bytes, max, format = 'deflate-raw') {
+  const ds = new DecompressionStream(format), w = ds.writable.getWriter(), r = ds.readable.getReader();
+  const feed = (async () => {
+    for (let i = 0; i < bytes.length; i += 2048) { await w.ready; await w.write(bytes.subarray(i, i + 2048)); }
+    await w.close();
+  })();
+  feed.catch(() => {});       // (what is wrong with the data is told to the reader)
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await r.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) { r.cancel().catch(() => {}); w.abort().catch(() => {}); throw new Error('too big'); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
 }
 
 export async function encodeCircuit(c) {
-  const json = JSON.stringify(sanitizeCircuit(c));
-  const z = await pipe(new TextEncoder().encode(json), new CompressionStream('deflate-raw'));
-  return b64url(z);
+  return b64url(await deflate(new TextEncoder().encode(JSON.stringify(sanitizeCircuit(c)))));
 }
 
 export async function decodeCircuit(code) {
   if (typeof code !== 'string' || code.length > 200000) throw new Error('bad code');
-  const bytes = await pipe(unb64url(code), new DecompressionStream('deflate-raw'));
-  if (bytes.length > 2e6) throw new Error('too big');
-  return sanitizeCircuit(JSON.parse(new TextDecoder().decode(bytes)));
+  return sanitizeCircuit(JSON.parse(new TextDecoder().decode(await inflate(unb64url(code), 2e6))));
+}
+
+// Is this circuit, from a link or a pack, one a device can build? Every number in it may be allowed and the whole
+// still be made to hang the game: 400 points thrown across the plot are 160 km of road. (The longest example is
+// 2.8 km.) Only asked of what arrives: a circuit of one's own is always opened.
+export const MAX_ROAD = 10000, MAX_WALLS = 20000;   // m (30 km of road took up to 8 s to get ready for a race)
+export function buildable(c) {
+  let road = 0, walls = 0;
+  const p = c.track.pts;
+  for (let i = 1; i < p.length; i++) road += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+  for (const o of c.props) if (o.t === 'wall') walls += Math.hypot(o.x2 - o.x, o.y2 - o.y);
+  return road <= MAX_ROAD && walls <= MAX_WALLS;
 }

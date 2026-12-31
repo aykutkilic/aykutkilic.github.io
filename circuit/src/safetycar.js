@@ -1,6 +1,6 @@
 // The safety car: a silver sports coupé with a light bar, made in code. It
 // faces +x like the race cars; the racer puts it on the track while it is out.
-import { THREE, canvasTex } from './gfx.js?v=a75e12b.12272204';
+import { THREE, canvasTex } from './gfx.js?v=f5eabec.12311148';
 
 const L = 4.6, W = 1.95;
 // its side, from the front bumper (x = +L/2) to the back

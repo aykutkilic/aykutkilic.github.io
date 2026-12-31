@@ -2,7 +2,7 @@
 // a child would draw them. Each builder returns a group standing on y = 0,
 // centred, about LANDMARK_R (28 m) across unless it is a bridge or a
 // mountain. landmark(id) gives a fresh group (outlined).
-import { THREE, box, cyl, cone, sphere, dome, torus, group, at, mat, outlineAll, mergeByMaterial } from './gfx.js?v=a75e12b.12272204';
+import { THREE, box, cyl, cone, sphere, dome, torus, group, at, mat, outlineAll, mergeByMaterial } from './gfx.js?v=f5eabec.12311148';
 
 const W = '#ffffff', CREAM = '#f3e6c4', STONE = '#d9c9a3', GREY = '#9aa3ad', DARK = '#3b3f4a', RED = '#e04848', GOLD = '#ffcc33', GREEN = '#4caf50', BLUE = '#4f8de0', BROWN = '#8b5a3c', COPPER = '#5fb8a0', ROSE = '#f2a7a0';
 
@@ -315,7 +315,7 @@ export const LANDMARK_IDS = Object.keys(B);
 
 const cache = new Map();
 export function landmark(id) {
-  const make = B[id];
+  const make = Object.hasOwn(B, id) ? B[id] : null;
   if (!make) return box(20, 20, 20, '#cccccc');
   if (!cache.has(id)) {
     let g = make();

@@ -1,30 +1,31 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=a75e12b.12272204';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=a75e12b.12272204';
-import { Globe } from './globe.js?v=a75e12b.12272204';
-import { World } from './world.js?v=a75e12b.12272204';
-import { Post } from './post.js?v=a75e12b.12272204';
-import { Editor } from './editor.js?v=a75e12b.12272204';
-import { Racer } from './racer.js?v=a75e12b.12272204';
-import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=a75e12b.12272204';
-import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=a75e12b.12272204';
-import { XR } from './xr.js?v=a75e12b.12272204';
-import { CITIES, flagOf } from './cities.js?v=a75e12b.12272204';
-import { cityOf } from './places.js?v=a75e12b.12272204';
-import { attachCitySearch, cityArea } from './city-search.js?v=a75e12b.12272204';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, SHAPES } from './circuit.js?v=a75e12b.12272204';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=a75e12b.12272204';
-import { PIECES, build, fitToPlot } from './track.js?v=a75e12b.12272204';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=a75e12b.12272204';
+import { THREE, drawLogo } from './gfx.js?v=f5eabec.12311148';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=f5eabec.12311148';
+import { Globe } from './globe.js?v=f5eabec.12311148';
+import { World } from './world.js?v=f5eabec.12311148';
+import { Post } from './post.js?v=f5eabec.12311148';
+import { Editor } from './editor.js?v=f5eabec.12311148';
+import { Racer } from './racer.js?v=f5eabec.12311148';
+import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=f5eabec.12311148';
+import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=f5eabec.12311148';
+import { XR } from './xr.js?v=f5eabec.12311148';
+import { CITIES, flagOf } from './cities.js?v=f5eabec.12311148';
+import { cityOf } from './places.js?v=f5eabec.12311148';
+import { attachCitySearch, cityArea } from './city-search.js?v=f5eabec.12311148';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, buildable, SHAPES, LOGO_ICONS } from './circuit.js?v=f5eabec.12311148';
+import { makePack, openPack, isLocked, canLock, packCode, fromCode, packFile, fromFile, fileName, PackError, MAX_FILE, PASS_MIN, PASS_MAX } from './pack.js?v=f5eabec.12311148';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=f5eabec.12311148';
+import { PIECES, build, fitToPlot, centreline } from './track.js?v=f5eabec.12311148';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=f5eabec.12311148';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=a75e12b.12272204';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=a75e12b.12272204';
-import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=a75e12b.12272204';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=a75e12b.12272204';
-import { initAppInfo } from './appinfo.js?v=a75e12b.12272204';
-import { LogoPad } from './logo.js?v=a75e12b.12272204';
-import { allSaves, changeSaves, newestOf } from './store.js?v=a75e12b.12272204';
+import { PROP_ICONS } from './props.js?v=f5eabec.12311148';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=f5eabec.12311148';
+import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=f5eabec.12311148';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=f5eabec.12311148';
+import { initAppInfo } from './appinfo.js?v=f5eabec.12311148';
+import { LogoPad } from './logo.js?v=f5eabec.12311148';
+import { allSaves, changeSaves, newestOf } from './store.js?v=f5eabec.12311148';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -385,6 +386,7 @@ function savesCame() {
 }
 const syncMade = () => { if (screen === 'home') { _madeDirty = false; globe.setMade(madeIn()); } else _madeDirty = true; };
 let current = null;   // { id, circuit }
+const newId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 // A save: { id, name, city, place?, updated, road, code } (code: the circuit as its share code; where the browser
 // cannot pack one, json: the circuit as it is). road: it has a road in it.
@@ -491,22 +493,189 @@ function saveNow() {
 let saveTimer = null;
 const autosave = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => saveCurrent(true), 800); };
 
+// One's circuits as a list: tap one to open it, tick some to send them together.
+const picked = new Set();     // (the ids ticked: kept here, since the list is drawn again when the saves come late)
+const cityLine = (doc, more = '') => { const city = cityOf(doc); return `${city ? flagOf(city.cc) + ' ' : ''}${esc(city?.name || '')}${more ? ` · ${more}` : ''}`; };
+const ROAD_PIC = '<canvas class="road-pic" width="120" height="84"></canvas>';
+// the roads beside the names, one after the other (each has to be unpacked), for as long as the list is there
+async function drawRoads(b, circuitOf) {
+  for (const c of $$('.road-pic', b)) {
+    const doc = await circuitOf(c.dataset.of);
+    if (!c.isConnected) return;
+    if (doc && doc.track.pts.length > 1) drawRoad(c.getContext('2d'), centreline(doc.track.pts, doc.track.open, 6).xy, doc.track.open);
+  }
+}
 async function showSaves() {
   await savesReady;
   const list = readSaves();
-  modal(`<h2>📂 <span data-t="myCircuits"></span></h2>
-    <div class="saves">${list.length ? list.map((s) => {
-      const city = cityOf(s);
-      return `<div class="save-item"><button class="nm" data-open="${esc(s.id)}">${city ? flagOf(city.cc) : ''} ${esc(s.name || t('untitled'))}<small>${esc(city?.name || '')} · ${new Date(s.updated).toLocaleDateString(getLang())}</small></button><button class="icon" data-del="${esc(s.id)}">🗑️</button></div>`;
-    }).join('') : `<p data-t="noCircuits"></p>`}</div>
-    <div class="row"><button class="big" data-close data-t="close"></button></div>`, (b, close) => {
+  for (const id of picked) if (!list.some((s) => s.id === id)) picked.delete(id);
+  modal(`<h2>📂 <span data-t="myCircuits"></span>${list.length ? ` <small class="count">${list.length} / ${MAX_SAVES}</small>` : ''}</h2>
+    ${list.length > 1 ? '<label class="pick all"><input type="checkbox" id="sv-all"> <span data-t="selectAll"></span></label>' : ''}
+    <div class="saves">${list.length ? list.map((s) => `<div class="save-item"><label class="pick"><input type="checkbox" data-pick="${esc(s.id)}" data-tt="select"${picked.has(s.id) ? ' checked' : ''}></label>
+      <button class="nm" data-open="${esc(s.id)}">${ROAD_PIC.replace('class', `data-of="${esc(s.id)}" class`)}<span>${esc(s.name || t('untitled'))}<small>${cityLine(s, new Date(s.updated).toLocaleDateString(getLang()))}</small></span></button>
+      <button class="icon" data-share="${esc(s.id)}" data-tt="share">📤</button><button class="icon" data-del="${esc(s.id)}" data-tt="delete">🗑️</button></div>`).join('') : `<p data-t="noCircuits"></p>`}</div>
+    <div class="row"><button class="big go" id="sv-share"></button><button class="big" id="sv-pack">📦 <span data-t="openPack"></span></button><button class="big" data-close data-t="close"></button></div>`, (b, close) => {
+    const find = (id) => readSaves().find((q) => q.id === id);
+    const share = async (ids) => {
+      const cs = (await Promise.all(ids.map((id) => { const s = find(id); return s && openSave(s); }))).filter(Boolean);
+      if (cs.length) showShare(cs);
+    };
+    const paint = () => {
+      const x = $('#sv-share', b);
+      x.hidden = !picked.size;
+      x.textContent = `📤 ${t('share')} (${picked.size})`;
+      if ($('#sv-all', b)) { $('#sv-all', b).checked = picked.size === list.length; $('#sv-all', b).indeterminate = picked.size > 0 && picked.size < list.length; }
+    };
+    $$('[data-pick]', b).forEach((x) => x.addEventListener('change', () => { if (x.checked) picked.add(x.dataset.pick); else picked.delete(x.dataset.pick); paint(); }));
+    $('#sv-all', b)?.addEventListener('change', (e) => { picked.clear(); $$('[data-pick]', b).forEach((x) => { x.checked = e.target.checked; if (x.checked) picked.add(x.dataset.pick); }); paint(); });
+    $('#sv-share', b).addEventListener('click', () => share(list.map((s) => s.id).filter((id) => picked.has(id))));
+    $('#sv-pack', b).addEventListener('click', pickPack);
+    $$('[data-share]', b).forEach((x) => x.addEventListener('click', () => share([x.dataset.share])));
     $$('[data-open]', b).forEach((x) => x.addEventListener('click', async () => {
-      const s = readSaves().find((q) => q.id === x.dataset.open);
+      const s = find(x.dataset.open);
       if (!s) return;
       const c = await openSave(s);
       if (c) { close(); busy('busy_build', () => openEditor(c, s.id)); }
     }));
     $$('[data-del]', b).forEach((x) => x.addEventListener('click', () => confirmBox(t('confirmDelete'), () => { writeSaves(readSaves().filter((q) => q.id !== x.dataset.del)); globe.setMade(madeIn()); showSaves(); })));
+    paint();
+    drawRoads(b, (id) => { const s = find(id); return s && openSave(s); });
+  });
+}
+
+// ---- sending circuits to a friend, and what a friend sent (pack.js) --------------------------------
+
+const LINK_MAX = 8000;        // (some circuits in one link, up to here: a chat may cut a longer one; the file has no such limit)
+const gameUrl = () => { const u = new URL(location.href); u.search = ''; u.hash = ''; return u.toString(); };
+// (what is wrong with a pack that came; one of one's own can only be too big)
+const packWhy = (e) => t({ new: 'packNew', pass: 'passwordWrong' }[e?.why] || 'packBad');
+
+// One circuit or some: as a link or a file, by whatever the device can send with (WhatsApp, Messages, mail…).
+// Both are made before a button is pressed: a browser opens its share sheet only straight from the press.
+function showShare(circuits) {
+  const good = circuits.filter(buildable), n = good.length;
+  if (!n) { toast(t('packBig'), 4000); return; }
+  const title = n === 1 ? good[0].name || t('untitled') : `${t('appName')} (${n})`;
+  modal(`<h2>📤 <span data-t="share"></span></h2>
+    <p class="note">${good.slice(0, 6).map((c) => esc(c.name || t('untitled'))).join(', ')}${n > 6 ? ` +${n - 6}` : ''}</p>
+    ${n < circuits.length ? `<p class="err">${esc(t('packLeft', { n: circuits.length - n }))}</p>` : ''}
+    <h3>🔗 <span data-t="link"></span></h3>
+    <div class="row invite" id="sh-link">${navigator.share ? '<button class="chip" id="sh-send">📤 <span data-t="sendLink"></span></button>' : ''}<button class="chip" id="sh-copy">🔗 <span data-t="copyLink"></span></button></div>
+    <p class="note" id="sh-long" data-t="packLong" hidden></p>
+    <h3>📦 <span data-t="file"></span></h3>
+    <div class="row invite"><button class="chip" id="sh-file" hidden>📤 <span data-t="sendFile"></span></button><button class="chip" id="sh-save">💾 <span data-t="saveFile"></span></button></div>
+    ${canLock() ? `<h3>🔒 <span data-t="packPass"></span></h3>
+    <input class="text-in" id="sh-pass" type="text" maxlength="${PASS_MAX}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-tp="password">` : ''}
+    <p class="note" id="sh-note" role="status"></p>
+    <div class="row"><button class="big" data-close data-t="close"></button></div>`, (b) => {
+    const pass = $('#sh-pass', b), btns = $$('.invite button', b), note = $('#sh-note', b);
+    let job = 0, timer = 0, made = null;
+    // (while a password is being typed nothing can be sent: what went out would not have it yet)
+    const make = async () => {
+      const id = ++job, p = pass ? pass.value : '';
+      made = null;
+      btns.forEach((x) => { x.disabled = true; });
+      if (p && p.length < PASS_MIN) { note.textContent = t('packPassShort', { n: PASS_MIN }); return; }
+      try {
+        const pack = await makePack(good, p);
+        const code = n === 1 && !p ? 'c=' + await encodeCircuit(good[0]) : 'p=' + packCode(pack);
+        if (id !== job || !note.isConnected) return;
+        const text = packFile(pack, `${t('packFileNote', { a: t('myCircuits'), b: t('openPack') })}\n${gameUrl()}`);
+        made = { url: n === 1 || code.length <= LINK_MAX ? `${gameUrl()}#${code}` : '', file: new File([text], fileName(good), { type: 'text/plain' }) };
+        note.textContent = t(p ? 'packLockedNote' : 'packOpenNote');
+        $('#sh-link', b).hidden = !made.url; $('#sh-long', b).hidden = !!made.url;
+        let can = false;
+        try { can = !!navigator.canShare?.({ files: [made.file] }); } catch { /* it cannot */ }
+        $('#sh-file', b).hidden = !can;
+        btns.forEach((x) => { x.disabled = false; });
+      } catch (e) { console.warn(e); if (id === job) note.textContent = t('packBig'); }
+    };
+    pass?.addEventListener('input', () => { job++; made = null; btns.forEach((x) => { x.disabled = true; }); clearTimeout(timer); timer = setTimeout(make, 350); });
+    const send = (data, otherwise) => navigator.share(data).catch((e) => { if (e.name !== 'AbortError') otherwise(); });
+    const copy = async () => { const { url } = made; try { await navigator.clipboard.writeText(url); toast(t('linkCopied') + ' 🔗'); } catch { prompt('', url); } };
+    const save = () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(made.file); a.download = made.file.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    };
+    $('#sh-send', b)?.addEventListener('click', () => made && send({ title, url: made.url }, copy));
+    $('#sh-copy', b).addEventListener('click', () => made && copy());
+    $('#sh-file', b).addEventListener('click', () => made && send({ files: [made.file] }, save));
+    $('#sh-save', b).addEventListener('click', () => made && save());
+    make();
+  });
+}
+
+const packInput = Object.assign(document.createElement('input'), { type: 'file', accept: '.txt,text/plain' });
+packInput.addEventListener('change', () => { const f = packInput.files[0]; packInput.value = ''; if (f) takeFile(f); });
+const pickPack = () => packInput.click();
+// (or dropped on the page; whatever else is dropped does not take the page away from the game)
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f && screen !== 'race') takeFile(f); });
+const takeFile = (f) => takePack(async () => { if (f.size > MAX_FILE) throw new PackError('big'); return fromFile(await f.text()); });
+
+// What a friend sent. It is shown first: nothing goes into the list until it is asked for.
+async function takePack(read) {
+  try {
+    const bytes = await read();
+    if (isLocked(bytes)) askPackPass(bytes); else showPack(await openPack(bytes));
+  } catch (e) { console.warn(e); toast(packWhy(e), 5000); }
+}
+function askPackPass(bytes) {
+  modal(`<h2>🔒 <span data-t="packAsk"></span></h2>
+    <input class="text-in" id="pk-pass" data-enter type="text" maxlength="${PASS_MAX}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-tp="password">
+    <p class="err" id="pk-err"></p>
+    <div class="row"><button class="big go" id="pk-ok" data-t="open"></button><button class="big" data-close data-t="cancel"></button></div>`, (b) => {
+    const go = $('#pk-ok', b), pass = $('#pk-pass', b), err = $('#pk-err', b);
+    go.addEventListener('click', async () => {
+      go.disabled = true; err.textContent = '';
+      try { const got = await openPack(bytes, pass.value); if (go.isConnected) showPack(got); }
+      catch (e) { err.textContent = packWhy(e.why === 'locked' ? { why: 'pass' } : e); pass.focus(); }
+      go.disabled = false;
+    });
+    pass.focus();
+  });
+}
+// The circuits in it, to choose from. One's own are never touched: each that is added is a new circuit in the
+// list, and only as many go in as there is room for (nothing is pushed out to make some).
+async function showPack({ circuits, left }) {
+  await savesReady;
+  if (!circuits.length) { toast(t('packBad'), 5000); return; }
+  const codes = (await Promise.all(circuits.map(packSave)));
+  const mine = new Set(readSaves().map((s) => s.code).filter(Boolean)), have = codes.map((c) => mine.has(c.code));
+  const room = () => Math.max(0, MAX_SAVES - readSaves().length);
+  let free = room();
+  const on = new Set(circuits.map((_, k) => k).filter((k) => !have[k] && free-- > 0));
+  modal(`<h2>📦 <span data-t="packFor"></span></h2><p class="note" data-t="packChoose"></p>
+    ${left ? `<p class="err">${esc(t('packLeft', { n: left }))}</p>` : ''}
+    <div class="saves">${circuits.map((c, k) => `<label class="save-item pick"><input type="checkbox" data-k="${k}"${on.has(k) ? ' checked' : ''}>
+      <span class="nm">${ROAD_PIC.replace('class', `data-of="${k}" class`)}<span>${esc(c.name || t('untitled'))}<small>${cityLine(c, have[k] ? esc(t('packHave')) : '')}</small></span></span></label>`).join('')}</div>
+    <p class="err" id="pk-room" role="status"></p>
+    <div class="row"><button class="big go" id="pk-add"></button><button class="big" data-close data-t="cancel"></button></div>`, (b) => {
+    const add = $('#pk-add', b);
+    const paint = () => {
+      const r = room();
+      add.textContent = `➕ ${t('packAdd', { n: on.size })}`;
+      add.disabled = !on.size || on.size > r;
+      $('#pk-room', b).textContent = on.size > r || !r ? t('packRoom', { n: r }) : '';
+    };
+    $$('[data-k]', b).forEach((x) => x.addEventListener('change', () => { if (x.checked) on.add(+x.dataset.k); else on.delete(+x.dataset.k); paint(); }));
+    add.addEventListener('click', () => {
+      if (!on.size || on.size > room()) { paint(); return; }
+      const at = Date.now(), k = [...on].sort((p, q) => p - q);
+      // (its place in the list, its name and its city are taken from the circuit itself, as for one's own)
+      writeSaves([...k.map((i, j) => {
+        const c = circuits[i];
+        return { id: newId(), name: c.name, city: c.city, ...(c.place && { place: c.place }), updated: at - j, road: c.track.pts.length >= 2, ...codes[i] };
+      }), ...readSaves()]);
+      syncMade();
+      if (screen === 'home') fillCard();
+      showSaves();
+      toast(t('packAdded', { n: k.length }) + ' 📦');
+    });
+    paint();
+    drawRoads(b, (k) => circuits[k]);
   });
 }
 
@@ -643,7 +812,7 @@ const LM_NAME = {
 
 function openEditor(c, id, readOnly = false) {
   // (pristine: a new circuit as it was made, to tell whether anything of one's own is in it yet)
-  current = { id: id || 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), circuit: c, pristine: id || readOnly ? null : JSON.stringify(sanitizeCircuit(c)) };
+  current = { id: id || newId(), circuit: c, pristine: id || readOnly ? null : JSON.stringify(sanitizeCircuit(c)) };
   editor.readOnly = readOnly;
   editor.load(c);
   show('editor');
@@ -870,6 +1039,18 @@ function fillEditorUi(light = false) {
   $('#ed-examples').hidden = editor.readOnly;
 }
 
+// a road, small, in the middle of a canvas
+function drawRoad(g, xy, open) {
+  const { width: w, height: h } = g.canvas;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const [x, y] of xy) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
+  const k = Math.min((w - 20) / Math.max(1, maxX - minX), (h - 20) / Math.max(1, maxY - minY));
+  g.lineJoin = g.lineCap = 'round';
+  g.beginPath();
+  for (const [x, y] of xy) g.lineTo(w / 2 + (x - (minX + maxX) / 2) * k, h / 2 + (y - (minY + maxY) / 2) * k);
+  if (!open) g.closePath();
+  for (const [lw, col] of [[10, '#1b1b2f'], [6, '#9aa3ad']]) { g.strokeStyle = col; g.lineWidth = lw; g.stroke(); }
+}
 const _tplCache = new Map();
 function showExamples() {
   modal(`<h2>🗺️ <span data-t="examples"></span></h2><div class="tpls">${TEMPLATE_ORDER.map((id) => `<button data-tpl="${id}"><canvas width="160" height="110"></canvas>${TEMPLATES[id].icon} <span data-t="tpl_${id}"></span></button>`).join('')}</div><div class="row"><button class="big" data-close data-t="close"></button></div>`, (b, close) => {
@@ -880,15 +1061,7 @@ function showExamples() {
         cached = document.createElement('canvas'); cached.width = 160; cached.height = 110;
         const cg = cached.getContext('2d'), T = build({ pts: TEMPLATES[id].pts });
         if (T) {
-          let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-          for (let i = 0; i < T.n; i++) { minX = Math.min(minX, T.x[i]); maxX = Math.max(maxX, T.x[i]); minY = Math.min(minY, T.y[i]); maxY = Math.max(maxY, T.y[i]); }
-          const k = Math.min(140 / (maxX - minX), 90 / (maxY - minY));
-          cg.lineJoin = 'round';
-          for (const [w, col] of [[10, '#1b1b2f'], [6, '#9aa3ad']]) {
-            cg.beginPath();
-            for (let i = 0; i <= T.n; i++) { const j = i % T.n; const px = 80 + (T.x[j] - (minX + maxX) / 2) * k, py = 55 + (T.y[j] - (minY + maxY) / 2) * k; i ? cg.lineTo(px, py) : cg.moveTo(px, py); }
-            cg.strokeStyle = col; cg.lineWidth = w; cg.stroke();
-          }
+          drawRoad(cg, Array.from({ length: T.n }, (_, i) => [T.x[i], T.y[i]]), false);
         }
         _tplCache.set(id, cached);
       }
@@ -898,7 +1071,6 @@ function showExamples() {
   });
 }
 
-const ICONS = ['⭐', '🏁', '🚀', '⚡', '🔥', '🦁', '🐯', '🦅', '🐉', '🦄', '🐬', '🍕', '🍦', '🍩', '🌈', '☀️', '🌙', '❤️', '💎', '👑', '⚽', '🎈', '🦖', '🐱'];
 const SW = ['#ff3b3b', '#ff8a00', '#ffd23b', '#22c55e', '#00d1d1', '#2f7bff', '#a855f7', '#ff5fb7', '#ffffff', '#1b1b2f'];
 const LP_TOOLS = [['select', '✋'], ['pen', '✏️'], ['line', '╱'], ['rect', '⬛'], ['ellipse', '⚫'], ['tri', '🔺'], ['star', '⭐'], ['heart', '❤️']];
 const PEN = [...SW, '#8b5a2b', '#9ca3af'];
@@ -918,7 +1090,7 @@ function showSponsor() {
     <h3 data-t="colours"></h3><div class="swatches" id="sp-bg">${SW.map((x) => `<button style="background:${x}" data-c="${x}"></button>`).join('')}</div>
     <div class="swatches" id="sp-fg" style="margin-top:6px">${SW.map((x) => `<button style="background:${x}" data-c="${x}">A</button>`).join('')}</div>
     <h3 data-t="text"></h3><input class="text-in" id="sp-text" maxlength="10" value="${esc(sp.text)}">
-    <h3 data-t="picture"></h3><div class="emoji-grid" id="sp-icon"><button data-i="">∅</button>${ICONS.map((i) => `<button data-i="${i}">${i}</button>`).join('')}</div>
+    <h3 data-t="picture"></h3><div class="emoji-grid" id="sp-icon"><button data-i="">∅</button>${LOGO_ICONS.map((i) => `<button data-i="${i}">${i}</button>`).join('')}</div>
     <div class="row"><button class="big go" id="sp-ok" data-t="done"></button><button class="big" data-close data-t="cancel"></button></div>`, (b, close) => {
     const pad = new LogoPad($('.logo-pad', b), sp);
     // the pad's tools show what is drawn next, or what the selected shape is
@@ -1039,15 +1211,7 @@ function showRules(go = null) {
   });
 }
 
-async function shareCircuit() {
-  const code = await encodeCircuit(current.circuit);
-  const u = new URL(location.href);
-  u.search = ''; u.hash = 'c=' + code;
-  const url = u.toString();
-  const title = current.circuit.name || t('appName');
-  if (navigator.share) { try { await navigator.share({ title, url }); return; } catch { /* cancelled: copy instead */ } }
-  try { await navigator.clipboard.writeText(url); toast(t('linkCopied') + ' 🔗'); } catch { prompt('', url); }
-}
+function shareCircuit() { showShare([sanitizeCircuit(current.circuit)]); }
 
 // ---- racing -------------------------------------------------------------------------------------
 
@@ -1738,7 +1902,17 @@ async function fromAddress() {
   history.replaceState(null, '', location.pathname + location.search);
   if (h.startsWith('c=')) {
     const c = await decodeCircuit(h.slice(2)).catch(() => null);
-    if (c) { leaveRoom(); racer.stop(); await busy('busy_build', () => openEditor(sanitizeCircuit(c), null)); toast(t('sharedCircuit')); }
+    if (!c || !buildable(c)) { toast(t('packBad'), 5000); return; }
+    // (the same link again: the circuit it gave then. And a full list is not made room in by a link: it is asked)
+    const code = await encodeCircuit(c), same = readSaves().find((s) => s.code === code);
+    if (!same && readSaves().length >= MAX_SAVES) { showPack({ circuits: [c], left: 0 }); return; }
+    leaveRoom(); racer.stop();
+    $('#modal').hidden = true;
+    await busy('busy_build', () => openEditor(c, same ? same.id : null));
+    toast(t('sharedCircuit'));
+  } else if (h.startsWith('p=')) {
+    if (screen === 'race' && !racer.net) racer.pause(true);
+    takePack(() => fromCode(h.slice(2)));
   } else if (h.startsWith('room=') && !room) {
     // (#room=CODE, and &pass=… when the room has a password)
     const q = new URLSearchParams(h), code = cleanCode(q.get('room'));
@@ -1757,7 +1931,7 @@ async function fromAddress() {
   // the loading screen goes once the globe has been drawn
   requestAnimationFrame(() => requestAnimationFrame(() => { const b = $('#boot'); if (b) { b.classList.add('gone'); setTimeout(() => b.remove(), 400); } }));
   // (a page that was in a room a moment ago – a reload – goes back into it, unless the address says where to go)
-  const linked = /^#(room|c)=/.test(location.hash);
+  const linked = /^#(room|c|p)=/.test(location.hash);
   await savesReady;
   await fromAddress();
   addEventListener('hashchange', fromAddress);

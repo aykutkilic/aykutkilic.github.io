@@ -1,7 +1,23 @@
 {
   "app": "Circuit Maker",
-  "upTo": "d42b00b0df440466a5bdd58425fb9fb330702012",
+  "upTo": "cc9629d39c237fa37c72db02332605b85540ecd0",
   "entries": [
+    {
+      "date": "2026-12-31",
+      "at": "2026-12-31T11:48:35.335Z",
+      "commit": "cc9629d39c237fa37c72db02332605b85540ecd0",
+      "features": [
+        "My circuits now lists every saved circuit with a picture of its road.",
+        "You can share one or more circuits as a link or a compressed pack file through apps such as WhatsApp or Messages.",
+        "Shared circuits can be protected with an optional password.",
+        "When you open a shared pack, you can choose which circuits to keep."
+      ],
+      "changes": [],
+      "improvements": [
+        "Shared circuits, including those in a room, are now checked for safety and size limits."
+      ],
+      "fixes": []
+    },
     {
       "date": "2026-12-27",
       "at": "2026-12-27T22:04:23.854Z",
