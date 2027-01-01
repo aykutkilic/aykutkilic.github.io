@@ -121,7 +121,7 @@ export const downForce = (v, downK = 1) => 0.5 * CAR.rho * CAR.clA * downK * v *
 // an axle's grip (N): its two wheels' loads (fz in all, dF moved from one to the other by cornering),
 // each wheel a little less grippy per newton the harder it is pressed
 const INV_WHEEL_LOAD = 1 / CAR.wheelLoad;
-function axleGrip(mu, fz, dF) {
+function axleGrip(mu, fz, dF, split = 0) {
   if (fz <= 0) return 0;
   const half = fz * 0.5, ad = dF < 0 ? -dF : dF, d = ad < half ? ad : half;
   const w1 = half + d, w2 = half - d;
@@ -129,7 +129,9 @@ function axleGrip(mu, fz, dF) {
   if (s1 > 1.12) s1 = 1.12; else if (s1 < 0.55) s1 = 0.55;
   let s2 = 1 - CAR.loadSens * (w2 * INV_WHEEL_LOAD - 1);
   if (s2 > 1.12) s2 = 1.12; else if (s2 < 0.55) s2 = 0.55;
-  return (w1 * s1 + w2 * s2) * mu;
+  // Positive lateral acceleration loads the wheels on the negative side.
+  const bias = dF > 0 ? -split : split;
+  return (w1 * s1 * (1 + bias) + w2 * s2 * (1 - bias)) * mu;
 }
 // the side-force curve: 0 at no slip, 1 at the peak, ~0.8 sliding
 const curve = (slip) => Math.sin(CAR.tyreC * Math.atan(CAR.tyreB * slip));
@@ -146,6 +148,24 @@ export function gripAccel(v, mu = 1, downK = 1, gn = G) {
 export function steerReach(v, mu = 1, downK = 1, over = 1) {
   const vv = Math.max(v, 4);
   return Math.min(CAR.steerLock, ((CAR.wheelbase * gripAccel(vv, mu, downK)) / (vv * vv) + PEAK_SLIP * 0.4) * over);
+}
+
+// Medium help: ask for a turn rate within the available grip. Aim the
+// tyres relative to their actual direction of travel at the front axle.
+// As the tail moves out, that direction changes even at constant lock.
+// Feed back rate error so a release or reversal also unwinds the turn.
+export function assistedLock(car, mu, downK) {
+  const v = car.v, input = car.steer;
+  if (v < 8) return input * steerReach(Math.abs(v), mu, downK);
+  const grip = gripAccel(v, mu, downK, Math.max(2, car.gn));
+  const rate = Math.min(grip / v, v * Math.tan(CAR.steerLock) / CAR.wheelbase);
+  const travel = Math.atan2(car.vl + CAR.front * car.yr, v);
+  const target = input * rate * (0.96 - 0.25 * car.brk);
+  const error = (target - car.yr) / rate;
+  const slip = PEAK_SLIP * (input * 0.76 + 0.53 * error);
+  const limit = PEAK_SLIP * 0.94;
+  const lock = travel + Math.max(-limit, Math.min(limit, slip));
+  return Math.max(-CAR.steerLock, Math.min(CAR.steerLock, lock));
 }
 
 // ---- the motion ----------------------------------------------------------------------------------
@@ -202,6 +222,7 @@ export function drive(car, ctl, env, dt) {
   const fb = ctl.brk * CAR.brakeForce;
   const bF0 = fb * CAR.brakeFront, bR0 = fb * (1 - CAR.brakeFront);
   const muF = CAR.mu * env.mu, muR = muF * CAR.rearGrip;
+  const split = env.muL === env.muR ? 0 : (env.muL - env.muR) / Math.max(.1, env.muL + env.muR);
   const slopeFx = -env.slopeX * M, slopeFy = env.slopeY * M;
   const rr = air ? 0 : env.crr * W;
   const gravelK = !air ? (env.crrL - env.crrR) * W * 0.5 * (CAR.track * 0.5) : 0;
@@ -228,8 +249,8 @@ export function drive(car, ctl, env, dt) {
       fzF = wF + down * aeroF - shift; if (fzF < 0) fzF = 0;
       fzR = wR + down * aeroR + shift; if (fzR < 0) fzR = 0;
       const roll = rollK * ayF;
-      capF = axleGrip(muF, fzF, roll * rollF);
-      capR = axleGrip(muR, fzR, roll * rollR);
+      capF = axleGrip(muF, fzF, roll * rollF, split);
+      capR = axleGrip(muR, fzR, roll * rollR, split);
     }
     // ---- what the driver asks of the wheels
     const dir = vx >= 0 ? 1 : -1;
@@ -282,7 +303,10 @@ export function drive(car, ctl, env, dt) {
       // (the rear axle keeps what it needs to hold the car's line: braking in a corner must not spin it)
       if (env.abs) {
         const rf = 0.97 * axleRoom(capF, latF, 0.75); if (rf < bF) bF = rf;
-        const rrB = 0.97 * axleRoom(capR, latR, 0.98); if (rrB < bR) bR = rrB;
+        // Engine drag already uses some of the rear contact patch. Ignoring
+        // it here could lock the rear even with ABS during trail braking.
+        const rearRoom = 0.97 * axleRoom(capR, latR, 0.98);
+        bR = Math.min(bR, Math.max(0, rearRoom + Math.min(0, fd * dir)));
       }
       // traction control: no more drive than the rear tyres hold on top of their cornering
       if (env.tc && fd > 0) { const lim = 0.96 * axleRoom(capR, latR, 0.9) + bR; if (lim < fd) fd = lim; }
@@ -312,7 +336,7 @@ export function drive(car, ctl, env, dt) {
       // Split-grip braking: the side on asphalt can brake harder than
       // the wheels on grass. ABS limits the imbalance, ESC counters it.
       if (fb && env.muL !== env.muR && !air) {
-        const bias = (env.muL - env.muR) / Math.max(.1, env.muL + env.muR);
+        const bias = split;
         const braking = Math.max(0, -dir * (fxF + fxR));
         const load = Math.min(1, fb / Math.max(1, capF + capR));
         mz += dir * bias * braking * load * CAR.track * .5 * (env.esc ? .12 : env.abs ? .45 : .8);
@@ -352,22 +376,29 @@ function restitution(speed, spring) {
 }
 
 let _ciJ = 0, _ciJt = 0;
-function solveImpulse(vn, vt, kn, kt, knt, bounce, friction) {
-  const want = -(1 + restitution(-vn, bounce)) * vn, det = kn * kt - knt * knt;
+function solveImpulse(vn, vt, kn, kt, knt, bounce, friction, impact) {
+  const e = restitution(-vn, bounce);
+  const want = -(1 + e) * vn, det = kn * kt - knt * knt;
   let j = det > 1e-12 ? (want * kt + vt * knt) / det : want / kn;
   let jt = det > 1e-12 ? (-vt * kn - want * knt) / det : 0;
   if (j <= 0 || Math.abs(jt) > friction * j) {
-    const sgn = vt > 0 ? -1 : 1;
+    // A normal impulse at an offset also changes tangential speed.
+    // Limit the impulse that would stick the two surfaces together,
+    // including that rotation, even for zero initial tangential speed.
+    const sgn = jt < 0 ? -1 : 1;
     const d = kn + sgn * friction * knt;
-    j = want / (d > kn * 0.4 ? d : kn * 0.4);
+    j = want / d;
     jt = sgn * friction * j;
   }
   _ciJ = j; _ciJt = jt;
+  // Normal work lost to deformation (J). Frictional heat on a long
+  // scrape shouldn't count as a head-on impact.
+  if (impact) impact.crush = -0.5 * j * vn * (1 - e);
 }
 
 // the car against something that doesn't move: contact at (px, py), normal (nx, ny) pointing at the car.
 // Returns the speed it hit with (m/s into the wall), 0 if it was moving away.
-export function hitWall(car, px, py, nx, ny, bounce = 0.18, friction = 0.22) {
+export function hitWall(car, px, py, nx, ny, bounce = 0.18, friction = 0.22, impact = null) {
   const c = Math.cos(car.yaw), s = Math.sin(car.yaw), vl = car.vl || 0;
   let wx = c * car.v - s * vl, wy = s * car.v + c * vl;
   const rx = px - car.x, ry = py - car.y, w = car.yr || 0;
@@ -376,7 +407,7 @@ export function hitWall(car, px, py, nx, ny, bounce = 0.18, friction = 0.22) {
   if (vn >= 0) return 0;
   const tx = -ny, ty = nx, vt = vpx * tx + vpy * ty;
   const rn = rx * ny - ry * nx, rt = rx * ty - ry * tx, m = 1 / CAR.mass, i = 1 / CAR.inertia;
-  solveImpulse(vn, vt, m + rn * rn * i, m + rt * rt * i, rn * rt * i, bounce, friction);
+  solveImpulse(vn, vt, m + rn * rn * i, m + rt * rt * i, rn * rt * i, bounce, friction, impact);
   const j = _ciJ, jt = _ciJt;
   wx += (j * nx + jt * tx) * m; wy += (j * ny + jt * ty) * m;
   car.yr = w + (rn * j + rt * jt) * i;
@@ -386,18 +417,24 @@ export function hitWall(car, px, py, nx, ny, bounce = 0.18, friction = 0.22) {
 
 // two cars touching at (px, py), normal (nx, ny) from A to B. Each car that is `mine` takes its half
 // of the exchange (a friend's car takes its own on its own screen). Returns the closing speed.
-export function hitCars(A, B, px, py, nx, ny, mineA = true, mineB = true, bounce = 0.24, friction = 0.16) {
+export function hitCars(A, B, px, py, nx, ny, mineA = true, mineB = true, bounce = 0.24, friction = 0.16, impact = null) {
   const ca = Math.cos(A.yaw), sa = Math.sin(A.yaw), vla = A.vl || 0;
   const cb = Math.cos(B.yaw), sb = Math.sin(B.yaw), vlb = B.vl || 0;
   let ax = ca * A.v - sa * vla, ay = sa * A.v + ca * vla;
   let bx = cb * B.v - sb * vlb, by = sb * B.v + cb * vlb;
-  const rax = px - A.x, ray = py - A.y, rbx = px - B.x, rby = py - B.y, wa = A.yr || 0, wb = B.yr || 0;
+  // The other screen applies its own half of the separation. Include
+  // that offset here so both owners compute the same moment arms.
+  const half = (impact?.depth || 0) * .5;
+  const rax = px - A.x + (mineA ? 0 : nx * half), ray = py - A.y + (mineA ? 0 : ny * half);
+  const rbx = px + (impact?.slideX || 0) - B.x - (mineB ? 0 : nx * half);
+  const rby = py + (impact?.slideY || 0) - B.y - (mineB ? 0 : ny * half);
+  const wa = A.yr || 0, wb = B.yr || 0;
   const rvx = bx - wb * rby - (ax - wa * ray), rvy = by + wb * rbx - (ay + wa * rax);
   const vn = rvx * nx + rvy * ny;
   if (vn >= 0) return 0;
   const tx = -ny, ty = nx, vt = rvx * tx + rvy * ty, m = 1 / CAR.mass, i = 1 / CAR.inertia;
   const ran = rax * ny - ray * nx, rbn = rbx * ny - rby * nx, rat = rax * ty - ray * tx, rbt = rbx * ty - rby * tx;
-  solveImpulse(vn, vt, 2 * m + (ran * ran + rbn * rbn) * i, 2 * m + (rat * rat + rbt * rbt) * i, (ran * rat + rbn * rbt) * i, bounce, friction);
+  solveImpulse(vn, vt, 2 * m + (ran * ran + rbn * rbn) * i, 2 * m + (rat * rat + rbt * rbt) * i, (ran * rat + rbn * rbt) * i, bounce, friction, impact);
   const j = _ciJ, jt = _ciJt;
   const ix = j * nx + jt * tx, iy = j * ny + jt * ty;
   if (mineA) { ax -= ix * m; ay -= iy * m; A.yr = wa - (ran * j + rat * jt) * i; A.v = ca * ax + sa * ay; A.vl = -sa * ax + ca * ay; }

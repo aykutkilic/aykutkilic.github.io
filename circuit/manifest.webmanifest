@@ -7,5 +7,16 @@
   "orientation": "any",
   "background_color": "#14244d",
   "theme_color": "#14244d",
+  "share_target": {
+    "action": "./share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": { "files": [{ "name": "pack", "accept": ["text/plain", ".txt"] }] }
+  },
+  "file_handlers": [{ "action": "./", "accept": { "text/plain": [".txt"] } }],
+  "shortcuts": [
+    { "name": "My circuits", "url": "./?go=circuits" },
+    { "name": "Recent files", "url": "./?go=files" }
+  ],
   "icons": [{ "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

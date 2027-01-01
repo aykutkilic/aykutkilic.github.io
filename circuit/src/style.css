@@ -10,6 +10,7 @@
   --night: #14244d;
   --glass: rgba(20, 36, 77, .78);            /* the plates that buttons and figures lie on, over the picture */
   --shadow: 0 4px 0 var(--ink);
+  --rf-bg: #fffaf0; --rf-text: #1b1b2f; --rf-accent: #2f7bff; --rf-ink: #fff;
   --r: 18px;
   --ed-top: 74px; --ed-bottom: 84px;         /* (how high the editor's bars are: main.js measures them) */
   font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Nunito", system-ui, sans-serif;

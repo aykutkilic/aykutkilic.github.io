@@ -12,15 +12,15 @@
 // never waits for the network); the host moves the computer cars and keeps
 // the race – start lights, positions, flags, the finish. `local` marks the
 // cars this screen moves.
-import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=86109f1.12311430';
-import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=86109f1.12311430';
-import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=86109f1.12311430';
-import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=86109f1.12311430';
-import { cityOf } from './places.js?v=86109f1.12311430';
-import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, downForce, steerReach, gripAccel } from './vehicle.js?v=86109f1.12311430';
-import { carContact, obstacleContact, wallShape, propShape, HALF_SPINE, RADIUS } from './contact.js?v=86109f1.12311430';
-import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=86109f1.12311430';
-import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=86109f1.12311430';
+import { bankLift, surfaceH, isSpan, RAIL, PARAPET, SHOULDER, nearest, pointAt, pointXY, wrap, gridSlot, ahead, pitRange, pitBays, pitSwing, PITS, STEP, HALF } from './track.js?v=228eb98.01010036';
+import { landOf, standH, groundH, waterAt, deckOf } from './terrain.js?v=228eb98.01010036';
+import { COMPOUNDS, AI_LEVELS, aidsOf, AI_AIDS, tyresOf, tankLaps, activeAero } from './rules.js?v=228eb98.01010036';
+import { weatherAt, airOf, roadGrip, tyreFor, turnsIn, isWet } from './weather.js?v=228eb98.01010036';
+import { cityOf } from './places.js?v=228eb98.01010036';
+import { CAR, G, PEAK_SLIP, drive, hitWall, hitCars, downForce, steerReach, assistedLock, gripAccel } from './vehicle.js?v=228eb98.01010036';
+import { carContact, obstacleContact, boundaryContact, wallShape, propShape, HALF_SPINE, RADIUS } from './contact.js?v=228eb98.01010036';
+import { racingLine, lineLat, speedProfile, straightZones, STRAIGHT } from './line.js?v=228eb98.01010036';
+import { decodeGround, groundAt, GROUND, footprint, rng } from './circuit.js?v=228eb98.01010036';
 
 export const DT = 1 / 60;
 export const TOP = 86;              // m/s: the car's top speed on its own power (~310 km/h)
@@ -774,7 +774,10 @@ function profileOf(race, car, k = 1, muVal = -1) {
 }
 
 // Deformation follows impact energy, with a dead band for light taps.
-const impactDamage = (speed) => Math.min(.55, (Math.max(0, speed - 6) / 65) ** 2);
+function impactDamage(joules) {
+  const equivalentSpeed = Math.sqrt(2 * joules / CAR.mass);
+  return Math.min(.55, (Math.max(0, equivalentSpeed - 6) / 65) ** 2);
+}
 
 // Full and High help catch a violent rotation after the impulse. Leave
 // linear momentum and the player's steering alone, even in Fun.
@@ -784,12 +787,14 @@ function catchSpin(race, car) {
 }
 
 // a hit of `hit` m/s against something solid: the noise, the damage, the marshals
-function crash(race, car, hit, x = car.x, y = car.y) {
+function crash(race, car, point, nx, ny, bounce, friction) {
+  const { x, y } = point;
+  const hit = hitWall(car, x, y, nx, ny, bounce, friction, point);
   if (hit > 4) catchSpin(race, car);
   if (hit > 6 && race.t - car.lastHit > 0.5) {
     car.lastHit = race.t;
     race.events.push({ type: 'bonk', car: car.id, power: hit, x, y });
-    if (race.rules.damage) car.damage = Math.min(1, car.damage + impactDamage(hit));
+    if (race.rules.damage) car.damage = Math.min(1, car.damage + impactDamage(point.crush));
     if (hit > 18) addYellow(race, car.i);
     if (hit > 40) incident(race, 'vsc');
   }
@@ -846,27 +851,41 @@ function moveCar(race, car, inp, dt, aids) {
     if (car.v > cap - 1.5) thr = Math.min(thr, car.v > cap ? 0 : 0.3);
     if (car.v > cap + 1) brk = Math.max(brk, clamp((car.v - cap) / 12, 0.12, race.sc.state === 'vsc' ? 0.45 : 0.9));
   }
+  // A keyboard often has both pedals held while changing from W to S.
+  if (aids.tc && brk > 0) thr *= 1 - clamp(brk * 2, 0, 1);
   // stopped with the brake held: reverse
-  const reverse = thr < 0.05 && brk > 0.5 && car.v < 0.5 && Math.abs(car.vl) < 1.5;
+  const reverse = (inp.thr || 0) < 0.05 && thr < 0.05 && brk > 0.5 && car.v < 0.5 && Math.abs(car.vl) < 1.5;
   // (with no electronics between the foot and the wheels, a key is a pedal pressed progressively:
   // it takes most of a second to reach the floor, and tapping it holds it part way)
-  car.thr += (thr - car.thr) * Math.min(1, dt * (thr < car.thr || aids.tc ? 14 : 2.2));
   car.brk += (brk - car.brk) * Math.min(1, dt * (brk < car.brk || aids.abs ? 18 : 3.5));
 
   // the wheel: its reach shrinks with speed, as the corner the tyres can hold opens out
   // (without the steering aid it turns well past that, and the fronts scrub)
   const ae = aeroOf(car), downK = ae.downK, dragK = ae.dragK;
   // (hands: quick at walking pace, and nobody throws the wheel from lock to lock at 300 km/h)
-  car.steer += (clamp(inp.steer, -1, 1) - car.steer) * Math.min(1, dt * (aids.steer ? 9 : 9 / (1 + Math.abs(car.v) / 25)));
-  let delta = car.steer * steerReach(Math.abs(car.v), mu, downK, aids.steer ? 1 : 1.15);
-  if (aids.steer && car.v > 8) {
+  const wheel = clamp(inp.steer, -1, 1);
+  // Cross the centre progressively on a reversal. Letting go should
+  // straighten the wheel promptly, even at the end of a fast straight.
+  let response = aids.steer ? 9 : 9 / (1 + Math.abs(car.v) / 25);
+  if (aids.rateControl) response = wheel === 0 ? 19 : wheel * car.steer < 0 ? 6 : 15;
+  else if (!aids.steer && wheel === 0) response = 12;
+  car.steer += (wheel - car.steer) * Math.min(1, dt * response);
+  let delta = aids.rateControl ? assistedLock(car, mu, downK)
+    : car.steer * steerReach(Math.abs(car.v), mu, downK, aids.steer ? 1 : 1.15);
+  if (aids.rateControl) {
+    // Ease off the accelerator as the driver asks for the whole grip in a corner.
+    if (car.v > 8) thr *= 1 - .85 * Math.abs(car.steer) ** 1.5;
+  } else if (aids.steer && car.v > 8) {
     // the rear is sliding: the front wheels turn the way the car is going (opposite lock)
     const slide = clamp((Math.abs(car.slipR) - PEAK_SLIP * 0.7) / (PEAK_SLIP * 0.6), 0, 1);
     if (slide > 0) delta = clamp(delta + Math.atan2(car.vl + CAR.front * car.yr, car.v) * 0.85 * slide, -CAR.steerLock, CAR.steerLock);
   }
 
+  car.thr += (thr - car.thr) * Math.min(1, dt * (thr < car.thr || aids.tc ? 14 : 2.2));
+
   // the car moves (vehicle.js)
   const px = car.x, py = car.y;
+  car.wheelAngle = delta;
   _ctl.delta = delta; _ctl.thr = car.thr; _ctl.brk = reverse ? 0 : car.brk; _ctl.reverse = reverse;
   _env.muL = gL; _env.muR = gR;
   _env.mu = mu; _env.crr = (rL + rR) * 0.5; _env.crrL = rL; _env.crrR = rR;
@@ -877,12 +896,9 @@ function moveCar(race, car, inp, dt, aids) {
   _env.extraPower = (boostOn ? 120e3 : 0) + (car.ot.active ? 90e3 : 0);
   _env.tc = aids.tc; _env.abs = aids.abs; _env.esc = aids.esc;
   drive(car, _ctl, _env, dt);
-  // the plot's edge is a wall
-  const edgeLim = HALF - 3;
-  if (car.x > edgeLim) { const o = car.x - edgeLim; car.x -= o; hitWall(car, car.x + 1, car.y, -1, 0); }
-  else if (car.x < -edgeLim) { const o = -car.x - edgeLim; car.x += o; hitWall(car, car.x - 1, car.y, 1, 0); }
-  if (car.y > edgeLim) { const o = car.y - edgeLim; car.y -= o; hitWall(car, car.x, car.y + 1, 0, -1); }
-  else if (car.y < -edgeLim) { const o = -car.y - edgeLim; car.y += o; hitWall(car, car.x, car.y - 1, 0, 1); }
+  // Plot edges and bridge rails use the same footprint as placed walls.
+  if (Math.abs(car.x) > HALF - CAR_R) boundary(race, car, -Math.sign(car.x), 0, HALF - Math.abs(car.x));
+  if (Math.abs(car.y) > HALF - CAR_R) boundary(race, car, 0, -Math.sign(car.y), HALF - Math.abs(car.y));
 
   // where on the road now (a car that cut across the grass onto another piece of road is on that one)
   let q = nearest(T, car.x, car.y, car.i, 6, _q1);
@@ -893,11 +909,10 @@ function moveCar(race, car, inp, dt, aids) {
   // up on a bridge's deck (by the car's own height: a car on the grass below is not): its rails are walls.
   // (Road over water is a deck too. There the land beside it is at the road's height, so only a car at the
   // rail from the road's side is held: one in the water beside the bridge is not pulled onto it.)
-  const onBridge = deckOf(race.terrain, T)[q.i] && car.h > T.h[q.i] - 1.5, railAt = T.width / 2 + RAIL - PARAPET - 0.95;
-  if (onBridge && Math.abs(q.lat) > railAt && (isSpan(T, q.i) || Math.abs(q.lat) < railAt + 2.5)) {
-    const side = Math.sign(q.lat), over = Math.abs(q.lat) - railAt, nx = -T.nx[q.i] * side, ny = -T.ny[q.i] * side;
-    car.x += nx * over; car.y += ny * over; q.lat = side * railAt;
-    crash(race, car, hitWall(car, car.x - nx * 0.95, car.y - ny * 0.95, nx, ny, 0.1, 0.25));
+  const onBridge = deckOf(race.terrain, T)[q.i] && car.h > T.h[q.i] - 1.5, railAt = T.width / 2 + RAIL - PARAPET;
+  if (onBridge && Math.abs(q.lat) > railAt - CAR_R && (isSpan(T, q.i) || Math.abs(q.lat) < railAt + 1.55)) {
+    const side = Math.sign(q.lat);
+    q.lat -= side * boundary(race, car, -T.nx[q.i] * side, -T.ny[q.i] * side, railAt - Math.abs(q.lat));
   }
   let d = q.dist - (car.lastDist ?? q.dist);
   if (d > T.length / 2) d -= T.length; else if (d < -T.length / 2) d += T.length;
@@ -911,7 +926,7 @@ function moveCar(race, car, inp, dt, aids) {
   if (!car.air && ground > car.h + 0.7 && ground - groundUnder(race, px, py, q.i, car.h) > 0.7) {
     const dx = px - car.x, dy = py - car.y, dl = Math.sqrt(dx * dx + dy * dy) || 1, nx = dx / dl, ny = dy / dl;
     car.x = px; car.y = py;
-    crash(race, car, hitWall(car, car.x - nx * 0.95, car.y - ny * 0.95, nx, ny, 0.1, 0.3));
+    crash(race, car, { x: car.x - nx * RADIUS, y: car.y - ny * RADIUS }, nx, ny, 0.1, 0.3);
   } else verticalMotion(race, car, ground, dt, downK);
   attitude(race, car);
 
@@ -1086,6 +1101,14 @@ export function attitude(race, car) {
 }
 
 // Static obstacles take none of the impulse or position correction.
+function boundary(race, car, nx, ny, clearance) {
+  const hit = boundaryContact(car, nx, ny, clearance);
+  if (!hit) return 0;
+  car.x += nx * hit.depth; car.y += ny * hit.depth;
+  crash(race, car, hit, nx, ny, .1, .25);
+  return hit.depth;
+}
+
 function collideWorld(race, car, oldX, oldY) {
   if (car.ghost > 0) return;
   const list = race.col.near(car.x, car.y);
@@ -1094,9 +1117,9 @@ function collideWorld(race, car, oldX, oldY) {
   for (const obstacle of list) {
     const hit = obstacleContact(car, obstacle, oldX, oldY, ax, ay);
     if (!hit) continue;
-    const { x, y, nx, ny, depth } = hit;
+    const { nx, ny, depth } = hit;
     car.x -= nx * depth; car.y -= ny * depth;
-    crash(race, car, hitWall(car, x, y, -nx, -ny), x, y);
+    crash(race, car, hit, -nx, -ny);
   }
 }
 
@@ -1113,7 +1136,12 @@ export function bumpCars(race) {
       if (B.ghost > 0 || B.respawn > 0 || B.pit.state) continue;
       if (Math.abs(A.h - B.h) > 3) continue; // one on a bridge, one under it
       const ddx = B.x - A.x, ddy = B.y - A.y;
-      if (ddx * ddx + ddy * ddy > lim2) continue;
+      if (ddx * ddx + ddy * ddy > lim2) {
+        // A fast crossing can finish outside the bounding circles.
+        const vx = (B.travelX || 0) - (A.travelX || 0), vy = (B.travelY || 0) - (A.travelY || 0);
+        const t = clamp((ddx * vx + ddy * vy) / (vx * vx + vy * vy || 1), 0, 1);
+        if ((ddx - vx * t) ** 2 + (ddy - vy * t) ** 2 > lim2) continue;
+      }
       const hit = carContact(A, B);
       if (!hit) continue;
       const { nx, ny, depth: pen, x: px, y: py } = hit;
@@ -1121,7 +1149,7 @@ export function bumpCars(race) {
       const ka = A.local ? 0.5 : 0, kb = B.local ? 0.5 : 0;
       A.x -= nx * pen * ka; A.y -= ny * pen * ka;
       B.x += nx * pen * kb; B.y += ny * pen * kb;
-      const rel = hitCars(A, B, px, py, nx, ny, A.local, B.local);
+      const rel = hitCars(A, B, px, py, nx, ny, A.local, B.local, undefined, undefined, hit);
       if (rel <= 4) continue;
       catchSpin(race, A); catchSpin(race, B);
       // Cool down each pair separately. A chain reaction may involve
@@ -1131,7 +1159,7 @@ export function bumpCars(race) {
       times.set(B.id, race.t);
       race.events.push({ type: 'bump', car: A.id, other: B.id, power: rel, x: px, y: py });
       if (race.rules.damage) {
-        const loss = impactDamage(rel * .65);
+        const loss = impactDamage(hit.crush * .5);
         if (A.local) A.damage = Math.min(1, A.damage + loss);
         if (B.local) B.damage = Math.min(1, B.damage + loss);
       }
@@ -1146,7 +1174,7 @@ function placeOnTrack(race, car) {
   const p = pointAt(T, f, 0);
   car.x = p.x; car.y = p.y; car.h = p.h; car.yaw = Math.atan2(p.ty, p.tx); car.air = false; car.vh = 0;
   car.stuck = car.wrong = car.axF = car.ayF = car.slipF = car.slipR = 0;
-  car.v = 14; car.vl = 0; car.yr = 0; car.gear = 0; car.gn = GRAV; car.spin = 0; car.steer = 0;
+  car.v = 14; car.vl = 0; car.yr = 0; car.gear = 0; car.gn = GRAV; car.spin = 0; car.steer = car.wheelAngle = 0;
   car.lastDist = T.s[f]; car.i = f;
   race.events.push({ type: 'respawn', car: car.id });
 }
@@ -1225,7 +1253,12 @@ function pitDrive(race, car, dt) {
       const horizon = 1.3, speed = Math.max(0, o.v);
       const travel = speed * horizon + (o.pit.state === 'out'
         ? Math.min(.5 * 13 * horizon ** 2, Math.max(0, T.pit.speed - speed) * horizon) : 0);
-      return gap < 10 && gap > -8 - travel;
+      if (gap >= 10 || gap <= -8 - travel) return false;
+      // A team-mate queuing for this very box cannot move until we
+      // clear it. Cars behind that queue cannot accelerate through it.
+      const queued = race.cars.some((q) => q.pit.state === 'in' && q.pit.box === st.box
+        && along(q) >= along(o) && along(q) <= into - 6);
+      return !queued;
     });
     if (st.t > work && !st.hold) {
       car.tyre.c = car.tyre.next || car.tyre.c; car.tyre.wear = 0; car.damage = 0; st.stops++;
@@ -1252,7 +1285,7 @@ function pitDrive(race, car, dt) {
   car.prog += d;
   const mp = car.prog % T.length; car._lapProg = mp < 0 ? mp + T.length : mp;
   car.lastDist = T.s[ni] + car.fracI * STEP;
-  car.x = p.x; car.y = p.y; car.h = p.h; car.i = ni; car.lat = lat; car.steer *= 0.9;
+  car.x = p.x; car.y = p.y; car.h = p.h; car.i = ni; car.lat = lat; car.steer *= 0.9; car.wheelAngle = 0;
   car.vl = 0; car.yr = 0; car.gear = 1; car.rpm = CAR.idle + car.v * 180; car.air = false; car.vh = 0;
   car.surface = 'road';
 }
@@ -1437,12 +1470,15 @@ function assisted(race, car, inp, aids) {
   out.boost = !!inp.boost; out.ot = !!inp.ot; out.sm = !!inp.sm; out.modes = !!inp.modes;
   const r = race.rules;
   if (r.autoThrottle) out.thr = inp.brk > 0.1 ? 0 : 1;
-  if (!aids.brake && !aids.follow && !aids.keep) return out;
+  // If Fun is switched to Medium its auto gas would otherwise keep the
+  // pedal floored into hairpins. Let the speed plan work the pedals only.
+  const autoPedals = aids.brake || (aids.rateControl && r.autoThrottle);
+  if (!autoPedals && !aids.follow && !aids.keep) return out;
   const { T } = race;
   const mu = tyreMu(race, car), downK = aeroOf(car).downK;
   const look = 7 + Math.abs(car.v) * 0.32, room = T.width / 2 - 1.7;
   let P = null, lookLat = NaN;
-  if (aids.brake && car.v > 3) {
+  if (autoPedals && car.v > 3) {
     // brakes for the corner ahead (a little early: some of the grip kept in hand; earlier still off the racing
     // line, where the corner is tighter), and no throttle while it does
     const L = T.line || racingLine(T);

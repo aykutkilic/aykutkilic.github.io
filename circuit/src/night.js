@@ -4,9 +4,9 @@
 // cars, the barriers, the people, the trees. So a car is lit from above and from the side as it goes by, its paint
 // catches the lamp, and a wet road shines under it, for the price of one look into a picture. By day it is one
 // question more in each shader, and the picture is as it was.
-import { THREE } from './gfx.js?v=86109f1.12311430';
-import { FIELD, lampField } from './lamplight.js?v=86109f1.12311430';
-import { PLOT } from './track.js?v=86109f1.12311430';
+import { THREE } from './gfx.js?v=228eb98.01010036';
+import { FIELD, lampField } from './lamplight.js?v=228eb98.01010036';
+import { PLOT } from './track.js?v=228eb98.01010036';
 
 const WARM = new THREE.Color().setRGB(1, 0.9, 0.74);
 const tex = new THREE.DataTexture(new Uint16Array(FIELD * FIELD * 4), FIELD, FIELD, THREE.RGBAFormat, THREE.HalfFloatType);

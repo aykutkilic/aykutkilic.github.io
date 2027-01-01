@@ -1,32 +1,33 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=86109f1.12311430';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=86109f1.12311430';
-import { Globe } from './globe.js?v=86109f1.12311430';
-import { World } from './world.js?v=86109f1.12311430';
-import { Post } from './post.js?v=86109f1.12311430';
-import { Editor } from './editor.js?v=86109f1.12311430';
-import { Racer } from './racer.js?v=86109f1.12311430';
-import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=86109f1.12311430';
-import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=86109f1.12311430';
-import { XR } from './xr.js?v=86109f1.12311430';
-import { CITIES, flagOf } from './cities.js?v=86109f1.12311430';
-import { cityOf } from './places.js?v=86109f1.12311430';
-import { attachCitySearch, cityArea } from './city-search.js?v=86109f1.12311430';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, buildable, SHAPES, LOGO_ICONS } from './circuit.js?v=86109f1.12311430';
-import { makePack, openPack, isLocked, canLock, packCode, fromCode, packFile, fromFile, fileName, nameFromFile, PackError, MAX_FILE, PASS_MIN, PASS_MAX } from './pack.js?v=86109f1.12311430';
-import { DEPTH, MAX_PACKS, keyOf, dirOf, nameOf, inside, inDir, packsOf, look, allIn, canMove, carried } from './folders.js?v=86109f1.12311430';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=86109f1.12311430';
-import { PIECES, build, fitToPlot, centreline } from './track.js?v=86109f1.12311430';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=86109f1.12311430';
+import { THREE, drawLogo } from './gfx.js?v=228eb98.01010036';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=228eb98.01010036';
+import { Globe } from './globe.js?v=228eb98.01010036';
+import { World } from './world.js?v=228eb98.01010036';
+import { Post } from './post.js?v=228eb98.01010036';
+import { Editor } from './editor.js?v=228eb98.01010036';
+import { Racer } from './racer.js?v=228eb98.01010036';
+import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=228eb98.01010036';
+import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=228eb98.01010036';
+import { XR } from './xr.js?v=228eb98.01010036';
+import { CITIES, flagOf } from './cities.js?v=228eb98.01010036';
+import { cityOf } from './places.js?v=228eb98.01010036';
+import { attachCitySearch, cityArea } from './city-search.js?v=228eb98.01010036';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, buildable, SHAPES, LOGO_ICONS } from './circuit.js?v=228eb98.01010036';
+import { makePack, openPack, isLocked, canLock, packCode, fromCode, packFile, fromFile, fileName, nameFromFile, PackError, MAX_FILE, PASS_MIN, PASS_MAX } from './pack.js?v=228eb98.01010036';
+import { DEPTH, MAX_PACKS, keyOf, dirOf, nameOf, inside, inDir, packsOf, look, allIn, canMove, carried } from './folders.js?v=228eb98.01010036';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=228eb98.01010036';
+import { PIECES, build, fitToPlot, centreline } from './track.js?v=228eb98.01010036';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=228eb98.01010036';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=86109f1.12311430';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=86109f1.12311430';
-import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=86109f1.12311430';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=86109f1.12311430';
-import { initAppInfo } from './appinfo.js?v=86109f1.12311430';
-import { LogoPad } from './logo.js?v=86109f1.12311430';
-import { allSaves, changeSaves, newestOf } from './store.js?v=86109f1.12311430';
+import { PROP_ICONS } from './props.js?v=228eb98.01010036';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=228eb98.01010036';
+import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=228eb98.01010036';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=228eb98.01010036';
+import { initAppInfo } from './appinfo.js?v=228eb98.01010036';
+import { LogoPad } from './logo.js?v=228eb98.01010036';
+import { allSaves, changeSaves, newestOf } from './store.js?v=228eb98.01010036';
+import { recentFiles } from './recent-files.js?v=228eb98.01010036';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -103,12 +104,15 @@ const tierTop = () => { const [v, at] = String(keep.get('cm-tier-top') || '').sp
 function watchSpeed(dt) {
   if (fixed !== null) return;
   perf.warm += dt;
-  if (perf.warm < 4) return; // shaders compiling, the start
+  // Use the grid to find sustained low frame rates before the green
+  // light. Ignore the first few frames and keep manual choices fixed.
+  const grid = racer.race.phase === 'grid' || racer.race.phase === 'lights';
+  if (perf.warm < .35) return;
   perf.t += dt; perf.frames++;
-  if (perf.t < 3) return;
+  if (perf.t < (grid ? 1 : 3)) return;
   const fps = perf.frames / perf.t;
   perf.t = 0; perf.frames = 0;
-  if (fps < 38 && tier > 0) {
+  if (fps < (grid ? 34 : 38) && tier > 0) {
     tier--; applyTier(); perf.good = 0;
     keep.set('cm-tier', tier);
     // (the level above was tried and was too much: it is not tried again for a week)
@@ -117,6 +121,7 @@ function watchSpeed(dt) {
   }
   // A slow moment is not for ever: after half a minute of running freely below the top, the level above is
   // tried, once a visit.
+  if (grid) return;
   if (fps > 55 && !perf.tried && tier < tierTop()) {
     perf.good += 3;
     if (perf.good >= 30) { perf.tried = true; tier++; applyTier(); keep.set('cm-tier', tier); perf.warm = 2; }
@@ -551,7 +556,7 @@ async function showSaves() {
     }).join('')}${here.saves.map((s) => `<div class="save-item">${tick(s.id)}
       <button class="nm" data-open="${esc(s.id)}">${ROAD_PIC.replace('class', `data-of="${esc(s.id)}" class`)}<span>${esc(s.name || t('untitled'))}<small>${cityLine(s, new Date(s.updated).toLocaleDateString(getLang()))}</small></span></button>
       <button class="icon" data-share="${esc(s.id)}" data-tt="share">📤</button><button class="icon" data-del="${esc(s.id)}" data-tt="delete">🗑️</button></div>`).join('')}${rows ? '' : `<p>${esc(dir.length ? t('packEmpty', { a: t('move') }) : t('noCircuits'))}</p>`}</div>
-    <div class="row"><button class="big go" id="sv-share"></button><button class="big" id="sv-move">📁 <span data-t="move"></span></button>${dir.length ? '' : '<button class="big" id="sv-pack">📦 <span data-t="openPack"></span></button>'}<button class="big" data-close data-t="close"></button></div>`, (b, close) => {
+    <div class="row"><button class="big go" id="sv-share"></button><button class="big" id="sv-move">📁 <span data-t="move"></span></button>${dir.length ? '' : '<button class="big" id="sv-pack">📦 <span data-t="openPack"></span></button><button class="big" id="sv-recent">🕘 <span data-t="rf_title"></span></button>'}<button class="big" data-close data-t="close"></button></div>`, (b, close) => {
     const find = (id) => readSaves().find((q) => q.id === id);
     const share = async (list, name = '', from = dir) => {
       const got = (await Promise.all(list.map(async (s) => ({ c: await openSave(s), dir: dirOf(s).slice(from.length) })))).filter((x) => x.c);
@@ -579,7 +584,8 @@ async function showSaves() {
     $('#sv-move', b).addEventListener('click', () => showMove(pickedPacks(), here.saves.filter((s) => picked.has(s.id)).map((s) => s.id)));
     $('#sv-new', b)?.addEventListener('click', () => askPack('newPack', '', dir, (d) => { _packs = packsOf([], [..._packs, d]); keep.set('cm-packs', JSON.stringify(_packs)); into(d); }));
     $('#sv-name', b)?.addEventListener('click', () => askPack('renamePack', nameOf(dir), dir.slice(0, -1), (d) => { inPack = d; refile((s, x) => carried(x, dir, d), (x) => carried(x, dir, d)); showSaves(); }));
-    $('#sv-pack', b)?.addEventListener('click', pickPack);
+    $('#sv-pack', b)?.addEventListener('click', () => pickPack());
+    $('#sv-recent', b)?.addEventListener('click', () => { close(); recent.show(); });
     $$('[data-up]', b).forEach((x) => x.addEventListener('click', () => into(dir.slice(0, +x.dataset.up))));
     $$('[data-into]', b).forEach((x) => x.addEventListener('click', () => into(packAt(x.dataset.into))));
     $$('[data-share]', b).forEach((x) => x.addEventListener('click', () => { const s = find(x.dataset.share); if (s) share([s]); }));
@@ -696,12 +702,7 @@ function showShare(of, name = '', lost = 0) {
     pass?.addEventListener('input', () => { job++; made = null; btns.forEach((x) => { x.disabled = true; }); clearTimeout(timer); timer = setTimeout(make, 350); });
     const send = (data, otherwise) => navigator.share(data).catch((e) => { if (e.name !== 'AbortError') otherwise(); });
     const copy = async () => { const { url } = made; try { await navigator.clipboard.writeText(url); toast(t('linkCopied') + ' 🔗'); } catch { prompt('', url); } };
-    const save = () => {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(made.file); a.download = made.file.name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    };
+    const save = () => { const { file } = made; recent.save(file, file.name, { keep: true, types: PACK_TYPES }).catch((e) => { console.warn(e); toast(t('rf_failed')); }); };
     const press = (id, f) => $(id, b)?.addEventListener('click', () => { if (made) f(); else if (pass) { pass.focus(); note.scrollIntoView({ block: 'nearest' }); } });
     press('#sh-send', () => send({ title, url: made.url }, copy));
     press('#sh-copy', copy);
@@ -713,11 +714,58 @@ function showShare(of, name = '', lost = 0) {
 
 const packInput = Object.assign(document.createElement('input'), { type: 'file', accept: '.txt,text/plain' });
 packInput.addEventListener('change', () => { const f = packInput.files[0]; packInput.value = ''; if (f) takeFile(f); });
-const pickPack = () => packInput.click();
+const PACK_TYPES = [{ description: 'Circuit Maker', accept: { 'text/plain': ['.txt'] } }];
+// (from: where the dialog begins, 'downloads'…; '': where it was the last time)
+async function pickPack(from = '') {
+  if (!window.showOpenFilePicker) { packInput.click(); return; }
+  try {
+    const [h] = await showOpenFilePicker({ types: PACK_TYPES, ...(from ? { startIn: from } : { id: 'packs' }) });
+    await takeFile(await h.getFile(), h);
+  } catch (e) { if (e.name !== 'AbortError') packInput.click(); }
+}
+// The pack files opened and saved here, to find them again (recent-files.js). A small copy of each is kept, for the
+// browsers that cannot open a file a second time by themselves.
+const WORDS = { close: 'close', cancel: 'cancel', ok: 'ok', place_downloads: 'rf_downloads' };
+const recent = recentFiles({
+  app: 'circuit', say: toast, places: ['files', 'downloads', 'desktop', 'documents'],
+  text: (k) => { const key = WORDS[k] || 'rf_' + k, s = t(key); return s === key ? undefined : s; },
+  choose: (from) => pickPack(from === 'files' ? '' : from),
+  open: ({ file, handle }) => takeFile(file, handle),
+});
 // (or dropped on the page; whatever else is dropped does not take the page away from the game)
 addEventListener('dragover', (e) => e.preventDefault());
-addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f && screen !== 'race') takeFile(f); });
-const takeFile = (f) => takePack(async () => { if (f.size > MAX_FILE) throw new PackError('big'); return fromFile(await f.text()); }, nameFromFile(f.name));
+addEventListener('drop', async (e) => {
+  e.preventDefault();
+  const f = e.dataTransfer?.files[0];
+  if (!f || screen === 'race') return;
+  // (its handle can be asked for only now)
+  const h = [...e.dataTransfer.items].find((i) => i.kind === 'file')?.getAsFileSystemHandle?.();
+  takeFile(f, await h?.catch(() => null));
+});
+// (only what really is a pack gets on the list of files)
+const takeFile = (f, handle) => takePack(async () => {
+  if (f.size > MAX_FILE) throw new PackError('big');
+  const bytes = fromFile(await f.text());
+  recent.opened({ name: f.name, size: f.size, handle: handle?.kind === 'file' ? handle : undefined, copy: new Blob([f], { type: 'text/plain' }) });
+  return bytes;
+}, nameFromFile(f.name));
+addEventListener('keydown', (e) => {
+  if (screen !== 'home' || busyN || !(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== 'o' || document.querySelector('dialog[open]')) return;
+  e.preventDefault();
+  $('#modal').hidden = true;
+  if (e.shiftKey) recent.show(); else pickPack();
+});
+// A file shared to the installed game (sw.js keeps it until now), one opened with it, and the shortcuts of its icon.
+async function fromOutside() {
+  const q = new URLSearchParams(location.search), go = q.get('go');
+  if (q.has('shared') || go) { q.delete('shared'); q.delete('go'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash); }
+  window.launchQueue?.setConsumer(async ({ files }) => { if (files?.[0] && screen !== 'race') takeFile(await files[0].getFile(), files[0]); });
+  try {
+    const kept = await caches.open('shared-circuit'), [key] = await kept.keys();
+    if (key) { const r = await kept.match(key), name = decodeURIComponent(r.headers.get('X-Name') || '') || 'circuits.txt'; await kept.delete(key); takeFile(new File([await r.blob()], name, { type: 'text/plain' })); return; }
+  } catch { /* no cache here: nothing was shared */ }
+  if (go === 'circuits') showSaves(); else if (go === 'files') recent.show();
+}
 
 // What a friend sent. It is shown first: nothing goes into the list until it is asked for.
 async function takePack(read, called = '') {
@@ -809,7 +857,7 @@ function show(name) {
   editor.active = name === 'editor';
   world.setLook(name === 'race' ? 'race' : 'build');
   renderer.toneMapping = name === 'home' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-  perf.warm = 0;
+  perf.warm = perf.t = perf.frames = 0;
   if (name !== 'race') {
     silence();
     if (post) post.dispose();
@@ -1337,6 +1385,36 @@ function raceable() {
   return true;
 }
 
+function renderRace() {
+  if (post && TIERS[tier].post && post.on !== false) {
+    post.floodlit = world.air ? world.air.lamps : 0;
+    post.bloom = 0.05 + 0.4 * post.floodlit;
+    post.render(world.scene, world.camera, world.roadMesh, world.air?.wet || 0);
+  } else renderer.render(world.scene, world.camera);
+}
+
+// Compiling materials alone misses shadow passes, texture uploads and
+// post-processing targets. Draw the actual grid under the loading screen
+// without ticking the simulation. A guest follows the host's clock.
+async function prepareGrid(host = null) {
+  const race = racer.race;
+  const currentGrid = () => race && screen === 'race' && racer.race === race && (!host || room === host);
+  const guest = racer.net && !host;
+  if (!xr.on) {
+    if (!guest) await warm();
+    if (!currentGrid()) return;
+    racer.draw(0);
+    renderRace();
+    await twoFrames();
+  }
+  if (guest || !currentGrid()) return;
+  setTimeout(() => {
+    if (!currentGrid() || race.phase !== 'grid' || (host && !host.isHost)) return;
+    startLights(race);
+    if (host) host.lights();
+  }, host ? 2500 : 1500);
+}
+
 function startRace(net = null) {
   const c = current.circuit;
   if (!raceable()) return;
@@ -1348,7 +1426,7 @@ function startRace(net = null) {
   busy('busy_race', async () => {
     show('race');
     racer.start(c, [me], { seed: (Math.random() * 1e9) | 0, localId: 'me', aiNames: readRivals() });
-    await warm();
+    await prepareGrid();
   });
 }
 
@@ -1462,7 +1540,7 @@ function setupRoom(r) {
       racer.net = { isHost: false };
       busy('busy_race', () => {
         show('race');
-        racer.start(current.circuit, players, { seed: m.seed, host: false, localId: r.id, autoLights: false, aiNames: cleanAiNames(m.aiNames) });
+        racer.start(current.circuit, players, { seed: m.seed, host: false, localId: r.id, aiNames: cleanAiNames(m.aiNames) });
         if (m.late && racer.race) {
           const race = racer.race;
           if (m.phase === 'race') { race.phase = 'race'; race.lit = 0; race.lightsT = race.goAt; race.raceT0 = race.t; } else startLights(race);
@@ -1471,6 +1549,7 @@ function setupRoom(r) {
           me.local = false; me.remote = null; me.netErr = null; me.bot = true;
           r.found();
         } else editToast();
+        return prepareGrid();
       });
     };
     r.on.lights = () => { if (racer.race && racer.net) startLights(racer.race); };
@@ -1915,10 +1994,10 @@ function roomStart() {
     racer.net = { isHost: true };
     busy('busy_race', () => {
       show('race');
-      racer.start(c, players.map((p) => ({ ...p, local: p.id === room.id })), { seed, host: true, localId: room.id, autoLights: false, aiNames });
+      racer.start(c, players.map((p) => ({ ...p, local: p.id === room.id })), { seed, host: true, localId: room.id, aiNames });
       editToast();
+      return prepareGrid(room);
     });
-    setTimeout(() => { if (racer.race) { startLights(racer.race); room.lights(); } }, 2500);
     racer.raceDoneSent = false;
   });
 }
@@ -1996,8 +2075,7 @@ renderer.setAnimationLoop((now) => {
       room.tick(dt, racer.race);
       if (room.isHost && racer.race.phase === 'done' && !racer.raceDoneSent) { racer.raceDoneSent = true; room.done(); }
     }
-    if (post && TIERS[tier].post && post.on !== false) { post.floodlit = world.air ? world.air.lamps : 0; post.bloom = 0.05 + 0.4 * post.floodlit; post.render(world.scene, world.camera, world.roadMesh, world.air?.wet || 0); }
-    else renderer.render(world.scene, world.camera);
+    renderRace();
   }
 });
 
@@ -2048,6 +2126,7 @@ async function fromAddress() {
   const linked = /^#(room|c|p)=/.test(location.hash);
   await savesReady;
   await fromAddress();
+  fromOutside();
   addEventListener('hashchange', fromAddress);
   warmSoon().catch(() => {});
   if (!linked && !room) { const s = savedRoom(); if (s && !(await inOtherTab(s))) resumeRoom(s); }

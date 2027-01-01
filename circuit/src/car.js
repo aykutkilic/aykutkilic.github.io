@@ -15,9 +15,10 @@
 // each car where its pieces are. The body sits on the wheels on springs
 // (chassis): it rolls, dives, squats and rides the kerbs while the wheels stay
 // on the road.
-import { THREE, drawLogo } from './gfx.js?v=86109f1.12311430';
-import { haloMat, haloSheet } from './night.js?v=86109f1.12311430';
-import { carbon, rim, rimBlur } from './textures.js?v=86109f1.12311430';
+import { CAR } from './vehicle.js?v=228eb98.01010036';
+import { THREE, drawLogo } from './gfx.js?v=228eb98.01010036';
+import { haloMat, haloSheet } from './night.js?v=228eb98.01010036';
+import { carbon, rim, rimBlur } from './textures.js?v=228eb98.01010036';
 
 export const WHEEL_R = 0.36;
 
@@ -796,9 +797,12 @@ export function updateCar(m, car, dt, interp = null) {
   m.spinA = (m.spinA + (v / WHEEL_R) * dt) % (Math.PI * 2);
   const arc = (Math.abs(v) / WHEEL_R) * Math.max(dt, 1 / 120);
   m.blur = clamp((arc - 0.25) / 0.6, 0, 1);
+  // The single-track model gives the centre angle. At a common turn
+  // centre the inner front wheel needs more lock than the outer one.
+  const curvature = Math.tan(car.local && car.wheelAngle != null ? car.wheelAngle : steer * .35) / CAR.wheelbase;
   for (const w of m.wheels) {
     w.w.rotation.z = -m.spinA;
-    w.pivot.rotation.y = w.front ? -steer * 0.35 : 0;
+    w.pivot.rotation.y = w.front ? -Math.atan2(CAR.wheelbase * curvature, 1 - w.pivot.position.z * curvature) : 0;
   }
   // (the rear wing's flap: open with DRS, laid flat in straight mode)
   m.flap.rotation.z = Math.max(car.drs ? 0.5 : 0, (car.aero || 0) * 0.5);

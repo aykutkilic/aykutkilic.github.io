@@ -1,7 +1,27 @@
 {
   "app": "Circuit Maker",
-  "upTo": "ec0733792b0e73110ea8e9f06fcf7f1870a5aae5",
+  "upTo": "92ccf80e3edfc42565e333c6fea7baf09aa6dd7f",
   "entries": [
+    {
+      "date": "2027-01-01",
+      "at": "2027-01-01T00:33:42.000Z",
+      "commit": "92ccf80e3edfc42565e333c6fea7baf09aa6dd7f",
+      "features": [
+        "Hold Q to look left or E to look right in any driving view. Release the key to face forward again."
+      ],
+      "changes": [
+        "Use Shift for Overtake and F for S mode.",
+        "On Medium, auto gas slows for corners and traffic. With auto gas off, you still control braking."
+      ],
+      "improvements": [
+        "Medium steering responds faster and catches slides sooner. Braking and cornering account for grip under each side of the car.",
+        "Glancing hits, rail impacts and crash damage now depend on where and how hard the cars make contact.",
+        "The starting grid draws before the lights begin, and automatic graphics can adjust during the countdown."
+      ],
+      "fixes": [
+        "Fixed a blocked pit exit that could send a car into traffic."
+      ]
+    },
     {
       "date": "2026-12-31",
       "at": "2026-12-31T14:30:33.328Z",

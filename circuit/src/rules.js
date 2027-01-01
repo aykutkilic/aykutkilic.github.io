@@ -1,7 +1,7 @@
 // Race rules: data, not code. A preset fills every field; the player (or the
 // room's host) can change any of them afterwards. The sim reads only these.
 
-import { SEASONS } from './weather.js?v=86109f1.12311430';
+import { SEASONS } from './weather.js?v=228eb98.01010036';
 
 export const COMPOUNDS = {
   soft: { grip: 1.07, wear: 1.6, color: '#ff3b3b', top: 1.0 },
@@ -78,6 +78,7 @@ export const COLLISIONS = ['bumper', 'ghost'];
 // Driving aids, from a six-year-old's first race to none at all. The car is the same car at every
 // level (same tyres, same engine): the aids are the ones real cars have had, doing part of the driving.
 //   steer   the steering never asks the front tyres for more than they can give, and turns into a slide
+//   rateControl  tracks the driver's turn request, easing off the gas near the grip limit
 //   follow  the car follows the racing line; the wheel only moves it across the road
 //   keep    nearing the edge of the road, the wheel is turned back (lane keeping)
 //   brake   brakes by itself for the corner ahead, to `pace` of the grip there is (the more help,
@@ -92,7 +93,7 @@ export const ASSISTS = ['full', 'high', 'medium', 'low', 'off'];
 const AIDS = {
   full: { steer: true, follow: true, keep: true, brake: true, pace: 0.86, abs: true, tc: true, esc: true, line: 2, pit: true, modes: true },
   high: { steer: true, follow: false, keep: true, brake: true, pace: 0.92, abs: true, tc: true, esc: true, line: 2, pit: true, modes: true },
-  medium: { steer: true, follow: false, keep: false, brake: false, abs: true, tc: true, esc: true, line: 2 },
+  medium: { steer: true, rateControl: true, follow: false, keep: false, brake: false, abs: true, tc: true, esc: true, line: 2 },
   low: { steer: false, follow: false, keep: false, brake: false, abs: true, tc: true, esc: false, line: 1 },
   off: { steer: false, follow: false, keep: false, brake: false, abs: false, tc: false, esc: false, line: 0 },
 };

@@ -1,36 +1,36 @@
 // Racing on the circuit: the cars on screen, the camera behind yours, the
 // buttons a child presses (or tilting the phone, a keyboard, a gamepad, the
 // headset's controllers), the HUD, the minimap and the results.
-import { THREE } from './gfx.js?v=86109f1.12311430';
-import { boatsOffRoad } from './circuit.js?v=86109f1.12311430';
-import { landOf } from './terrain.js?v=86109f1.12311430';
-import { makeRace, step, startLights, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=86109f1.12311430';
-import { RaceStats } from './stats.js?v=86109f1.12311430';
-import { whiteOf } from './textures.js?v=86109f1.12311430';
-import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R, Fleet } from './car.js?v=86109f1.12311430';
-import { PitCrew } from './pitcrew.js?v=86109f1.12311430';
-import { Particles, SkidMarks } from './fx.js?v=86109f1.12311430';
-import { Mirrors } from './mirror.js?v=86109f1.12311430';
-import { PEAK_SLIP } from './vehicle.js?v=86109f1.12311430';
+import { THREE } from './gfx.js?v=228eb98.01010036';
+import { boatsOffRoad } from './circuit.js?v=228eb98.01010036';
+import { landOf } from './terrain.js?v=228eb98.01010036';
+import { makeRace, step, standings, scSample, attitude, groundUnder, DT, NO_INPUT, tyreMu, ticksDue, shownAt, keepPose, showPose, truePose, followRemote, botDrive, takeBack } from './sim.js?v=228eb98.01010036';
+import { RaceStats } from './stats.js?v=228eb98.01010036';
+import { whiteOf } from './textures.js?v=228eb98.01010036';
+import { carModel, updateCar, setTyreColor, shadowMat, WHEEL_R, Fleet } from './car.js?v=228eb98.01010036';
+import { PitCrew } from './pitcrew.js?v=228eb98.01010036';
+import { Particles, SkidMarks } from './fx.js?v=228eb98.01010036';
+import { Mirrors } from './mirror.js?v=228eb98.01010036';
+import { PEAK_SLIP } from './vehicle.js?v=228eb98.01010036';
 const WX_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️' };
 const SK_UP = new THREE.Vector3(), SK_SIDE = new THREE.Vector3(), SK_P = new THREE.Vector3();
-import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=86109f1.12311430';
-import { racingLine, speedProfile } from './line.js?v=86109f1.12311430';
-import { t, applyDom } from './i18n.js?v=86109f1.12311430';
-import { unpackCar } from './net.js?v=86109f1.12311430';
+import { COMPOUNDS, aidsOf, tyresOf, pitsOpen, activeAero } from './rules.js?v=228eb98.01010036';
+import { racingLine, speedProfile } from './line.js?v=228eb98.01010036';
+import { t, applyDom } from './i18n.js?v=228eb98.01010036';
+import { unpackCar } from './net.js?v=228eb98.01010036';
 // what of a car keepTrack keeps
 const TRACKED = ['x', 'y', 'h', 'yaw', 'v', 'vl', 'yr', 'steer', 'prog', 'lap', 'i', 'lat', 'lapStart', 'best', 'spin', 'respawn', 'ghost'];
-import { CAR } from './vehicle.js?v=86109f1.12311430';
-import { sfx, engineSound, othersSound, tyreSound, silence, unlock, setMuted, isMuted } from './audio.js?v=86109f1.12311430';
-import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=86109f1.12311430';
-import { safetyCarModel } from './safetycar.js?v=86109f1.12311430';
+import { CAR } from './vehicle.js?v=228eb98.01010036';
+import { sfx, engineSound, othersSound, tyreSound, silence, unlock, setMuted, isMuted } from './audio.js?v=228eb98.01010036';
+import { ahead, pointAt, bankLift, pitRange, surfaceH, nearest, STEP } from './track.js?v=228eb98.01010036';
+import { safetyCarModel } from './safetycar.js?v=228eb98.01010036';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // three letters for the tower, as broadcasts write drivers' names
 const code = (name) => (String(name || '').normalize('NFD').replace(/[^\p{L}]/gu, '').toUpperCase().slice(0, 3) || '???').replace(/[<>&]/g, '');
 const fmt = (s) => { if (!s && s !== 0) return '–'; const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r < 10 ? '0' : ''}${r.toFixed(2)}`; };
 const LINE_N = 70; // pieces of racing line shown ahead of the car (4 m each)
-const DRIVE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE', 'KeyQ']);
+const DRIVE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE', 'KeyQ', 'KeyF', 'ShiftLeft', 'ShiftRight']);
 const HELMETS = ['#ffd23b', '#ffffff', '#ff8a00', '#22c55e', '#2f7bff', '#ff5fb7'];
 const CAM_MODES = [[-7.2, 2.15, 9, 1.0], [-15, 5, 16, 1.2], [-0.32, 1.16, 30, 0.75]];
 
@@ -139,6 +139,7 @@ export class Racer {
     this.mirrors.fit(this.models.get(this.me.id));
     this.mirrors.show(false);
     this.camMode = 0;
+    this.glance = this.pitView = this.clock.acc = 0;
     this.finishedShown = false;
     this.results.hidden = true;
     this.pauseEl.hidden = true;
@@ -154,12 +155,11 @@ export class Racer {
     this.setLights(0);
     // (which keys do what, on the grid, for whoever has a keyboard and no touch screen)
     this.keysHelp.hidden = matchMedia('(any-pointer: coarse)').matches;
-    // solo: the lights start by themselves; in a room the host says when
-    if (opts.autoLights !== false) setTimeout(() => this.race && startLights(this.race), 1500);
     return true;
   }
 
   stop() {
+    this.keys.clear();
     this.race = null;
     clearInterval(this.netTimer); this.netTimer = 0;
     if (this.lineMesh) this.lineMesh.visible = false;
@@ -525,7 +525,7 @@ export class Racer {
     let steer = (k.has('ArrowRight') || k.has('KeyD') || tc.right ? 1 : 0) - (k.has('ArrowLeft') || k.has('KeyA') || tc.left ? 1 : 0);
     let thr = k.has('ArrowUp') || k.has('KeyW') || tc.gas ? 1 : 0;
     let brk = k.has('ArrowDown') || k.has('KeyS') || tc.brake ? 1 : 0;
-    let boost = k.has('Space') || tc.boost, ot = k.has('KeyE') || k.has('ShiftLeft') || tc.ot, sm = k.has('KeyQ') || !!tc.sm, modes = false;
+    let boost = k.has('Space') || tc.boost, ot = k.has('ShiftLeft') || k.has('ShiftRight') || tc.ot, sm = k.has('KeyF') || !!tc.sm, modes = false;
     if (this.useTilt && this.tilt != null) steer = clamp(this.tilt / 22, -1, 1);
     // a gamepad, if there is one
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -777,10 +777,10 @@ export class Racer {
       case 'weather': if (e.kind !== e.was) this.toast(WX_ICON[e.kind] + ' ' + t('wx_' + e.kind), 2400); break;
       // (race control, after the first lap: Overtake mode, and S mode with it)
       case 'otEnabled':
-        sfx.ready(); this.toast(this.race.rules.overtake === 'drs' ? t('drsEnabled') : this.withKey(t('otEnabled'), 'E'), 2200, 'ot');
-        if (activeAero(this.race.rules)) { clearTimeout(this.smTimer); this.smTimer = setTimeout(() => { if (this.race && this.race.otOn) { sfx.ready(); this.toast(this.withKey(t('smEnabled'), 'Q'), 2200, 'sm'); } }, 2300); }
+        sfx.ready(); this.toast(this.race.rules.overtake === 'drs' ? t('drsEnabled') : this.withKey(t('otEnabled'), 'Shift'), 2200, 'ot');
+        if (activeAero(this.race.rules)) { clearTimeout(this.smTimer); this.smTimer = setTimeout(() => { if (this.race && this.race.otOn) { sfx.ready(); this.toast(this.withKey(t('smEnabled'), 'F'), 2200, 'sm'); } }, 2300); }
         break;
-      case 'otReady': if (mine) { sfx.ready(); this.toast(this.withKey(t('overtakeReady'), 'E'), 1400, 'ot'); } break;
+      case 'otReady': if (mine) { sfx.ready(); this.toast(this.withKey(t('overtakeReady'), 'Shift'), 1400, 'ot'); } break;
       case 'drs': if (mine) { sfx.ready(); this.toast(t('drsOpen'), 1200, 'drs'); } break;
       case 'lap':
         if (mine) {
@@ -1105,15 +1105,30 @@ export class Racer {
     this.camPos.lerp(pos, k);
     this.camLook.lerp(look, Math.min(1, dt * 10));
     const cam = this.world.camera;
+    // Keep the normal chase path running underneath a glance. Orbit
+    // around the driver in chase, turn in place in the cockpit.
+    const side = this.paused || this.world.renderer.xr.isPresenting ? 0
+      : Number(this.keys.has('KeyE')) - Number(this.keys.has('KeyQ'));
+    const step = this.reduceMotion ? 2 : dt * 7;
+    this.glance += clamp(side - this.glance, -step, step);
     const near = this.camMode === 2 ? 0.08 : 0.3;
     if (cam.near !== near || cam.far !== 5000) { cam.near = near; cam.far = 5000; cam.updateProjectionMatrix(); }
     cam.position.copy(this.camPos);
+    const angle = this.glance * (this.camMode === 2 ? 1.48 : 1.31);
+    const cos = Math.cos(angle), sin = Math.sin(angle);
     if (this.camMode !== 2) {
+      const x = this.camPos.x - this.me.x, z = this.camPos.z - this.me.y;
+      // At speed the chase spring trails by several more metres.
+      // Keep that extra distance from swinging out into the stands.
+      const scale = 1 - Math.abs(this.glance) * (1 - Math.min(1, 7 / Math.max(1, Math.hypot(x, z))));
+      cam.position.x = this.me.x + (cos * x - sin * z) * scale;
+      cam.position.z = this.me.y + (sin * x + cos * z) * scale;
       // never inside the ground: above the car, and above the bank or hill behind it
       const g = groundUnder(this.race, cam.position.x, cam.position.z, this.me.i, cam.position.y);
       cam.position.y = Math.max(cam.position.y, this.me.h + 0.8, g + 0.9);
     }
-    cam.lookAt(this.camLook);
+    const dx = this.camLook.x - this.camPos.x, dz = this.camLook.z - this.camPos.z;
+    cam.lookAt(cam.position.x + cos * dx - sin * dz, this.camLook.y, cam.position.z + sin * dx + cos * dz);
     const fov = (this.camMode === 2 ? 66 : 60) + clamp((Math.abs(this.me.v) - 40) * 0.2, 0, 10) + (this.me.boosting ? 4 : 0);
     if (Math.abs(cam.fov - fov) > 0.2) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 3); cam.updateProjectionMatrix(); }
     const shake = this.me.surface === 'grass' || this.me.surface === 'sand' || this.me.surface === 'kerb' ? Math.min(0.15, Math.abs(this.me.v) / 300) : 0;
