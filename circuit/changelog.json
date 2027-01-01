@@ -1,7 +1,24 @@
 {
   "app": "Circuit Maker",
-  "upTo": "92ccf80e3edfc42565e333c6fea7baf09aa6dd7f",
+  "upTo": "a98825b60d788cad7e2e00feb564bf9964a2e719",
   "entries": [
+    {
+      "date": "2027-01-01",
+      "at": "2027-01-01T11:27:55.260Z",
+      "commit": "a98825b60d788cad7e2e00feb564bf9964a2e719",
+      "features": [
+        "The game now speaks twelve languages, with the addition of Arabic, Japanese and Korean."
+      ],
+      "changes": [
+        "In Arabic, the game reads from right to left, except for the race's instruments and pedals."
+      ],
+      "improvements": [
+        "Pack files are easier to find again, with a list of recent files and their locations.",
+        "You can share a pack file or open it with the game.",
+        "The update notice and the About screen are now available in all twelve languages."
+      ],
+      "fixes": []
+    },
     {
       "date": "2027-01-01",
       "at": "2027-01-01T00:33:42.000Z",

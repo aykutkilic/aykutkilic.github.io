@@ -1,10 +1,11 @@
-// Words on screen, in nine languages. English is built in; the others are
+// Words on screen, in twelve languages. English is built in; the others are
 // loaded when picked. t('key', { n: 1 }) fills {n}.
-import en from './locales/en.js?v=228eb98.01010036';
+import en from './locales/en.js?v=3ebeea7.01011127';
 
 export const LANGS = [
   ['en', 'English', '🇬🇧'], ['tr', 'Türkçe', '🇹🇷'], ['fr', 'Français', '🇫🇷'], ['es', 'Español', '🇪🇸'],
   ['nl', 'Nederlands', '🇳🇱'], ['de', 'Deutsch', '🇩🇪'], ['it', 'Italiano', '🇮🇹'], ['ru', 'Русский', '🇷🇺'], ['zh', '中文', '🇨🇳'],
+  ['ar', 'العربية', '🇸🇦'], ['ja', '日本語', '🇯🇵'], ['ko', '한국어', '🇰🇷'],
 ];
 const KEY = 'circuit.lang';
 let table = en, lang = 'en';
@@ -20,10 +21,11 @@ export const onLang = (f) => listeners.add(f);
 
 export async function setLang(code) {
   if (!LANGS.some((l) => l[0] === code)) code = 'en';
-  try { table = code === 'en' ? en : (await import(`./locales/${code}.js?v=228eb98.01010036`)).default; lang = code; }
+  try { table = code === 'en' ? en : (await import(`./locales/${code}.js?v=3ebeea7.01011127`)).default; lang = code; }
   catch { table = en; lang = 'en'; }
   try { localStorage.setItem(KEY, lang); } catch { /* storage unavailable */ }
   document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   applyDom();
   for (const f of listeners) f(lang);
 }

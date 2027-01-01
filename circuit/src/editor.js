@@ -4,14 +4,14 @@
 // The editor changes the circuit object and asks the world to rebuild only
 // what changed; every finished change goes on the undo list and is reported
 // through onChange (autosave, the room's guests).
-import { THREE, basic, mat } from './gfx.js?v=228eb98.01010036';
-import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, PITS, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=228eb98.01010036';
-import { decodeGround, encodeGround, paint, groundAt, cityGround, GRID, CELL, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=228eb98.01010036';
-import { propModel } from './props.js?v=228eb98.01010036';
-import { TEMPLATES } from './templates.js?v=228eb98.01010036';
-import { BIOMES } from './cities.js?v=228eb98.01010036';
-import { cityOf } from './places.js?v=228eb98.01010036';
-import { speedMarks, straightZones } from './line.js?v=228eb98.01010036';
+import { THREE, basic, mat } from './gfx.js?v=3ebeea7.01011127';
+import { strokeToControls, fitToPlot, nearest, build, wrap, STEP, HALF, PITS, DEFAULT_WIDTH, polyLength, openLine, centreline, nearestOnLine, endPose, strokeToPart, extendTrack, spliceTrack, piecePart, inRoom, controlsOf, surfaceH } from './track.js?v=3ebeea7.01011127';
+import { decodeGround, encodeGround, paint, groundAt, cityGround, GRID, CELL, GROUND, footprint, PROPS, retrack, boatsOffRoad } from './circuit.js?v=3ebeea7.01011127';
+import { propModel } from './props.js?v=3ebeea7.01011127';
+import { TEMPLATES } from './templates.js?v=3ebeea7.01011127';
+import { BIOMES } from './cities.js?v=3ebeea7.01011127';
+import { cityOf } from './places.js?v=3ebeea7.01011127';
+import { speedMarks, straightZones } from './line.js?v=3ebeea7.01011127';
 
 // (drawn by dragging, and begun on top of things as well)
 const PENS = new Set(['draw', 'wall', 'pitlane', 'szone']);

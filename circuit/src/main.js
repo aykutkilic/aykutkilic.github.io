@@ -1,33 +1,34 @@
 // The app: the globe → the editor → the race, rooms with friends, the
 // headset. One canvas, one renderer; whichever screen is up draws.
-import { THREE, drawLogo } from './gfx.js?v=228eb98.01010036';
-import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=228eb98.01010036';
-import { Globe } from './globe.js?v=228eb98.01010036';
-import { World } from './world.js?v=228eb98.01010036';
-import { Post } from './post.js?v=228eb98.01010036';
-import { Editor } from './editor.js?v=228eb98.01010036';
-import { Racer } from './racer.js?v=228eb98.01010036';
-import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=228eb98.01010036';
-import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=228eb98.01010036';
-import { XR } from './xr.js?v=228eb98.01010036';
-import { CITIES, flagOf } from './cities.js?v=228eb98.01010036';
-import { cityOf } from './places.js?v=228eb98.01010036';
-import { attachCitySearch, cityArea } from './city-search.js?v=228eb98.01010036';
-import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, buildable, SHAPES, LOGO_ICONS } from './circuit.js?v=228eb98.01010036';
-import { makePack, openPack, isLocked, canLock, packCode, fromCode, packFile, fromFile, fileName, nameFromFile, PackError, MAX_FILE, PASS_MIN, PASS_MAX } from './pack.js?v=228eb98.01010036';
-import { DEPTH, MAX_PACKS, keyOf, dirOf, nameOf, inside, inDir, packsOf, look, allIn, canMove, carried } from './folders.js?v=228eb98.01010036';
-import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=228eb98.01010036';
-import { PIECES, build, fitToPlot, centreline } from './track.js?v=228eb98.01010036';
-import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=228eb98.01010036';
+import { THREE, drawLogo } from './gfx.js?v=3ebeea7.01011127';
+import { t, setLang, initialLang, LANGS, getLang, applyDom, onLang } from './i18n.js?v=3ebeea7.01011127';
+import { Globe } from './globe.js?v=3ebeea7.01011127';
+import { World } from './world.js?v=3ebeea7.01011127';
+import { Post } from './post.js?v=3ebeea7.01011127';
+import { Editor } from './editor.js?v=3ebeea7.01011127';
+import { Racer } from './racer.js?v=3ebeea7.01011127';
+import { Room, cleanCode, unpackCar, cleanAiNames, cleanPass, ROOM_EMOJIS, RESUME_S, savedRoom, markLeft } from './net.js?v=3ebeea7.01011127';
+import { fetchRooms, lobbyAvailable, reportUnreachable } from './lobby.js?v=3ebeea7.01011127';
+import { XR } from './xr.js?v=3ebeea7.01011127';
+import { CITIES, flagOf } from './cities.js?v=3ebeea7.01011127';
+import { cityOf } from './places.js?v=3ebeea7.01011127';
+import { attachCitySearch, cityArea } from './city-search.js?v=3ebeea7.01011127';
+import { newCircuit, sanitizeCircuit, encodeCircuit, decodeCircuit, buildable, SHAPES, LOGO_ICONS } from './circuit.js?v=3ebeea7.01011127';
+import { makePack, openPack, isLocked, canLock, packCode, fromCode, packFile, fromFile, fileName, nameFromFile, PackError, MAX_FILE, PASS_MIN, PASS_MAX } from './pack.js?v=3ebeea7.01011127';
+import { DEPTH, MAX_PACKS, keyOf, dirOf, nameOf, inside, inDir, packsOf, look, allIn, canMove, carried } from './folders.js?v=3ebeea7.01011127';
+import { TEMPLATES, TEMPLATE_ORDER } from './templates.js?v=3ebeea7.01011127';
+import { PIECES, build, fitToPlot, centreline } from './track.js?v=3ebeea7.01011127';
+import { PRESETS, PRESET_ORDER, makeRules, sanitizeRules, COMPOUNDS, ASSISTS, WEATHER, SEASONS, TIMES } from './rules.js?v=3ebeea7.01011127';
 const WEATHER_ICON = { sun: '☀️', rain: '🌧️', snow: '❄️', fog: '🌫️', storm: '⛈️', changing: '🌦️' }, SEASON_ICON = { spring: '🌱', summer: '🏖️', autumn: '🍂', winter: '⛄' }, TIME_ICON = { day: '🌞', evening: '🌇', night: '🌙' };
-import { PROP_ICONS } from './props.js?v=228eb98.01010036';
-import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=228eb98.01010036';
-import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=228eb98.01010036';
-import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=228eb98.01010036';
-import { initAppInfo } from './appinfo.js?v=228eb98.01010036';
-import { LogoPad } from './logo.js?v=228eb98.01010036';
-import { allSaves, changeSaves, newestOf } from './store.js?v=228eb98.01010036';
-import { recentFiles } from './recent-files.js?v=228eb98.01010036';
+import { PROP_ICONS } from './props.js?v=3ebeea7.01011127';
+import { cleanPlayerName, cleanRoomName, cleanTeamName, cleanNumber, TEAM_MAX } from './names.js?v=3ebeea7.01011127';
+import { startLights, handOver, takeOver, handBack, driveHere, letGo, COLORS, AI_NAMES } from './sim.js?v=3ebeea7.01011127';
+import { unlock, sfx, setMuted, isMuted, silence } from './audio.js?v=3ebeea7.01011127';
+import { words as appWords } from './appinfo-words.js?v=3ebeea7.01011127';
+import { initAppInfo } from './appinfo.js?v=3ebeea7.01011127';
+import { LogoPad } from './logo.js?v=3ebeea7.01011127';
+import { allSaves, changeSaves, newestOf } from './store.js?v=3ebeea7.01011127';
+import { recentFiles } from './recent-files.js?v=3ebeea7.01011127';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -2154,7 +2155,7 @@ for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEve
 const appInfo = initAppInfo({
   name: 'Circuit Maker', tag: false, notice: 'top',
   busy: () => screen === 'race' && !!racer.race && racer.race.phase !== 'done',
-  lang: getLang() === 'tr' ? 'tr' : 'en',
+  lang: getLang() === 'tr' ? 'tr' : 'en', strings: appWords[getLang()],
 });
 appInfo.bind($('#ver-tag'), { label: true });
 

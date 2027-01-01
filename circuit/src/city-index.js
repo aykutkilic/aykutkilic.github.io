@@ -14,7 +14,7 @@ export function cityIndex(data) {
   const countries = new Map();
   const codes = [...new Set(areas.map(([cc]) => cc))];
   for (const cc of codes) countries.set(cc.toLowerCase(), cc);
-  for (const lang of ['en', 'tr', 'nl', 'it', 'de', 'fr', 'es', 'zh', 'ru']) {
+  for (const lang of ['en', 'tr', 'nl', 'it', 'de', 'fr', 'es', 'zh', 'ru', 'ar', 'ja', 'ko']) {
     const display = new Intl.DisplayNames(lang, { type: 'region' });
     for (const cc of codes) countries.set(foldCity(display.of(cc)), cc);
   }

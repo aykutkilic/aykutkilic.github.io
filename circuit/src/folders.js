@@ -4,7 +4,7 @@
 // 'By the sea']; none: loose in the list). So no pack can point at one that is gone, or be inside itself. The
 // packs there are: those that circuits are in, those on the way to them, and a list of the ones made by hand
 // (an empty pack is only there).
-import { cleanRoomName } from './names.js?v=228eb98.01010036';
+import { cleanRoomName } from './names.js?v=3ebeea7.01011127';
 
 export const DEPTH = 4;               // (packs in packs, so far down)
 export const MAX_PACKS = 200;

@@ -381,6 +381,7 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 .member { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 18px; }
 .dot { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--ink); vertical-align: middle; margin-right: 6px; }
 .langs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (min-width: 560px) { .langs:has([data-l]) { grid-template-columns: 1fr 1fr 1fr; } }
 .langs button { border: 3px solid var(--ink); border-radius: 14px; background: #fff; padding: 10px; font-weight: 900; font-size: 18px; }
 .langs [data-quality="-1"] { grid-column: 1 / -1; }
 .langs button.on { background: var(--yellow); }
@@ -388,6 +389,8 @@ h3 { margin: 10px 0 6px; font-size: 13px; font-weight: 900; text-transform: uppe
 /* ---- race HUD */
 .hud { position: absolute; inset: 0; pointer-events: none; }
 .hud button { pointer-events: auto; }
+/* (Arabic reads from the right; the instruments and the pedals stay where hands know them) */
+[dir=rtl] .hud { direction: ltr; } [dir=rtl] :is(.pause-menu, .results) { direction: rtl; }
 .hud-tl { position: absolute; top: calc(env(safe-area-inset-top) + 10px); left: 12px; color: #fff; text-shadow: 0 3px 0 var(--ink); font-weight: 900; }
 /* figures over the picture lie on a dark glass, so they read on a white cloud as on the road */
 .plate { background: linear-gradient(rgba(13, 16, 32, .62), rgba(13, 16, 32, .46)); border-radius: 14px; padding: 5px 12px 7px; }

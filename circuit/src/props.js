@@ -1,10 +1,10 @@
 // The ordinary things on the plot – trees, houses, the hotel, grandstands –
 // as cartoon models. propModel(p, biome) gives a group for one prop; the
 // world merges the static ones so a phone draws them in a few calls.
-import { THREE, box, cyl, cone, sphere, dome, torus, group, mat, facade, outlineAll } from './gfx.js?v=228eb98.01010036';
-import { landmark } from './landmarks.js?v=228eb98.01010036';
-import { BIOMES } from './cities.js?v=228eb98.01010036';
-import { floraModel } from './flora.js?v=228eb98.01010036';
+import { THREE, box, cyl, cone, sphere, dome, torus, group, mat, facade, outlineAll } from './gfx.js?v=3ebeea7.01011127';
+import { landmark } from './landmarks.js?v=3ebeea7.01011127';
+import { BIOMES } from './cities.js?v=3ebeea7.01011127';
+import { floraModel } from './flora.js?v=3ebeea7.01011127';
 
 const pickBy = (arr, k) => arr[Math.abs(Math.floor(k * 997)) % arr.length];
 
